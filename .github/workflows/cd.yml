@@ -4,8 +4,6 @@ name: CD
 #
 # Mapeo rama → ambiente → aprobacion:
 #   develop → development  (automatico)
-#   qa      → qa           (automatico)
-#   uat     → uat          (requiere aprobacion manual: falconxtreme2024)
 #   main    → production   (requiere aprobacion manual: falconxtreme2024)
 #
 # Variables de repositorio requeridas (Settings > Secrets and variables > Actions > Variables):
@@ -35,28 +33,30 @@ name: CD
 
 on:
   push:
-    branches: [develop, qa, uat, main]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: cd-${{ github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   deploy:
+    # workflow_dispatch se conserva, pero nunca despliega referencias fuera de main/develop.
+    if: contains(fromJSON('["refs/heads/main", "refs/heads/develop"]'), github.ref)
     name: >-
       Deploy →
       ${{ github.ref_name == 'main' && 'production'
-       || github.ref_name == 'uat'  && 'uat'
-       || github.ref_name == 'qa'   && 'qa'
        || 'development' }}
     runs-on: ubuntu-24.04
 
-    # La resolucion del ambiente activa la cola de aprobacion para uat y production.
+    # La resolucion del ambiente activa la cola de aprobacion para production.
     # Las variables y secretos de BD se inyectan desde el ambiente correspondiente.
     environment: >-
       ${{ github.ref_name == 'main' && 'production'
-       || github.ref_name == 'uat'  && 'uat'
-       || github.ref_name == 'qa'   && 'qa'
        || 'development' }}
 
     env:
@@ -101,14 +101,14 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
-      # --- Resolución automática de migraciones fallidas (solo develop y qa) ---
+      # --- Resolución automática de migraciones fallidas (solo develop) ---
       # Si una migración anterior falló (P3018, P3009, etc.) y fue corregida en
       # el código, la marcamos como rolled-back para que migrate deploy pueda
       # re-aplicarla con el SQL actualizado.
-      # En uat y production este paso no corre: un fallo de migración requiere
+      # En production este paso no corre: un fallo de migración requiere
       # revisión manual antes de re-intentar.
       - name: Resolver migraciones fallidas
-        if: contains(fromJSON('["develop", "qa"]'), github.ref_name)
+        if: github.ref_name == 'develop'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}

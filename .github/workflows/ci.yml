@@ -15,11 +15,16 @@ name: CI
 
 on:
   push:
-    branches: [main, develop, qa, uat]
+    branches: [main, develop]
   pull_request:
+    branches: [main, develop]
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   api:
