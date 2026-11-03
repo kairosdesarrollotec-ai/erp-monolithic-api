@@ -51,6 +51,8 @@ jobs:
 
       - name: Tests unitarios y de contrato OpenAPI (apps/api)
         run: npm run test:api
+        env:
+          NODE_OPTIONS: "--max-old-space-size=6144 --experimental-vm-modules --experimental-require-module"
 
   database:
     name: Migraciones, drift, upgrade e integracion (PostgreSQL real)
@@ -111,6 +113,8 @@ jobs:
 
       - name: Tests de integracion (concurrencia y aislamiento)
         run: npm run test:integration:api
+        env:
+          NODE_OPTIONS: "--max-old-space-size=6144 --experimental-vm-modules --experimental-require-module"
 
   sbom:
     name: SBOM (CycloneDX)

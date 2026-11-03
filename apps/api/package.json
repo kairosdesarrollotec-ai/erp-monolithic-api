@@ -8,11 +8,11 @@
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,test}/**/*.ts\" --fix",
-    "test": "NODE_OPTIONS=\"--experimental-vm-modules --experimental-require-module\" jest --no-watchman",
-    "test:e2e": "NODE_OPTIONS=\"--experimental-vm-modules --experimental-require-module\" jest --no-watchman --config ./test/jest-e2e.json",
+    "test": "NODE_OPTIONS=\"--max-old-space-size=6144 --experimental-vm-modules --experimental-require-module\" jest --no-watchman --maxWorkers=2 --workerIdleMemoryLimit=512MB",
+    "test:e2e": "NODE_OPTIONS=\"--max-old-space-size=6144 --experimental-vm-modules --experimental-require-module\" jest --no-watchman --config ./test/jest-e2e.json",
     "prisma:generate": "prisma generate",
     "prisma:migrate:dev": "prisma migrate dev",
-    "test:integration": "NODE_OPTIONS=\"--experimental-vm-modules --experimental-require-module\" jest --no-watchman --config ./test/jest-integration.json"
+    "test:integration": "NODE_OPTIONS=\"--max-old-space-size=6144 --experimental-vm-modules --experimental-require-module\" jest --no-watchman --config ./test/jest-integration.json"
   },
   "jest": {
     "moduleFileExtensions": [
