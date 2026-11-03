@@ -17,7 +17,11 @@ it('AppModule compila y resuelve controllers e interceptor de idempotencia', asy
     .useValue({})
     .compile();
 
-  expect(moduleRef.get(InquiriesController)).toBeDefined();
-  expect(moduleRef.get(ReservationsController)).toBeDefined();
-  expect(moduleRef.get(IdempotencyInterceptor)).toBeDefined();
+  try {
+    expect(moduleRef.get(InquiriesController)).toBeDefined();
+    expect(moduleRef.get(ReservationsController)).toBeDefined();
+    expect(moduleRef.get(IdempotencyInterceptor)).toBeDefined();
+  } finally {
+    await moduleRef.close();
+  }
 });

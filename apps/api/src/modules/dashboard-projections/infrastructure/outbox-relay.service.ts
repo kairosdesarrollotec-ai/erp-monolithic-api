@@ -86,10 +86,12 @@ export class OutboxRelayService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
+    if (process.env.JEST_WORKER_ID !== undefined) return;
     const intervalMs = Number(process.env.OUTBOX_RELAY_INTERVAL_MS ?? 5000);
     this.timer = setInterval(() => {
       void this.processPendingEvents();
     }, intervalMs);
+    this.timer.unref?.();
   }
 
   onModuleDestroy(): void {
