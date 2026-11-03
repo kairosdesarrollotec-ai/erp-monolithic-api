@@ -22,4 +22,4 @@ RUN npx prisma generate --schema=apps/api/prisma/schema.prisma
 EXPOSE 3000
 
 # Aplica migraciones pendientes y arranca en modo watch
-CMD ["sh", "-c", "npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma && npm run dev:api"]
+CMD ["sh", "-c", "npx prisma generate --schema=apps/api/prisma/schema.prisma && npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma && npm run dev:api"]
