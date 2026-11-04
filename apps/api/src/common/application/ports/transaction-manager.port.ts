@@ -32,6 +32,6 @@ import type { Prisma } from '@prisma/client';
 export abstract class TransactionManagerPort {
   abstract run<T>(
     work: (tx: Prisma.TransactionClient) => Promise<T>,
-    options?: { isolationLevel?: Prisma.TransactionIsolationLevel },
+    options?: { isolationLevel?: Prisma.TransactionIsolationLevel; timeout?: number; maxWait?: number },
   ): Promise<T>;
 }
