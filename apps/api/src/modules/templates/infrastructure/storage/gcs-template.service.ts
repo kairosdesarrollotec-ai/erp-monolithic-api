@@ -8,9 +8,6 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]);
 
-/** Tamaño máximo por defecto: 20 MB (TDD-TPL §7). */
-const DEFAULT_MAX_BYTES = 20 * 1024 * 1024; // 20971520
-
 /**
  * TDD-TPL-ADR-001 — Implementación GCS del port de almacenamiento de plantillas.
  * Copia el patrón de gcs-vehicle-photo.service.ts (PROP-008).
@@ -19,7 +16,6 @@ const DEFAULT_MAX_BYTES = 20 * 1024 * 1024; // 20971520
 export class GcsTemplateService implements TemplateStoragePort {
   private readonly storage: Storage | null;
   private readonly bucketName: string | null;
-  private readonly maxBytes: number;
 
   constructor() {
     const bucketName = process.env.GCS_BUCKET_NAME;
@@ -29,8 +25,6 @@ export class GcsTemplateService implements TemplateStoragePort {
       '\n',
     );
     const projectId = process.env.FIREBASE_PROJECT_ID;
-
-    this.maxBytes = parseInt(process.env.TEMPLATES_UPLOAD_MAX_BYTES ?? String(DEFAULT_MAX_BYTES), 10);
 
     if (!bucketName || !clientEmail || !privateKey || !projectId) {
       this.storage = null;
@@ -69,10 +63,10 @@ export class GcsTemplateService implements TemplateStoragePort {
         version: 'v4',
         action: 'write',
         expires: Date.now() + expiresInMs,
+        // H-02: no se firma x-goog-content-length-range. El front hace el PUT solo con
+        // Content-Type y el CORS del bucket no admite ese header (mismo patrón que
+        // gcs-rental-document.service.ts). El tamaño máximo (20 MB) se valida en el DTO.
         contentType: params.contentType,
-        extensionHeaders: {
-          'x-goog-content-length-range': `0,${this.maxBytes}`,
-        },
       });
 
     const objectUrl = `https://storage.googleapis.com/${this.bucketName}/${objectKey}`;
