@@ -1,6 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { MAX_SERIALIZATION_RETRIES, PrismaTransactionManager } from './prisma-transaction-manager';
+import {
+  DEFAULT_TRANSACTION_MAX_WAIT_MS,
+  DEFAULT_TRANSACTION_TIMEOUT_MS,
+  MAX_SERIALIZATION_RETRIES,
+  PrismaTransactionManager,
+} from './prisma-transaction-manager';
 
 function serializationFailure() {
   return new Prisma.PrismaClientKnownRequestError('could not serialize access', {
@@ -10,6 +15,19 @@ function serializationFailure() {
 }
 
 describe('PrismaTransactionManager', () => {
+  it('aplica timeout y maxWait ampliados (H-01: el limite de 5 s de Prisma daba 500 en la base remota) y respeta isolationLevel', async () => {
+    const $transaction = jest.fn().mockImplementation(async (fn: (tx: unknown) => Promise<string>) => fn({}));
+    const manager = new PrismaTransactionManager({ $transaction } as any);
+
+    await manager.run(async () => 'ok', { isolationLevel: 'Serializable' });
+
+    expect($transaction).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: DEFAULT_TRANSACTION_TIMEOUT_MS,
+      maxWait: DEFAULT_TRANSACTION_MAX_WAIT_MS,
+      isolationLevel: 'Serializable',
+    });
+  });
+
   it('reintenta una transaccion abortada por serializacion (P2034) y devuelve el resultado del reintento', async () => {
     const $transaction = jest
       .fn()
