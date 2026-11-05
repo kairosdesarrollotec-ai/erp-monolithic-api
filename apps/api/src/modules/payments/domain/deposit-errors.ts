@@ -1,5 +1,13 @@
 import { DomainConflictError, DomainNotFoundError, DomainBadRequestError } from '../../../common/domain/domain-errors';
 
+/** Estado de la garantia en lenguaje de negocio (sin codigos internos en los mensajes). */
+const DEPOSIT_STATUS_TEXT: Record<string, string> = {
+  RETURNED: 'devuelta',
+  RETAINED: 'retenida',
+  PARTIALLY_RETAINED: 'parcialmente retenida',
+  HELD: 'en custodia',
+};
+
 /** PAG-02: garantia no encontrada en la empresa/sede del actor (responde 404, nunca 403 — no revela existencia). */
 export class DepositNotFoundError extends DomainNotFoundError {
   readonly code = 'DEPOSIT_NOT_FOUND';
@@ -17,7 +25,7 @@ export class DepositInTerminalStateError extends DomainConflictError {
   readonly code = 'DEPOSIT_IN_TERMINAL_STATE';
 
   constructor(status: string) {
-    super(`La garantia esta en estado ${status} y ya no admite cambios.`);
+    super(`La garantía está ${DEPOSIT_STATUS_TEXT[status] ?? 'cerrada'} y ya no admite cambios.`);
   }
 }
 

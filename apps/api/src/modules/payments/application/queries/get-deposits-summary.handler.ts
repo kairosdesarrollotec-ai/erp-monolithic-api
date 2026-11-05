@@ -10,6 +10,10 @@ export interface DepositsSummaryResult {
   partiallyRetained: number;
   totalAmount: number;
   heldAmount: number;
+  /** Monto ya liberado al cliente (ajustes RELEASE + garantias devueltas sin ajustes). */
+  returnedAmount: number;
+  /** Monto retenido por descuentos, retenciones totales y cargos de inmovilizacion. */
+  retainedAmount: number;
 }
 
 /**
@@ -46,6 +50,28 @@ export class GetDepositsSummaryHandler {
       };
     }
 
+    const depositScope = { rental: { operatingCompanyId: scope.companyId, branchId: scope.branchId } };
+
+    const adjustmentGroups = await this.prisma.rentalDepositAdjustment.groupBy({
+      by: ['type'],
+      where: { deposit: depositScope },
+      _sum: { amount: true },
+    });
+    const adjustmentTotal = (types: string[]) =>
+      adjustmentGroups
+        .filter((g) => types.includes(g.type))
+        .reduce((acc, g) => acc + (g._sum.amount ? Number(g._sum.amount) : 0), 0);
+
+    // Garantias aprobadas como RETURNED sin ajuste RELEASE (flujo de aprobacion manual): se devolvio el monto original.
+    const returnedWithoutRelease = await this.prisma.rentalDeposit.aggregate({
+      where: { ...depositScope, status: 'RETURNED', adjustments: { none: { type: 'RELEASE' } } },
+      _sum: { originalAmount: true },
+    });
+    const returnedAmount =
+      adjustmentTotal(['RELEASE']) +
+      (returnedWithoutRelease._sum.originalAmount ? Number(returnedWithoutRelease._sum.originalAmount) : 0);
+    const retainedAmount = adjustmentTotal(['DISCOUNT', 'FULL_RETENTION', 'IMMOBILIZATION_CHARGE']);
+
     const totalAmount = Object.values(byStatus).reduce((acc, g) => acc + g.amount, 0);
 
     return {
@@ -55,6 +81,8 @@ export class GetDepositsSummaryHandler {
       partiallyRetained: byStatus['PARTIALLY_RETAINED']?.count ?? 0,
       totalAmount,
       heldAmount: byStatus['HELD']?.amount ?? 0,
+      returnedAmount,
+      retainedAmount,
     };
   }
 }
