@@ -24,4 +24,10 @@ export abstract class TemplateStoragePort {
 
   /** Valida que la URL sea HTTPS de GCS del bucket configurado. */
   abstract isValidGcsUrl(url: string): boolean;
+
+  /**
+   * Genera una URL firmada V4 de LECTURA válida por 15 minutos para acceder al documento.
+   * Si la URL no pertenece al bucket privado de GCS configurado o no hay credenciales, devuelve la URL original.
+   */
+  abstract generateSignedReadUrl(objectUrl: string): Promise<string>;
 }

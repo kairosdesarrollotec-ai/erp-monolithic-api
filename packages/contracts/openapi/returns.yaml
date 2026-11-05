@@ -1204,10 +1204,18 @@ components:
           example: Documento de Responsabilidad - Devolución VeloxRent
         content:
           type: string
-          description: Contenido de la plantilla que el cliente debe firmar
+          description: Contenido de la plantilla que el cliente debe firmar (string vacío cuando se provee documentUrl)
         version:
           type: integer
           description: Versión activa de la plantilla
+        documentUrl:
+          type: string
+          nullable: true
+          description: URL del documento en formato original (firmada si es GCS privado)
+        documentFormat:
+          type: string
+          nullable: true
+          description: Formato del documento (pdf, docx)
 
     ReturnStatus:
       type: string
