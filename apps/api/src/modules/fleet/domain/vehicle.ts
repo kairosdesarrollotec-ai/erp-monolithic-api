@@ -46,3 +46,16 @@ export interface VehicleAvailability {
 
 /** Vehiculo del listado; `availability` solo existe cuando se pidio una ventana de fechas. */
 export type FleetVehicleWithAvailability = FleetVehicle & { availability?: VehicleAvailability };
+
+/**
+ * O-35: Remueve firmas temporales y tokens de URLs de almacenamiento para persistir
+ * únicamente la ruta limpia y canónica del recurso.
+ */
+export function sanitizeStorageUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  const qIdx = trimmed.indexOf('?');
+  return qIdx !== -1 ? trimmed.substring(0, qIdx) : trimmed;
+}
+

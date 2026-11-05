@@ -101,7 +101,7 @@ export class CloseFinancialHandler {
           ? current.fuelPenaltyAmount
           : fuelByLines !== null
             ? fuelByLines
-            : current.fuelLevelAtReturn
+            : current.vehicleFuelPenaltyPerLine && current.vehicleFuelPenaltyPerLine > 0 && current.fuelLevelAtReturn
               ? calculateFuelPenalty(current.fuelLevelAtReturn, current.vehicleFuelPenaltyPerLine)
               : 0,
       );

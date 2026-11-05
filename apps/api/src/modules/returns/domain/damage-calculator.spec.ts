@@ -57,13 +57,19 @@ describe('Damage and Tariff calculations', () => {
     });
   });
 
-  describe('Fuel Penalty calculation', () => {
-    it('cobra penalidad por línea faltante según nivel de combustible', () => {
-      expect(calculateFuelPenalty('FULL')).toBe(0);
-      expect(calculateFuelPenalty('THREE_QUARTERS')).toBe(50.0);
-      expect(calculateFuelPenalty('HALF')).toBe(100.0);
-      expect(calculateFuelPenalty('ONE_QUARTER')).toBe(150.0);
-      expect(calculateFuelPenalty('EMPTY')).toBe(200.0);
+  describe('Fuel Penalty calculation (O-31)', () => {
+    it('cobra penalidad por línea faltante según nivel de combustible si tiene precio por línea configurado', () => {
+      expect(calculateFuelPenalty('FULL', 50.0)).toBe(0);
+      expect(calculateFuelPenalty('THREE_QUARTERS', 50.0)).toBe(50.0);
+      expect(calculateFuelPenalty('HALF', 50.0)).toBe(100.0);
+      expect(calculateFuelPenalty('ONE_QUARTER', 50.0)).toBe(150.0);
+      expect(calculateFuelPenalty('EMPTY', 50.0)).toBe(200.0);
+    });
+
+    it('devuelve 0 y no inventa multa si el vehículo no tiene precio por línea configurado (O-31)', () => {
+      expect(calculateFuelPenalty('ONE_QUARTER', null)).toBe(0);
+      expect(calculateFuelPenalty('EMPTY', undefined)).toBe(0);
+      expect(calculateFuelPenalty('HALF', 0)).toBe(0);
     });
   });
 });

@@ -129,10 +129,23 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
     expect(deps.settlement.settleDeposit).not.toHaveBeenCalled();
   });
 
-  it('sin incidencias abiertas (cerradas o via legal no cuentan) la liquidacion procede', async () => {
+  it('sin incidencias no resueltas (cerradas no cuentan) la liquidacion procede', async () => {
     const { deps, handler } = build();
     deps.openIncidents.findOpenIncidentIds.mockResolvedValue([]);
     await expect(handler.execute(cmd(500, 0))).resolves.toMatchObject({ status: 'CIERRE_FINANCIERO' });
+  });
+
+  it('A1 / O-20: una incidencia derivada a VIA_LEGAL tambien bloquea la liquidacion de la garantia', async () => {
+    const { deps, handler } = build();
+    deps.openIncidents.findOpenIncidentIds.mockResolvedValue(['inc-via-legal-1']);
+
+    const error = await handler.execute(cmd(500, 0)).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ActiveIncidentsBlockCloseError);
+    expect((error as ActiveIncidentsBlockCloseError).httpStatus).toBe(422);
+    expect((error as ActiveIncidentsBlockCloseError).extra).toEqual({
+      openIncidents: ['INCIDENCIA_ABIERTA(inc-via-legal-1)'],
+    });
   });
 
   it('DR-DEV-001: CON_DANOS sin daños evaluados (incidencia abierta) bloquea la liquidación', async () => {
@@ -334,6 +347,17 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
     it('conductor de la empresa sin garantía (deposit = null): liquidación 0/0 pasa sin error', async () => {
       const { handler } = build({ status: 'SIN_DANOS', fuelLevelAtReturn: 'FULL' }, false);
       const result = await handler.execute(cmd(0, 0));
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+    });
+
+    it('O-31: sin precio por línea configurado y sin ajuste manual, fuelPenaltyTotal es 0 y no inventa multa', async () => {
+      const { handler } = build({
+        status: 'SIN_DANOS',
+        fuelLevelAtReturn: 'ONE_QUARTER',
+        vehicleFuelPenaltyPerLine: null,
+      });
+
+      const result = await handler.execute(cmd(500, 0));
       expect(result.status).toBe('CIERRE_FINANCIERO');
     });
   });

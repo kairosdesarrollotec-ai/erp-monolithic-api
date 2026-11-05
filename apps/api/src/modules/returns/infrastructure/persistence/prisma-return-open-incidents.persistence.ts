@@ -21,7 +21,7 @@ export class PrismaReturnOpenIncidentsPersistence implements ReturnOpenIncidents
       where: {
         organizationId: input.scope.organizationId,
         operatingCompanyId: input.scope.operatingCompanyId,
-        status: 'ABIERTA',
+        status: { in: ['ABIERTA', 'VIA_LEGAL'] },
         OR: [{ rentalId: input.rentalId }, { returnId: input.returnId }],
       },
       select: { id: true },

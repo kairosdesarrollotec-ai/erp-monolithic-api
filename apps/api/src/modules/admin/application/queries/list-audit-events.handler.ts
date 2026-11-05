@@ -9,6 +9,7 @@ export interface AuditEventResult {
   id: string;
   actorFirebaseUid: string | null;
   actorEmail: string | null;
+  actorName: string | null;
   entityType: string;
   entityId: string;
   action: string;
@@ -58,17 +59,21 @@ export class ListAuditEventsHandler {
     if (events.length === 0) return [];
 
     const uniqueActorUids = [...new Set(events.map((event) => event.actorUserId).filter((uid): uid is string => Boolean(uid)))];
-    const emailsByUid = uniqueActorUids.length > 0 ? await this.identity.findEmailsByUids(uniqueActorUids) : {};
+    const profilesByUid = uniqueActorUids.length > 0 ? await this.identity.findProfilesByUids(uniqueActorUids) : {};
 
-    return events.map((event) => ({
-      id: event.id,
-      actorFirebaseUid: event.actorUserId,
-      actorEmail: event.actorUserId ? (emailsByUid[event.actorUserId] ?? null) : null,
-      entityType: event.entityType,
-      entityId: event.entityId,
-      action: event.action,
-      changes: event.changes,
-      createdAt: event.createdAt.toISOString(),
-    }));
+    return events.map((event) => {
+      const profile = event.actorUserId ? profilesByUid[event.actorUserId] : undefined;
+      return {
+        id: event.id,
+        actorFirebaseUid: event.actorUserId,
+        actorEmail: profile?.email ?? null,
+        actorName: profile?.displayName ?? null,
+        entityType: event.entityType,
+        entityId: event.entityId,
+        action: event.action,
+        changes: event.changes,
+        createdAt: event.createdAt.toISOString(),
+      };
+    });
   }
 }

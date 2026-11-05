@@ -25,4 +25,11 @@ export abstract class IdentityLookupPort {
    * de fallar toda la lista.
    */
   abstract findEmailsByUids(uids: string[]): Promise<Record<string, string | null>>;
+
+  /**
+   * O-34: Resuelve correo y nombre visible (displayName) de cada uid dado.
+   */
+  abstract findProfilesByUids(
+    uids: string[],
+  ): Promise<Record<string, { email: string | null; displayName: string | null }>>;
 }
