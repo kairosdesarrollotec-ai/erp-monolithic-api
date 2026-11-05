@@ -324,7 +324,7 @@ components:
 
     DepositsSummary:
       type: object
-      required: [held, returned, retained, partiallyRetained, totalAmount, heldAmount]
+      required: [held, returned, retained, partiallyRetained, totalAmount, heldAmount, returnedAmount, retainedAmount]
       properties:
         held:
           type: integer
@@ -352,6 +352,16 @@ components:
           format: float
           description: Suma del originalAmount de garantías en estado HELD
           example: 18200.00
+        returnedAmount:
+          type: number
+          format: float
+          description: Monto ya liberado al cliente (ajustes RELEASE y garantías aprobadas como devueltas sin ajustes)
+          example: 860.00
+        retainedAmount:
+          type: number
+          format: float
+          description: Monto retenido por descuentos, retenciones totales y cargos de inmovilización
+          example: 140.00
 
     PaginationMeta:
       type: object

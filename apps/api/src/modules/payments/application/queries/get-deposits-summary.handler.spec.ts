@@ -25,15 +25,66 @@ function buildMockAccess(companyId = 'comp-1', branchId = 'branch-1') {
   };
 }
 
-function buildMockPrisma(groupByResult: unknown[] = []) {
+function buildMockPrisma(
+  groupByResult: unknown[] = [],
+  adjustmentGroups: unknown[] = [],
+  returnedWithoutRelease: number | null = null,
+) {
   return {
     rentalDeposit: {
       groupBy: jest.fn().mockResolvedValue(groupByResult),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { originalAmount: returnedWithoutRelease } }),
+    },
+    rentalDepositAdjustment: {
+      groupBy: jest.fn().mockResolvedValue(adjustmentGroups),
     },
   };
 }
 
 describe('GetDepositsSummaryHandler (PAG-01 / BR-PAG-007)', () => {
+  describe('Montos devueltos y retenidos por separado', () => {
+    it('garantia parcial: S/ 860 devueltos y S/ 140 retenidos (sin mezclarlos con el saldo en custodia)', async () => {
+      const prisma = buildMockPrisma(
+        [{ status: 'PARTIALLY_RETAINED', _count: { id: 1 }, _sum: { originalAmount: 1000 } }],
+        [
+          { type: 'RELEASE', _sum: { amount: 860 } },
+          { type: 'DISCOUNT', _sum: { amount: 140 } },
+        ],
+      );
+      const handler = new GetDepositsSummaryHandler(buildMockAccess() as any, prisma as any);
+      const result = await handler.execute(new GetDepositsSummaryQuery('uid-1', 'comp-1', 'branch-1'));
+
+      expect(result.returnedAmount).toBe(860);
+      expect(result.retainedAmount).toBe(140);
+      expect(result.heldAmount).toBe(0);
+    });
+
+    it('garantia devuelta por aprobacion manual (sin ajuste RELEASE) cuenta su monto original como devuelto', async () => {
+      const prisma = buildMockPrisma(
+        [{ status: 'RETURNED', _count: { id: 1 }, _sum: { originalAmount: 500 } }],
+        [],
+        500,
+      );
+      const handler = new GetDepositsSummaryHandler(buildMockAccess() as any, prisma as any);
+      const result = await handler.execute(new GetDepositsSummaryQuery('uid-1', 'comp-1', 'branch-1'));
+
+      expect(result.returnedAmount).toBe(500);
+      expect(result.retainedAmount).toBe(0);
+    });
+
+    it('suma descuentos, retencion total y cargo de inmovilizacion como retenido', async () => {
+      const prisma = buildMockPrisma([], [
+        { type: 'DISCOUNT', _sum: { amount: 40 } },
+        { type: 'FULL_RETENTION', _sum: { amount: 300 } },
+        { type: 'IMMOBILIZATION_CHARGE', _sum: { amount: 60 } },
+      ]);
+      const handler = new GetDepositsSummaryHandler(buildMockAccess() as any, prisma as any);
+      const result = await handler.execute(new GetDepositsSummaryQuery('uid-1', 'comp-1', 'branch-1'));
+
+      expect(result.retainedAmount).toBe(400);
+    });
+  });
+
   describe('Calculo de conteos y montos', () => {
     it('devuelve conteos y montos correctos a partir del resultado de groupBy', async () => {
       const access = buildMockAccess();
