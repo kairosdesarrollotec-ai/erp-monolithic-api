@@ -43,6 +43,7 @@ import {
   toReturnAlertItemResponse,
   toReturnReminderResponse,
 } from './return.mapper';
+import { toResponsibilityTemplateResponse } from './dto/responsibility-template.response';
 import { RETURN_REMINDER_STATUSES } from '../../domain/return-reminder';
 import { RETURN_ALERT_TYPES } from '../../application/queries/list-return-alerts.query';
 import {
@@ -422,6 +423,18 @@ describe('Contrato OpenAPI returns.yaml vs backend', () => {
     const response = toReturnResponse(buildReturnRecord());
     expect(response.alcoholEscalation).toBeNull();
     expect(response.responsibilityDocument).toBeNull();
+  });
+
+  it('ResponsibilityTemplateResponse coincide con el contrato OpenAPI (PROP-015b / Admin -> Plantillas)', () => {
+    const res = toResponsibilityTemplateResponse({
+      type: 'RETURN_RESPONSIBILITY',
+      name: 'Documento de Responsabilidad - Devolución VeloxRent',
+      version: 1,
+      documentUrl: 'https://storage.googleapis.com/bucket/doc.pdf',
+      documentFormat: 'pdf',
+      content: '',
+    });
+    expectMapperMatchesSchema('ResponsibilityTemplateResponse', res);
   });
 
   it('assess-damage expone customerRiskStatus y el catálogo de tarifario respeta su schema', () => {
