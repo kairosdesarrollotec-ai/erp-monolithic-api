@@ -31,6 +31,6 @@ import { GcsTemplateService } from './infrastructure/storage/gcs-template.servic
     { provide: TemplateRepositoryPort, useClass: PrismaTemplateRepository },
     { provide: TemplateStoragePort, useClass: GcsTemplateService },
   ],
-  exports: [TemplateRepositoryPort, GetTemplateHandler],
+  exports: [TemplateRepositoryPort, TemplateStoragePort, GetTemplateHandler],
 })
 export class TemplatesModule {}

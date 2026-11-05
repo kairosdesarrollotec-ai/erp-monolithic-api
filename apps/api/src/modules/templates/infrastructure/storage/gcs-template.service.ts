@@ -80,4 +80,33 @@ export class GcsTemplateService implements TemplateStoragePort {
     const prefix = `https://storage.googleapis.com/${this.bucketName}/templates/`;
     return url.startsWith(prefix);
   }
+
+  async generateSignedReadUrl(objectUrl: string): Promise<string> {
+    if (!this.storage || !this.bucketName) {
+      return objectUrl;
+    }
+
+    const prefix = `https://storage.googleapis.com/${this.bucketName}/`;
+    if (!objectUrl.startsWith(prefix)) {
+      return objectUrl;
+    }
+
+    const pathWithoutQuery = objectUrl.slice(prefix.length).split('?')[0];
+    const objectKey = decodeURIComponent(pathWithoutQuery);
+
+    try {
+      const [signedUrl] = await this.storage
+        .bucket(this.bucketName)
+        .file(objectKey)
+        .getSignedUrl({
+          version: 'v4',
+          action: 'read',
+          expires: Date.now() + 15 * 60 * 1000,
+        });
+
+      return signedUrl;
+    } catch {
+      return objectUrl;
+    }
+  }
 }

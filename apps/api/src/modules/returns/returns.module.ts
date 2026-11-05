@@ -46,7 +46,7 @@ import { PrismaReturnOpenIncidentsPersistence } from './infrastructure/persisten
 import { GcsReturnEvidenceService } from './infrastructure/storage/gcs-return-evidence.service';
 import { LocalReturnEvidenceService } from './infrastructure/storage/local-return-evidence.service';
 import { isLocalDevStorageEnabled } from '../../common/storage/local-dev-storage';
-import { DocumentTemplatesModule } from '../document-templates/document-templates.module';
+import { TemplatesModule } from '../templates/templates.module';
 import { GenerateDueReturnRemindersHandler } from './application/commands/generate-due-return-reminders.handler';
 import { RegisterReturnReminderHandler } from './application/commands/register-return-reminder.handler';
 import { ListReturnRemindersHandler } from './application/queries/list-return-reminders.handler';
@@ -78,10 +78,10 @@ import { GetResponsibilityTemplateHandler } from './application/queries/get-resp
  * Módulo Devolución (DEV-01..10). Integra Rentals (RentalRepositoryPort: lectura y transición del alquiler),
  * Fleet (FleetVehicleRepositoryPort: estado del vehículo al cerrar), Audit y Outbox. PrismaModule (global)
  * aporta TransactionManagerPort y ClockPort; IdempotencyModule (global) el interceptor.
- * DocumentTemplatesModule provee la plantilla del documento de responsabilidad (PROP-015b).
+ * TemplatesModule provee el catálogo unificado de plantillas (PROP-015b / Admin -> Plantillas).
  */
 @Module({
-  imports: [UsersModule, AuthorizationModule, AuditModule, OutboxModule, RentalsModule, FleetModule, DocumentTemplatesModule, SyncConflictsModule],
+  imports: [UsersModule, AuthorizationModule, AuditModule, OutboxModule, RentalsModule, FleetModule, TemplatesModule, SyncConflictsModule],
   controllers: [ReturnsController, ReturnEvidenceController],
   providers: [
     ReturnAccessService,
