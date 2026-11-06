@@ -8,7 +8,7 @@ import type { ReturnScope } from './return-repository.port';
  */
 export abstract class ReturnOpenIncidentsPort {
   abstract findOpenIncidentIds(
-    input: { rentalId: string; returnId: string; scope: ReturnScope },
+    input: { rentalId: string; returnId: string; scope: ReturnScope; statuses?: string[] },
     tx?: Prisma.TransactionClient,
   ): Promise<string[]>;
 }

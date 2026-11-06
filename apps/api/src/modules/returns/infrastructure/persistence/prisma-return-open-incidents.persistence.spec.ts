@@ -17,7 +17,7 @@ describe('PrismaReturnOpenIncidentsPersistence (DEV-09)', () => {
       where: {
         organizationId: 'org-1',
         operatingCompanyId: 'comp-1',
-        status: { in: ['ABIERTA', 'VIA_LEGAL'] },
+        status: 'ABIERTA',
         OR: [{ rentalId: 'rent-1' }, { returnId: 'ret-1' }],
       },
       select: { id: true },
@@ -25,12 +25,12 @@ describe('PrismaReturnOpenIncidentsPersistence (DEV-09)', () => {
     });
   });
 
-  it('incluye incidencias derivadas a VIA_LEGAL ademas de ABIERTA (NFR-KAI-008 / O-20)', async () => {
+  it('permite filtrar por statuses personalizados como VIA_LEGAL ademas de ABIERTA (NFR-KAI-008 / O-20)', async () => {
     const findMany = jest.fn().mockResolvedValue([{ id: 'inc-via-legal' }]);
     const tx = { incident: { findMany } } as unknown as Prisma.TransactionClient;
     const persistence = new PrismaReturnOpenIncidentsPersistence({} as PrismaService);
 
-    const ids = await persistence.findOpenIncidentIds({ rentalId: 'rent-1', returnId: 'ret-1', scope }, tx);
+    const ids = await persistence.findOpenIncidentIds({ rentalId: 'rent-1', returnId: 'ret-1', scope, statuses: ['ABIERTA', 'VIA_LEGAL'] }, tx);
 
     expect(ids).toEqual(['inc-via-legal']);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({

@@ -17,7 +17,7 @@ import {
 import { appendNotes, findOpenIncidents, openIncidentLabel, roundMoney } from '../../domain/return-rules';
 import { buildDepositSettlementPlan } from '../../domain/return-settlement';
 import { ReturnFuelReadingsPort } from '../ports/return-fuel-readings.port';
-import { calculateFuelPenalty, calculateFuelPenaltyByLines } from '../../domain/damage-calculator';
+import { calculateFuelPenaltyByLines } from '../../domain/damage-calculator';
 import { assertCanTransitionReturn } from '../../domain/return-status';
 import { CloseFinancialCommand } from './close-financial.command';
 
@@ -60,20 +60,20 @@ export class CloseFinancialHandler {
         throw new ReturnStateConflictError('cerrar financieramente', current.status);
       }
 
-      // DR-DEV-001: la garantía no se libera con incidencia abierta.
-      // Incluye las incidencias ABIERTAS reales del modulo Incidencias ligadas al alquiler/devolucion (INC-01/INC-02).
+      const refundAmount = roundMoney(command.refundAmount);
+      const retainedAmount = roundMoney(command.retainedAmount);
+
+      // DR-DEV-001 / O-20: la garantía NUNCA se libera (refundAmount > 0) con incidencia sin resolver
+      // vinculada al alquiler (incluyendo estado ABIERTA o VIA_LEGAL). El dinero queda en custodia (refundAmount = 0).
       const linkedIncidentIds = await this.openIncidentsPort.findOpenIncidentIds(
-        { rentalId: current.rentalId, returnId: current.id, scope },
+        { rentalId: current.rentalId, returnId: current.id, scope, statuses: ['ABIERTA', 'VIA_LEGAL'] },
         tx,
       );
       const openIncidents = [...findOpenIncidents(current.status, current.damages ?? []), ...linkedIncidentIds.map(openIncidentLabel)];
-      if (openIncidents.length > 0) {
+      if (openIncidents.length > 0 && refundAmount > 0) {
         throw new ActiveIncidentsBlockCloseError(openIncidents);
       }
       assertCanTransitionReturn(current.status, 'CIERRE_FINANCIERO');
-
-      const refundAmount = roundMoney(command.refundAmount);
-      const retainedAmount = roundMoney(command.retainedAmount);
 
       const rental = await this.rentals.findById(current.rentalId, scope, tx);
       const deposit = rental?.deposit ?? null;
@@ -96,14 +96,14 @@ export class CloseFinancialHandler {
         );
         fuelByLines = calculateFuelPenaltyByLines(readings.deliveryLines, readings.returnLines, current.vehicleFuelPenaltyPerLine);
       }
+      // O-31: la única fuente de verdad son las líneas del RNC (checklist).
+      // Si el vehículo no tiene precio por línea o no hay líneas registradas, la multa es 0 (no se inventa fallback por nivel).
       const fuelPenaltyTotal = roundMoney(
         current.fuelPenaltyAmount !== null && current.fuelPenaltyAmount !== undefined
           ? current.fuelPenaltyAmount
           : fuelByLines !== null
             ? fuelByLines
-            : current.vehicleFuelPenaltyPerLine && current.vehicleFuelPenaltyPerLine > 0 && current.fuelLevelAtReturn
-              ? calculateFuelPenalty(current.fuelLevelAtReturn, current.vehicleFuelPenaltyPerLine)
-              : 0,
+            : 0,
       );
       // Decisión 28-oct (opción 1): si la garantía ya se liquidó antes (p. ej. retenida por una falta grave de ampliación, BR-ALQ-013),
       // el cierre financiero continúa sin mover la garantía; no hay nada que devolver (refundAmount > 0 sería un error).
