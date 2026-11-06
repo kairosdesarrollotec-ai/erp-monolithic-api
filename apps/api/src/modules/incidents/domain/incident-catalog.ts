@@ -11,7 +11,7 @@ export type IncidentType = (typeof INCIDENT_TYPES)[number];
  * caso. Registrar la incidencia NO dispara ninguna consecuencia automatica (ni retencion de garantia, ni resolucion del
  * contrato, ni cliente rojo): la decision de Gerencia queda en el historial append-only (resolucion/motivo).
  */
-export const MANAGEMENT_DECISION_INCIDENT_TYPES: readonly IncidentType[] = ['UNAUTHORIZED_DRIVER'];
+export const MANAGEMENT_DECISION_INCIDENT_TYPES: readonly IncidentType[] = ['UNAUTHORIZED_DRIVER', 'TOWING'];
 
 /**
  * DEC-ALQ-UNAUTH-DRIVER-003 (pregunta abierta 2): resultado estructurado de la decision de Gerencia. Solo se REGISTRA

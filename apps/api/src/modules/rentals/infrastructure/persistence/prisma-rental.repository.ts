@@ -365,6 +365,18 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
       where: { sourceType: 'RESERVATION', sourceId: reservationId, status: { in: ['ACTIVE', 'CONSOLIDATED'] } },
       data: { status: 'RELEASED' },
     });
+    const reservation = await tx.reservation.findUnique({
+      where: { id: reservationId },
+      select: { inquiryId: true },
+    });
+    if (reservation?.inquiryId) {
+      await this.cancelOriginInquiry(
+        reservation.inquiryId,
+        'Proceso cancelado por cancelación de reserva/alquiler',
+        scope,
+        tx,
+      );
+    }
     const result = await tx.reservation.updateMany({
       where: {
         id: reservationId,
@@ -374,6 +386,29 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
         status: 'CONVERTED',
       },
       data: { status: 'CANCELLED', version: { increment: 1 } },
+    });
+    return result.count === 1;
+  }
+
+  async cancelOriginInquiry(
+    inquiryId: string,
+    reason: string,
+    scope: RentalScope,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const result = await tx.inquiry.updateMany({
+      where: {
+        id: inquiryId,
+        organizationId: scope.organizationId,
+        operatingCompanyId: scope.operatingCompanyId,
+        branchId: scope.branchId,
+        status: 'CONVERTIDA',
+      },
+      data: {
+        status: 'CERRADA_SIN_CONVERSION',
+        closedReason: reason,
+        version: { increment: 1 },
+      },
     });
     return result.count === 1;
   }

@@ -83,6 +83,16 @@ export class CancelRentalHandler {
         ? await this.rentals.cancelOriginReservation(current.reservationId, scope, tx)
         : false;
 
+      // O-39: si el alquiler proviene de una consulta directa, cancelar tambien la consulta de origen.
+      const originInquiryCancelled = current.inquiryId
+        ? await this.rentals.cancelOriginInquiry(
+            current.inquiryId,
+            `Alquiler cancelado: ${command.reason}${note ? ` - ${note}` : ''}`,
+            scope,
+            tx,
+          )
+        : false;
+
       const depositPendingRefund = !!current.deposit && current.deposit.status === 'HELD';
 
       await this.auditRepository.recordRentalEvent(
@@ -99,6 +109,8 @@ export class CancelRentalHandler {
             vehicleId: current.vehicleId,
             reservationId: current.reservationId,
             originReservationCancelled,
+            inquiryId: current.inquiryId,
+            originInquiryCancelled,
             depositPendingRefund,
             depositAmount: current.deposit?.originalAmount ?? null,
           },

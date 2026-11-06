@@ -8,22 +8,26 @@ describe('DEC-ALQ-UNAUTH-DRIVER-003 - reglas por tipo', () => {
   });
 
   it('la decision (resolver/cerrar/derivar) exige rol GERENCIA; ACTION queda abierta; rol sin clave de sistema queda excluido', () => {
-    for (const kind of ['RESOLVED', 'CLOSED', 'REFERRED_LEGAL'] as const) {
-      expect(() => assertManagementDecisionAllowed('UNAUTHORIZED_DRIVER', kind, 'GERENCIA')).not.toThrow();
-      expect(() => assertManagementDecisionAllowed('UNAUTHORIZED_DRIVER', kind, 'FRONT_OFFICE')).toThrow();
-      expect(() => assertManagementDecisionAllowed('UNAUTHORIZED_DRIVER', kind, null)).toThrow();
+    for (const type of ['UNAUTHORIZED_DRIVER', 'TOWING'] as const) {
+      for (const kind of ['RESOLVED', 'CLOSED', 'REFERRED_LEGAL'] as const) {
+        expect(() => assertManagementDecisionAllowed(type, kind, 'GERENCIA')).not.toThrow();
+        expect(() => assertManagementDecisionAllowed(type, kind, 'FRONT_OFFICE')).toThrow();
+        expect(() => assertManagementDecisionAllowed(type, kind, null)).toThrow();
+      }
+      expect(() => assertManagementDecisionAllowed(type, 'ACTION', 'FRONT_OFFICE')).not.toThrow();
     }
-    expect(() => assertManagementDecisionAllowed('UNAUTHORIZED_DRIVER', 'ACTION', 'FRONT_OFFICE')).not.toThrow();
-    expect(() => assertManagementDecisionAllowed('TOWING', 'CLOSED', 'FRONT_OFFICE')).not.toThrow();
+    expect(() => assertManagementDecisionAllowed('KEY_LOSS', 'CLOSED', 'FRONT_OFFICE')).not.toThrow();
   });
 });
 
 describe('resultado estructurado de la decision de Gerencia', () => {
   const outcome = { retainGuarantee: true, terminateContract: false };
 
-  it('es obligatorio para UNAUTHORIZED_DRIVER y no aplica a los demas tipos', () => {
+  it('es obligatorio para UNAUTHORIZED_DRIVER y TOWING, y no aplica a los demas tipos', () => {
     expect(() => assertDecisionOutcomeForType('UNAUTHORIZED_DRIVER', outcome)).not.toThrow();
     expect(() => assertDecisionOutcomeForType('UNAUTHORIZED_DRIVER', undefined)).toThrow();
+    expect(() => assertDecisionOutcomeForType('TOWING', outcome)).not.toThrow();
+    expect(() => assertDecisionOutcomeForType('TOWING', undefined)).toThrow();
     expect(() => assertDecisionOutcomeForType('KEY_LOSS', undefined)).not.toThrow();
     expect(() => assertDecisionOutcomeForType('KEY_LOSS', outcome)).toThrow();
   });

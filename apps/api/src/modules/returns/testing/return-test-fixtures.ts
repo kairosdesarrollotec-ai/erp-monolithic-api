@@ -20,6 +20,7 @@ import { ReturnOpenIncidentsPort } from '../application/ports/return-open-incide
 import { ReturnVehicleCommitmentPort } from '../application/ports/return-vehicle-commitment.port';
 import { ReturnReminderRepositoryPort } from '../application/ports/return-reminder-repository.port';
 import { ReturnAlertRepositoryPort } from '../application/ports/return-alert-repository.port';
+import { ReturnEvidenceStoragePort } from '../application/ports/return-evidence-storage.port';
 import {
   ImmobilizationChargeRecord,
   ReturnDamageRecord,
@@ -217,6 +218,7 @@ export interface HandlerTestDeps {
   reminders: jest.Mocked<ReturnReminderRepositoryPort>;
   alerts: jest.Mocked<ReturnAlertRepositoryPort>;
   transactionManager: jest.Mocked<TransactionManagerPort>;
+  storage: jest.Mocked<ReturnEvidenceStoragePort>;
   clock: ClockPort;
   auditRepository: jest.Mocked<AuditEventRepositoryPort>;
   outboxRepository: jest.Mocked<OutboxEventRepositoryPort>;
@@ -334,6 +336,11 @@ export function buildDeps(
     publish: jest.fn().mockResolvedValue(undefined),
   };
 
+  const storage: jest.Mocked<ReturnEvidenceStoragePort> = {
+    generateSignedUploadUrl: jest.fn(),
+    signReadUrl: jest.fn(async (url: string) => `signed-${url}`),
+  };
+
   return {
     access: new ReturnAccessService(workContext, matrixAuth),
     workContext,
@@ -347,6 +354,7 @@ export function buildDeps(
     reminders,
     alerts,
     transactionManager,
+    storage,
     clock: new FixedClock(options.now ?? FIXED_NOW),
     auditRepository,
     outboxRepository,

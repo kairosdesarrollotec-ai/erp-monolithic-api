@@ -473,6 +473,15 @@ export abstract class RentalRepositoryPort {
    * (CONVERTED -> CANCELLED). Devuelve true si cancelo una reserva; false si no habia o ya no estaba CONVERTED.
    */
   abstract cancelOriginReservation(reservationId: string, scope: RentalScope, tx: Prisma.TransactionClient): Promise<boolean>;
+  /**
+   * O-39: cancelar el alquiler cancela tambien la consulta de origen si existia (CONVERTIDA -> CERRADA_SIN_CONVERSION).
+   */
+  abstract cancelOriginInquiry(
+    inquiryId: string,
+    reason: string,
+    scope: RentalScope,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean>;
   abstract countPreviousRentalsByCustomer(customerId: string, operatingCompanyId: string): Promise<number>;
   abstract list(filter: ListRentalsFilter): Promise<RentalRecord[]>;
   abstract transitionStatus(

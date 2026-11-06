@@ -43,18 +43,32 @@ describe('Consultas de Devolución', () => {
     expect(deps.returns.list).toHaveBeenCalledWith({ ...TEST_SCOPE, status: 'INSPECCION', limit: 10, cursor });
   });
 
-  it('list evidence: valida que la devolución exista y lista la evidencia', async () => {
+  it('list evidence: valida que la devolución exista, lista la evidencia y firma las URLs', async () => {
     const deps = buildDeps({ role: 'CAMPO' });
     deps.returns.findById.mockResolvedValue(buildReturnRecord());
-    deps.returns.listEvidences.mockResolvedValue([]);
-    await new ListReturnEvidenceHandler(deps.access, deps.returns).execute(
+    deps.returns.listEvidences.mockResolvedValue([
+      {
+        id: 'ev-1',
+        returnId: 'ret-1',
+        type: 'PHOTO',
+        zone: 'FRONTAL',
+        objectUrl: 'https://storage.googleapis.com/bucket/photo.jpg',
+        uploadedBy: 'uid-1',
+        uploadedAt: new Date(),
+      },
+    ]);
+    const results = await new ListReturnEvidenceHandler(deps.access, deps.returns, deps.storage).execute(
       new ListReturnEvidenceQuery('ret-1', 'uid-1', 'comp-1', 'branch-1'),
     );
     expect(deps.returns.listEvidences).toHaveBeenCalledWith('ret-1', TEST_SCOPE);
+    expect(deps.storage.signReadUrl).toHaveBeenCalledWith('https://storage.googleapis.com/bucket/photo.jpg');
+    expect(results[0].objectUrl).toBe('signed-https://storage.googleapis.com/bucket/photo.jpg');
 
     deps.returns.findById.mockResolvedValue(null);
     await expect(
-      new ListReturnEvidenceHandler(deps.access, deps.returns).execute(new ListReturnEvidenceQuery('x', 'uid-1', 'comp-1', 'branch-1')),
+      new ListReturnEvidenceHandler(deps.access, deps.returns, deps.storage).execute(
+        new ListReturnEvidenceQuery('x', 'uid-1', 'comp-1', 'branch-1'),
+      ),
     ).rejects.toThrow(ReturnNotFoundError);
   });
 });
