@@ -200,6 +200,7 @@ export function toRentalExtensionRecord(row: {
   status: string;
   paymentId: string | null;
   addendumDocumentRef: string | null;
+  reason?: string | null;
   requestedAt: Date;
   resolvedAt: Date | null;
 }): RentalExtensionRecord {
@@ -210,6 +211,7 @@ export function toRentalExtensionRecord(row: {
     status: row.status as ExtensionStatus,
     paymentId: row.paymentId,
     addendumDocumentRef: row.addendumDocumentRef,
+    reason: row.reason ?? null,
     requestedAt: row.requestedAt,
     resolvedAt: row.resolvedAt,
   };

@@ -63,6 +63,8 @@ export interface InquirySummaryRecord extends InquirySnapshot {
 export interface InquiryRecord extends InquirySummaryRecord {
   /** Nacionalidad del cliente de la consulta (BR-CON-004); null si no hay cliente o no se capturo. */
   customerNationality: InquiryNationality | null;
+  /** Tipo de documento del cliente (O-54: RUC determina documentos de persona jurídica). */
+  customerDocumentType?: string | null;
   interactions: InteractionRecord[];
   quotations: QuotationRecord[];
 }

@@ -314,6 +314,7 @@ export interface RentalExtensionRecord {
   status: ExtensionStatus;
   paymentId: string | null;
   addendumDocumentRef: string | null;
+  reason?: string | null;
   requestedAt: Date;
   resolvedAt: Date | null;
 }
@@ -342,6 +343,7 @@ export interface RejectExtensionInput {
   expectedVersion: number;
   extensionId: string;
   updatedBy: string;
+  reason: string;
 }
 
 export interface ReportExtensionBreachInput {

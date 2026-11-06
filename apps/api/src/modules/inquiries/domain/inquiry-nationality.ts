@@ -18,11 +18,14 @@ export function thirdRequiredDocument(nationality: InquiryNationality): ThirdReq
   return nationality === 'PERUANO' ? 'RECIBO_AGUA_O_LUZ' : 'CONSTANCIA_HOSPEDAJE';
 }
 
-/** Documentos que Consulta informa al cliente (BR-CON-004; BDD-ALQ-001 ALQ-P01). */
+/** Documentos que Consulta informa al cliente (BR-CON-004; BDD-ALQ-001 ALQ-P01; O-54). */
 export type RequiredDocumentCode =
   | 'DNI'
   | 'PASAPORTE_O_CE'
   | 'LICENCIA_CONDUCIR'
+  | 'FICHA_RUC'
+  | 'DNI_CONDUCTOR'
+  | 'ADENDA'
   | ThirdRequiredDocument;
 
 export interface RequiredDocument {
@@ -36,17 +39,31 @@ const REQUIRED_DOCUMENT_LABELS: Record<RequiredDocumentCode, string> = {
   LICENCIA_CONDUCIR: 'Licencia de conducir',
   RECIBO_AGUA_O_LUZ: 'Recibo de agua o luz',
   CONSTANCIA_HOSPEDAJE: 'Constancia de hospedaje',
+  FICHA_RUC: 'Ficha RUC o vigencia de poder',
+  DNI_CONDUCTOR: 'DNI del conductor',
+  ADENDA: 'Adenda de persona jurídica',
 };
 
+const LEGAL_ENTITY_DOCUMENTS: readonly RequiredDocument[] = [
+  { code: 'FICHA_RUC', label: REQUIRED_DOCUMENT_LABELS.FICHA_RUC },
+  { code: 'DNI_CONDUCTOR', label: REQUIRED_DOCUMENT_LABELS.DNI_CONDUCTOR },
+  { code: 'LICENCIA_CONDUCIR', label: REQUIRED_DOCUMENT_LABELS.LICENCIA_CONDUCIR },
+  { code: 'ADENDA', label: REQUIRED_DOCUMENT_LABELS.ADENDA },
+];
+
 /**
- * CON-P06 / OP-CON-003 (hallazgo CON P-03) - documentos que Consulta INFORMA al
- * cliente segun su nacionalidad (solo informativo: Consulta no recibe
- * documentos, Ficha AS-IS). Hoy solo se deriva el TERCER requisito
- * (BR-CON-004); sin nacionalidad conocida (clientes antiguos) la lista es vacia.
+ * CON-P06 / OP-CON-003 (hallazgo CON P-03, O-54) - documentos que Consulta INFORMA al
+ * cliente segun su nacionalidad y tipo de documento (solo informativo: Consulta no recibe
+ * documentos, Ficha AS-IS).
  */
-export function requiredDocumentsFor(nationality: InquiryNationality | null): RequiredDocument[] {
+export function requiredDocumentsFor(
+  nationality: InquiryNationality | null,
+  documentType?: string | null,
+): RequiredDocument[] {
+  if ((documentType ?? '').toUpperCase() === 'RUC') {
+    return [...LEGAL_ENTITY_DOCUMENTS];
+  }
   if (!nationality) return [];
-  // 29-oct: se informan TODOS los documentos del tipo de cliente (no solo el tercero).
   const identity: RequiredDocumentCode = nationality === 'PERUANO' ? 'DNI' : 'PASAPORTE_O_CE';
   const codes: RequiredDocumentCode[] = [identity, 'LICENCIA_CONDUCIR', thirdRequiredDocument(nationality)];
   return codes.map((code) => ({ code, label: REQUIRED_DOCUMENT_LABELS[code] }));

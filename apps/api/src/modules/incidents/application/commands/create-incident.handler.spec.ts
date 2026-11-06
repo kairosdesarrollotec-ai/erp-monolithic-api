@@ -28,6 +28,7 @@ describe('CreateIncidentHandler (INC-01 Registrar incidencia)', () => {
       deps.clock,
       deps.auditRepository,
       deps.outboxRepository,
+      deps.bellNotification,
     );
     return { deps, handler };
   }
@@ -145,5 +146,39 @@ describe('CreateIncidentHandler (INC-01 Registrar incidencia)', () => {
   it('GERENCIA tambien puede registrar', async () => {
     const { handler } = build('GERENCIA');
     await expect(handler.execute(cmd())).resolves.toBeDefined();
+  });
+
+  it.each([
+    ['KEY_LOSS', 'Pérdida de llave'],
+    ['CRASH_OR_DAMAGE', 'Choque o daño'],
+    ['TRAFFIC_FINE_OR_INTERVENTION', 'Papeleta o intervención'],
+    ['TOWING', 'Remolque'],
+    ['OTHER', 'Otra incidencia'],
+    ['UNAUTHORIZED_DRIVER', 'Conductor no autorizado'],
+  ] as const)('O-47: incidencia GRAVE de tipo %s genera notificacion a Gerencia (campana) sin UUIDs', async (type, label) => {
+    const { deps, handler } = build();
+    const result = await handler.execute(
+      new CreateIncidentCommand('uid-1', 'comp-1', 'branch-1', 'rent-1', type, 'GRAVE', 'Incidencia grave reportada'),
+    );
+    expect(result.severity).toBe('GRAVE');
+    expect(deps.bellNotification.notifyRoles).toHaveBeenCalledWith({
+      organizationId: 'org-1',
+      operatingCompanyId: 'comp-1',
+      branchId: 'branch-1',
+      roles: ['GERENCIA'],
+      notificationType: 'INCIDENT_GRAVE',
+      title: `Incidencia grave: ${label} — ABC-123 (Juan Pérez)`,
+      deepLink: `/incidencias/${result.id}`,
+      sourceEventPrefix: `incident-grave:${result.id}`,
+      isEscalated: true,
+    });
+  });
+
+  it.each(['LEVE', 'MODERADA'] as const)('O-47: incidencia con severidad %s NO notifica a Gerencia', async (severity) => {
+    const { deps, handler } = build();
+    await handler.execute(
+      new CreateIncidentCommand('uid-1', 'comp-1', 'branch-1', 'rent-1', 'KEY_LOSS', severity, 'Incidencia normal reportada'),
+    );
+    expect(deps.bellNotification.notifyRoles).not.toHaveBeenCalled();
   });
 });

@@ -15,8 +15,10 @@ import { GetIncidentHandler } from './application/queries/get-incident.handler';
 import { ListIncidentsHandler } from './application/queries/list-incidents.handler';
 import { IncidentRepositoryPort } from './application/ports/incident-repository.port';
 import { IncidentLinksPort } from './application/ports/incident-links.port';
+import { IncidentBellNotificationPort } from './application/ports/incident-bell-notification.port';
 import { PrismaIncidentRepository } from './infrastructure/persistence/prisma-incident.repository';
 import { PrismaIncidentLinksAdapter } from './infrastructure/persistence/prisma-incident-links.adapter';
+import { PrismaIncidentBellNotificationPersistence } from './infrastructure/persistence/prisma-incident-bell-notification.persistence';
 
 /**
  * Incidencias (INC-01/INC-02). UsersModule aporta WorkContextAuthorizationService (contexto empresa/sede) y
@@ -40,6 +42,7 @@ import { PrismaIncidentLinksAdapter } from './infrastructure/persistence/prisma-
     ListIncidentsHandler,
     { provide: IncidentRepositoryPort, useClass: PrismaIncidentRepository },
     { provide: IncidentLinksPort, useClass: PrismaIncidentLinksAdapter },
+    { provide: IncidentBellNotificationPort, useClass: PrismaIncidentBellNotificationPersistence },
   ],
 })
 export class IncidentsModule {}

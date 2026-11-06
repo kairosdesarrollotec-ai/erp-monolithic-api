@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Storage } from '@google-cloud/storage';
 import {
   ReturnEvidenceContentType,
@@ -19,6 +19,7 @@ const EXTENSION_BY_CONTENT_TYPE: Record<string, string> = {
 
 @Injectable()
 export class GcsReturnEvidenceService implements ReturnEvidenceStoragePort {
+  private readonly logger = new Logger(GcsReturnEvidenceService.name);
   private readonly storage: Storage | null;
   private readonly bucketName: string | null;
 
@@ -95,7 +96,10 @@ export class GcsReturnEvidenceService implements ReturnEvidenceStoragePort {
           expires: Date.now() + 60 * 60 * 1000,
         });
       return signedUrl;
-    } catch {
+    } catch (error) {
+      this.logger.error(
+        `[O-30] Error al firmar URL de lectura para objectKey="${objectKey}" en bucket="${this.bucketName}": ${(error as Error).message}`,
+      );
       return objectUrl;
     }
   }

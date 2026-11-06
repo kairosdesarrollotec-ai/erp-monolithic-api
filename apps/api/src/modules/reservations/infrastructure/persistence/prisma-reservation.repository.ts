@@ -354,4 +354,38 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
     });
     return toRecord(updated);
   }
+
+  async cancelOriginInquiry(
+    inquiryId: string,
+    reason: string,
+    scope: ReservationScope,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const result = await tx.inquiry.updateMany({
+      where: {
+        id: inquiryId,
+        organizationId: scope.organizationId,
+        operatingCompanyId: scope.operatingCompanyId,
+        branchId: scope.branchId,
+        status: 'CONVERTIDA',
+      },
+      data: {
+        status: 'CANCELADA',
+        closedReason: reason,
+        version: { increment: 1 },
+      },
+    });
+    if (result.count === 1) {
+      await tx.interaction.create({
+        data: {
+          inquiryId,
+          channel: 'PRESENCIAL',
+          outcome: 'CANCELADA',
+          note: reason,
+        },
+      });
+      return true;
+    }
+    return false;
+  }
 }

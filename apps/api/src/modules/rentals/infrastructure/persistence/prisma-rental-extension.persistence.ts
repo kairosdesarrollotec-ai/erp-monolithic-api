@@ -114,6 +114,7 @@ export class PrismaRentalExtensionPersistence {
       where: { id: input.extensionId },
       data: {
         status: 'REJECTED',
+        reason: input.reason,
         resolvedAt: new Date(),
       },
     });

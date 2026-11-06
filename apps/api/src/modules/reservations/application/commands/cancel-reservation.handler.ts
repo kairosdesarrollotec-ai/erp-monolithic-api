@@ -156,6 +156,16 @@ export class CancelReservationHandler {
           tx,
         );
 
+        // O-39: si la reserva proviene de una consulta, cancela tambien la consulta de origen pasando a CANCELADA
+        if (current.inquiryId) {
+          await this.reservations.cancelOriginInquiry(
+            current.inquiryId,
+            `Reserva cancelada: ${command.reason}${command.note ? ` - ${command.note}` : ''}`,
+            scope,
+            tx,
+          );
+        }
+
         await this.auditRepository.recordReservationEvent(
           {
             organizationId: context.organizationId,

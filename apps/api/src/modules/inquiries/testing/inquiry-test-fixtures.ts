@@ -54,6 +54,7 @@ export function buildInquiry(overrides: Partial<InquiryRecord> = {}): InquiryRec
     createdBy: 'uid-1',
     version: 1,
     customerNationality: 'PERUANO',
+    customerDocumentType: 'DNI',
     interactions: [],
     quotations: [],
     ...overrides,

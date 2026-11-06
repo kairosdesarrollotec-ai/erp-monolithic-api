@@ -103,6 +103,7 @@ export class RentalsExtensionsController {
         dto.companyId,
         dto.branchId,
         parseVersionIfMatch(ifMatch),
+        dto.reason,
       ),
     );
     return toRentalResponse(updated);

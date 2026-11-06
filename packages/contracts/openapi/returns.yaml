@@ -1303,7 +1303,6 @@ components:
         - LATERAL_POSTERIOR_IZQUIERDA
         - LATERAL_POSTERIOR_DERECHA
         - TECHO
-        - COMBUSTIBLE_POR_LINEA
 
     ScheduleReturnRequest:
       type: object

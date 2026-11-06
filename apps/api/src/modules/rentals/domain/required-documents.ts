@@ -1,10 +1,11 @@
 /**
  * BR-CON-004 (CONFIRMADO; Russbel 22-oct-2026): documentos requeridos para validar un alquiler segun la nacionalidad
- * del cliente.
+ * y tipo de documento del cliente.
  *
- * - PERUANO:    DNI + licencia de conducir + recibo de agua o luz.
- * - EXTRANJERO: pasaporte + carne de extranjeria (CE) + licencia de conducir + constancia de hospedaje +
- *               fecha de ingreso al pais (dato del cliente, no un archivo).
+ * - PERUANO:         DNI + licencia de conducir + recibo de agua o luz.
+ * - EXTRANJERO:      pasaporte + carne de extranjeria (CE) + licencia de conducir + constancia de hospedaje +
+ *                    fecha de ingreso al pais (dato del cliente, no un archivo).
+ * - PERSONA JURÍDICA (RUC): Ficha RUC o vigencia de poder + DNI del conductor + Licencia del conductor + Adenda.
  *
  * Decision del backend (resuelve la inconsistencia "comprobante de domicilio opcional en UI pero 422 en back"): el tercer
  * documento (recibo / constancia de hospedaje) es OBLIGATORIO. El front debe marcarlo como requerido; `requiredDocuments`
@@ -17,7 +18,10 @@ export type RequiredDocumentCode =
   | 'LICENCIA_CONDUCIR'
   | 'RECIBO_AGUA_LUZ'
   | 'CONSTANCIA_HOSPEDAJE'
-  | 'FECHA_INGRESO';
+  | 'FECHA_INGRESO'
+  | 'FICHA_RUC'
+  | 'DNI_CONDUCTOR'
+  | 'ADENDA';
 
 export type RequiredDocumentKind = 'DOCUMENT' | 'DATA';
 
@@ -27,7 +31,16 @@ export interface RequiredDocument {
   /** DOCUMENT = el personal valida el documento (casilla); DATA = dato del cliente que debe existir. */
   kind: RequiredDocumentKind;
   /** Campo de `documentDetails` (validate-documents) con el que se confirma. null para DATA. */
-  field: 'identityDocumentValid' | 'passportValid' | 'foreignerCardValid' | 'driverLicenseValid' | 'addressOrStayProofValid' | null;
+  field:
+    | 'identityDocumentValid'
+    | 'passportValid'
+    | 'foreignerCardValid'
+    | 'driverLicenseValid'
+    | 'addressOrStayProofValid'
+    | 'rucSheetValid'
+    | 'driverIdentityValid'
+    | 'addendumValid'
+    | null;
 }
 
 export type CustomerNationality = 'PERUANO' | 'EXTRANJERO';
@@ -46,6 +59,13 @@ const FOREIGN: readonly RequiredDocument[] = [
   { code: 'FECHA_INGRESO', label: 'Fecha de ingreso al país', kind: 'DATA', field: null },
 ];
 
+const LEGAL_ENTITY: readonly RequiredDocument[] = [
+  { code: 'FICHA_RUC', label: 'Ficha RUC o vigencia de poder', kind: 'DOCUMENT', field: 'rucSheetValid' },
+  { code: 'DNI_CONDUCTOR', label: 'DNI del conductor', kind: 'DOCUMENT', field: 'driverIdentityValid' },
+  { code: 'LICENCIA_CONDUCIR', label: 'Licencia del conductor', kind: 'DOCUMENT', field: 'driverLicenseValid' },
+  { code: 'ADENDA', label: 'Adenda de persona jurídica', kind: 'DOCUMENT', field: 'addendumValid' },
+];
+
 /**
  * Nacionalidad efectiva: la persistida en el cliente; si es un cliente antiguo sin dato se deduce del tipo de documento
  * (DNI/RUC -> peruano; cualquier otro -> extranjero).
@@ -59,7 +79,13 @@ export function resolveNationality(
   return type === 'DNI' || type === 'RUC' || type === '' ? 'PERUANO' : 'EXTRANJERO';
 }
 
-export function requiredDocumentsFor(nationality: CustomerNationality): readonly RequiredDocument[] {
+export function requiredDocumentsFor(
+  nationality: CustomerNationality,
+  documentType?: string | null,
+): readonly RequiredDocument[] {
+  if ((documentType ?? '').toUpperCase() === 'RUC') {
+    return LEGAL_ENTITY;
+  }
   return nationality === 'PERUANO' ? PERUVIAN : FOREIGN;
 }
 
@@ -69,17 +95,22 @@ export interface DocumentDetailsInput {
   foreignerCardValid?: boolean;
   driverLicenseValid?: boolean;
   addressOrStayProofValid?: boolean;
+  rucSheetValid?: boolean;
+  driverIdentityValid?: boolean;
+  addendumValid?: boolean;
 }
 
 /** Documentos requeridos que NO estan validados / disponibles. Vacio = completo. */
 export function missingRequiredDocuments(
   nationality: CustomerNationality,
   details: DocumentDetailsInput,
-  customer: { countryEntryDate?: Date | null },
+  customer: { countryEntryDate?: Date | null; documentType?: string | null },
 ): RequiredDocument[] {
-  // CR-08 (29-oct-2026): el extranjero presenta pasaporte O carne de extranjeria segun su documento; basta uno validado.
+  if ((customer.documentType ?? '').toUpperCase() === 'RUC') {
+    return LEGAL_ENTITY.filter((doc) => details[doc.field as keyof DocumentDetailsInput] !== true);
+  }
   const identityEither = details.passportValid === true || details.foreignerCardValid === true;
-  return requiredDocumentsFor(nationality).filter((doc) => {
+  return requiredDocumentsFor(nationality, customer.documentType).filter((doc) => {
     if (doc.kind === 'DATA') return !customer.countryEntryDate;
     if (doc.code === 'PASAPORTE' || doc.code === 'CARNE_EXTRANJERIA') return !identityEither;
     return details[doc.field as keyof DocumentDetailsInput] !== true;

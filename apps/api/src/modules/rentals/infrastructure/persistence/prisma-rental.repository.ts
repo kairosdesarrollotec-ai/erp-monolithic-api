@@ -405,12 +405,23 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
         status: 'CONVERTIDA',
       },
       data: {
-        status: 'CERRADA_SIN_CONVERSION',
+        status: 'CANCELADA',
         closedReason: reason,
         version: { increment: 1 },
       },
     });
-    return result.count === 1;
+    if (result.count === 1) {
+      await tx.interaction.create({
+        data: {
+          inquiryId,
+          channel: 'PRESENCIAL',
+          outcome: 'CANCELADA',
+          note: reason,
+        },
+      });
+      return true;
+    }
+    return false;
   }
 
   async countPreviousRentalsByCustomer(customerId: string, operatingCompanyId: string): Promise<number> {

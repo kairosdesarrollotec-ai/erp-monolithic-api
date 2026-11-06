@@ -18,7 +18,8 @@ describe('Damage and Tariff calculations', () => {
       expect(getCosmeticDamageRate('MALETERA')).toBe(250.0);
       expect(getCosmeticDamageRate('puerta_conductor')).toBe(180.0);
       expect(getCosmeticDamageRate('TECHO')).toBe(180.0);
-      expect(getCosmeticDamageRate('COMBUSTIBLE_POR_LINEA')).toBe(50.0);
+      // O-50: COMBUSTIBLE_POR_LINEA no pertenece al catalogo de danos esteticos de carroceria
+      expect(getCosmeticDamageRate('COMBUSTIBLE_POR_LINEA')).toBeNull();
     });
 
     it('devuelve null para zonas desconocidas o técnicas', () => {
@@ -58,12 +59,20 @@ describe('Damage and Tariff calculations', () => {
   });
 
   describe('Fuel Penalty calculation', () => {
-    it('cobra penalidad por línea faltante según nivel de combustible', () => {
+    it('cobra penalidad por línea faltante según nivel de combustible con tarifa personalizada', () => {
+      expect(calculateFuelPenalty('FULL', 50.0)).toBe(0);
+      expect(calculateFuelPenalty('THREE_QUARTERS', 50.0)).toBe(50.0);
+      expect(calculateFuelPenalty('HALF', 50.0)).toBe(100.0);
+      expect(calculateFuelPenalty('ONE_QUARTER', 50.0)).toBe(150.0);
+      expect(calculateFuelPenalty('EMPTY', 50.0)).toBe(200.0);
+    });
+
+    it('O-50: usa tarifa fallback (35.0) cuando no se pasa tarifa personalizada de Flota', () => {
       expect(calculateFuelPenalty('FULL')).toBe(0);
-      expect(calculateFuelPenalty('THREE_QUARTERS')).toBe(50.0);
-      expect(calculateFuelPenalty('HALF')).toBe(100.0);
-      expect(calculateFuelPenalty('ONE_QUARTER')).toBe(150.0);
-      expect(calculateFuelPenalty('EMPTY')).toBe(200.0);
+      expect(calculateFuelPenalty('THREE_QUARTERS')).toBe(35.0);
+      expect(calculateFuelPenalty('HALF')).toBe(70.0);
+      expect(calculateFuelPenalty('ONE_QUARTER')).toBe(105.0);
+      expect(calculateFuelPenalty('EMPTY')).toBe(140.0);
     });
   });
 });

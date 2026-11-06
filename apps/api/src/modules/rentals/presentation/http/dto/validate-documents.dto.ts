@@ -18,6 +18,9 @@ export class ValidateDocumentsDto {
   @IsOptional() @IsBoolean() foreignerCardValid?: boolean;
   @IsOptional() @IsBoolean() driverLicenseValid?: boolean;
   @IsOptional() @IsBoolean() addressOrStayProofValid?: boolean;
+  @IsOptional() @IsBoolean() rucSheetValid?: boolean;
+  @IsOptional() @IsBoolean() driverIdentityValid?: boolean;
+  @IsOptional() @IsBoolean() addendumValid?: boolean;
 
   @IsOptional() @IsString() notes?: string;
 }

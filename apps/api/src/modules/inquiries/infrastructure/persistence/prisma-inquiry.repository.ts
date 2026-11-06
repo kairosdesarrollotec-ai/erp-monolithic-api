@@ -35,7 +35,7 @@ import { InquiryVersionConflictError } from '../../domain/inquiry-errors';
 const DETAIL_INCLUDE = {
   interactions: { orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }] },
   quotations: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] },
-  customer: { select: { nationality: true } },
+  customer: { select: { nationality: true, documentType: true } },
 } satisfies Prisma.InquiryInclude;
 
 type InquiryRow = Prisma.InquiryGetPayload<Record<string, never>>;
@@ -68,6 +68,7 @@ function toRecord(row: InquiryDetailRow): InquiryRecord {
   return {
     ...toSummary(row),
     customerNationality: row.customer?.nationality ?? null,
+    customerDocumentType: row.customer?.documentType ?? null,
     interactions: row.interactions.map((interaction) => ({
       id: interaction.id,
       channel: interaction.channel,
