@@ -38,6 +38,11 @@ describe('CreateVehicleHandler', () => {
       undefined,
       500,
       4.5,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      35,
     );
 
     const result = await handler.execute(command);
@@ -68,7 +73,7 @@ describe('CreateVehicleHandler', () => {
       rateNormal: null,
       ratePlus: null,
       rateLibre: null,
-      fuelPenaltyPerLine: null,
+      fuelPenaltyPerLine: 35,
     });
     expect(result.plate).toBe('XYZ-789');
   });
@@ -80,7 +85,10 @@ describe('CreateVehicleHandler', () => {
     const handler = new CreateVehicleHandler(repository, access, audit);
 
     const result = await handler.execute(
-      new CreateVehicleCommand('uid-1', COMPANY, BRANCH, 'XYZ-789', 'Hyundai', 'Tucson', 5, 2023, 'Negro', 'SUV', 'AVAILABLE', 190),
+      new CreateVehicleCommand(
+        'uid-1', COMPANY, BRANCH, 'XYZ-789', 'Hyundai', 'Tucson', 5, 2023, 'Negro', 'SUV', 'AVAILABLE', 190,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35,
+      ),
     );
 
     expect(audit.recordFleetEvent).toHaveBeenCalledTimes(1);
@@ -102,7 +110,12 @@ describe('CreateVehicleHandler', () => {
     const handler = new CreateVehicleHandler(repository, access, audit);
 
     await expect(
-      handler.execute(new CreateVehicleCommand('uid-1', COMPANY, BRANCH, 'XYZ-789', 'Hyundai', 'Tucson', 5, 2023, 'Negro', 'SUV', 'AVAILABLE', 190)),
+      handler.execute(
+        new CreateVehicleCommand(
+          'uid-1', COMPANY, BRANCH, 'XYZ-789', 'Hyundai', 'Tucson', 5, 2023, 'Negro', 'SUV', 'AVAILABLE', 190,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35,
+        ),
+      ),
     ).rejects.toThrow();
     expect(audit.recordFleetEvent).not.toHaveBeenCalled();
   });
@@ -123,6 +136,9 @@ describe('CreateVehicleHandler', () => {
       'Nissan',
       'Frontier',
       5,
+      undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, 35,
     );
 
     await expect(handler.execute(command)).rejects.toThrow(VehiclePlateAlreadyExistsError);
@@ -134,7 +150,12 @@ describe('CreateVehicleHandler', () => {
     const { access } = buildFleetAccessService('FRONT_OFFICE');
     const handler = new CreateVehicleHandler(repository, access, buildAudit());
 
-    const command = new CreateVehicleCommand('uid-1', COMPANY, BRANCH, 'AAA-000', 'Kia', 'Sportage', 5);
+    const command = new CreateVehicleCommand(
+      'uid-1', COMPANY, BRANCH, 'AAA-000', 'Kia', 'Sportage', 5,
+      undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, 35,
+    );
 
     await expect(handler.execute(command)).rejects.toThrow(ForbiddenException);
     expect(repository.create).not.toHaveBeenCalled();
@@ -149,6 +170,7 @@ describe('CreateVehicleHandler', () => {
     const command = new CreateVehicleCommand(
       'uid-1', COMPANY, BRANCH, 'BBB-111', 'Nissan', 'Frontier', 5,
       undefined, undefined, undefined, undefined, undefined, undefined, 'branch-other',
+      undefined, undefined, undefined, undefined, undefined, undefined, 35,
     );
 
     await expect(handler.execute(command)).rejects.toThrow(ForbiddenException);
@@ -161,7 +183,11 @@ describe('CreateVehicleHandler', () => {
       const { access } = buildFleetAccessService('CAMPO');
       const handler = new CreateVehicleHandler(repository, access, buildAudit());
 
-      const command = new CreateVehicleCommand('uid-1', COMPANY, BRANCH, 'CCC-222', 'Kia', 'Rio', cap);
+      const command = new CreateVehicleCommand(
+        'uid-1', COMPANY, BRANCH, 'CCC-222', 'Kia', 'Rio', cap,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined, undefined, 35,
+      );
 
       await expect(handler.execute(command)).rejects.toMatchObject({
         code: 'PASSENGER_CAPACITY_REQUIRED',
@@ -176,10 +202,16 @@ describe('CreateVehicleHandler', () => {
       const { access } = buildFleetAccessService('CAMPO');
       const handler = new CreateVehicleHandler(repository, access, buildAudit());
 
-      await handler.execute(new CreateVehicleCommand('uid-1', COMPANY, BRANCH, 'DDD-333', 'Kia', 'Rio', 5));
+      await handler.execute(
+        new CreateVehicleCommand(
+          'uid-1', COMPANY, BRANCH, 'DDD-333', 'Kia', 'Rio', 5,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, undefined, 35,
+        ),
+      );
 
       expect(repository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ passengerCapacity: 5, depositMinimum: null, fuelPrice: null }),
+        expect.objectContaining({ passengerCapacity: 5, depositMinimum: null, fuelPrice: null, fuelPenaltyPerLine: 35 }),
       );
     });
 
@@ -224,6 +256,46 @@ describe('CreateVehicleHandler', () => {
           rateLibre: 400,
           fuelPenaltyPerLine: 50,
         }),
+      );
+    });
+  });
+
+  describe('DEC-FLT-FUEL-001: precio por línea de combustible obligatorio al registrar (07-nov-2026)', () => {
+    it.each([[undefined], [null], [0], [-5], [NaN]])('rechaza con 422 FUEL_PENALTY_PER_LINE_REQUIRED si fuelPenaltyPerLine es %s', async (penalty) => {
+      const repository = buildFleetVehicleRepository(null);
+      repository.findByPlate.mockResolvedValue(null);
+      const { access } = buildFleetAccessService('CAMPO');
+      const handler = new CreateVehicleHandler(repository, access, buildAudit());
+
+      const command = new CreateVehicleCommand(
+        'uid-1', COMPANY, BRANCH, 'CCC-222', 'Kia', 'Rio', 5,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined, undefined, penalty as any,
+      );
+
+      await expect(handler.execute(command)).rejects.toMatchObject({
+        code: 'FUEL_PENALTY_PER_LINE_REQUIRED',
+        httpStatus: 422,
+      });
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('permite registrar con fuelPenaltyPerLine > 0', async () => {
+      const repository = buildFleetVehicleRepository(null);
+      repository.findByPlate.mockResolvedValue(null);
+      const { access } = buildFleetAccessService('CAMPO');
+      const handler = new CreateVehicleHandler(repository, access, buildAudit());
+
+      await handler.execute(
+        new CreateVehicleCommand(
+          'uid-1', COMPANY, BRANCH, 'DDD-333', 'Kia', 'Rio', 5,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, undefined, 42.5,
+        ),
+      );
+
+      expect(repository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ passengerCapacity: 5, fuelPenaltyPerLine: 42.5 }),
       );
     });
   });

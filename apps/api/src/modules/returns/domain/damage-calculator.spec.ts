@@ -3,6 +3,7 @@ import {
   calculateFuelPenalty,
   calculateFuelPenaltyByLines,
 } from './damage-calculator';
+import { FuelPenaltyPerLineRequiredError } from './return-errors';
 import {
   getCosmeticDamageRate,
   isKnownCosmeticZone,
@@ -67,29 +68,44 @@ describe('Damage and Tariff calculations', () => {
       expect(calculateFuelPenalty('EMPTY', 50.0)).toBe(200.0);
     });
 
-    it('O-50: usa tarifa fallback (35.0) cuando no se pasa tarifa personalizada de Flota', () => {
+    it('devuelve 0 si está FULL incluso sin precio configurado en Flota', () => {
       expect(calculateFuelPenalty('FULL')).toBe(0);
-      expect(calculateFuelPenalty('THREE_QUARTERS')).toBe(35.0);
-      expect(calculateFuelPenalty('HALF')).toBe(70.0);
-      expect(calculateFuelPenalty('ONE_QUARTER')).toBe(105.0);
-      expect(calculateFuelPenalty('EMPTY')).toBe(140.0);
+      expect(calculateFuelPenalty('FULL', null)).toBe(0);
+      expect(calculateFuelPenalty('FULL', 0)).toBe(0);
+    });
+
+    it('lanza FuelPenaltyPerLineRequiredError si hay faltante y no hay precio configurado en Flota', () => {
+      expect(() => calculateFuelPenalty('THREE_QUARTERS')).toThrow(FuelPenaltyPerLineRequiredError);
+      expect(() => calculateFuelPenalty('HALF', null)).toThrow(FuelPenaltyPerLineRequiredError);
+      expect(() => calculateFuelPenalty('ONE_QUARTER', 0)).toThrow(FuelPenaltyPerLineRequiredError);
+      expect(() => calculateFuelPenalty('EMPTY', -5)).toThrow(FuelPenaltyPerLineRequiredError);
     });
   });
 });
 
-describe('calculateFuelPenaltyByLines (decisión 28-oct #1)', () => {
-  it('líneas faltantes entre entrega y devolución x precio por línea del vehículo', () => {
+describe('calculateFuelPenaltyByLines (decisión 07-nov-2026)', () => {
+  it('con precio: calcula líneas faltantes entre entrega y devolución x precio por línea del vehículo', () => {
     expect(calculateFuelPenaltyByLines(16, 12, 12.5)).toBe(50);
     expect(calculateFuelPenaltyByLines(16, 0, 10)).toBe(160);
   });
-  it('no hay multa si devuelve con igual o más combustible', () => {
+
+  it('sin faltante: no hay penalidad (0) incluso sin precio configurado', () => {
     expect(calculateFuelPenaltyByLines(8, 8, 10)).toBe(0);
     expect(calculateFuelPenaltyByLines(8, 16, 10)).toBe(0);
+    expect(calculateFuelPenaltyByLines(8, 8, null)).toBe(0);
+    expect(calculateFuelPenaltyByLines(8, 8, 0)).toBe(0);
+    expect(calculateFuelPenaltyByLines(8, 12, undefined)).toBe(0);
   });
-  it('devuelve null sin lecturas o sin precio por línea (se usa el cálculo anterior)', () => {
+
+  it('con faltante y sin precio configurado en Flota: lanza FuelPenaltyPerLineRequiredError', () => {
+    expect(() => calculateFuelPenaltyByLines(16, 8, null)).toThrow(FuelPenaltyPerLineRequiredError);
+    expect(() => calculateFuelPenaltyByLines(16, 8, 0)).toThrow(FuelPenaltyPerLineRequiredError);
+    expect(() => calculateFuelPenaltyByLines(16, 8, undefined)).toThrow(FuelPenaltyPerLineRequiredError);
+    expect(() => calculateFuelPenaltyByLines(16, 8, -10)).toThrow(FuelPenaltyPerLineRequiredError);
+  });
+
+  it('devuelve null si falta alguna lectura (se evalúa el fallback)', () => {
     expect(calculateFuelPenaltyByLines(null, 8, 10)).toBeNull();
     expect(calculateFuelPenaltyByLines(16, null, 10)).toBeNull();
-    expect(calculateFuelPenaltyByLines(16, 8, null)).toBeNull();
-    expect(calculateFuelPenaltyByLines(16, 8, 0)).toBeNull();
   });
 });

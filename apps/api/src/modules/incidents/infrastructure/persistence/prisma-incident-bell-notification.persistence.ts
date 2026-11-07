@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import {
   IncidentBellNotificationInput,
@@ -7,6 +7,8 @@ import {
 
 @Injectable()
 export class PrismaIncidentBellNotificationPersistence extends IncidentBellNotificationPort {
+  private readonly logger = new Logger(PrismaIncidentBellNotificationPersistence.name);
+
   constructor(private readonly prisma: PrismaService) {
     super();
   }
@@ -27,7 +29,12 @@ export class PrismaIncidentBellNotificationPersistence extends IncidentBellNotif
       select: { firebaseUid: true },
     });
     const uids = [...new Set(assignments.map((a) => a.firebaseUid))];
-    if (uids.length === 0) return 0;
+    if (uids.length === 0) {
+      this.logger.warn(
+        `No se encontraron usuarios activos con rol(es) [${input.roles.join(', ')}] en la sede ${input.branchId} de la empresa ${input.operatingCompanyId}. No se enviaron notificaciones de campana.`,
+      );
+      return 0;
+    }
     const result = await this.prisma.notificationReadModel.createMany({
       data: uids.map((uid) => ({
         organizationId: input.organizationId,

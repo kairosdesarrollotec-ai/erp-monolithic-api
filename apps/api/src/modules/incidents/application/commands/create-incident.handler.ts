@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
@@ -40,7 +40,7 @@ export class CreateIncidentHandler {
     private readonly clock: ClockPort,
     private readonly auditRepository: AuditEventRepositoryPort,
     private readonly outboxRepository: OutboxEventRepositoryPort,
-    @Optional() private readonly bellNotification?: IncidentBellNotificationPort,
+    private readonly bellNotification: IncidentBellNotificationPort,
   ) {}
 
   async execute(command: CreateIncidentCommand): Promise<IncidentDetailRecord> {

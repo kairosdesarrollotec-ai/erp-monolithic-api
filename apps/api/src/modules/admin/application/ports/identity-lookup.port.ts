@@ -25,4 +25,12 @@ export abstract class IdentityLookupPort {
    * de fallar toda la lista.
    */
   abstract findEmailsByUids(uids: string[]): Promise<Record<string, string | null>>;
+
+  /**
+   * Resuelve el correo y nombre (displayName) de cada uid dado para mostrarlo en auditoría y bandejas.
+   * Uids inexistentes devuelven { email: null, name: null }.
+   */
+  abstract findUsersByUids(
+    uids: string[],
+  ): Promise<Record<string, { email: string | null; name: string | null }>>;
 }

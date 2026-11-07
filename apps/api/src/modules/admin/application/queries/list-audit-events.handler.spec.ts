@@ -31,11 +31,14 @@ function buildAuditEvents(records: AuditEventRecord[] = []) {
   return repo;
 }
 
-function buildIdentity(emails: Record<string, string | null> = {}) {
+function buildIdentity(
+  users: Record<string, { email: string | null; name: string | null }> = {},
+) {
   const repo: jest.Mocked<IdentityLookupPort> = {
     findUidByEmail: jest.fn(),
     provisionUser: jest.fn(),
-    findEmailsByUids: jest.fn().mockResolvedValue(emails),
+    findEmailsByUids: jest.fn(),
+    findUsersByUids: jest.fn().mockResolvedValue(users),
   };
   return repo;
 }
@@ -54,7 +57,7 @@ describe('ListAuditEventsHandler', () => {
       createdAt: new Date('2026-09-23T12:00:00Z'),
     };
     const auditEvents = buildAuditEvents([record]);
-    const identity = buildIdentity({ 'uid-1': 'admin@veloxrent.pe' });
+    const identity = buildIdentity({ 'uid-1': { email: 'admin@veloxrent.pe', name: 'Administrador Velox' } });
     const handler = new ListAuditEventsHandler(authorization, buildAdminAuthorization(true), auditEvents, identity);
 
     const result = await handler.execute(new ListAuditEventsQuery('uid-admin', 'company-1', 'branch-1'));
@@ -66,12 +69,13 @@ describe('ListAuditEventsHandler', () => {
       dateFrom: undefined,
       dateTo: undefined,
     });
-    expect(identity.findEmailsByUids).toHaveBeenCalledWith(['uid-1']);
+    expect(identity.findUsersByUids).toHaveBeenCalledWith(['uid-1']);
     expect(result).toEqual([
       {
         id: 'event-1',
         actorFirebaseUid: 'uid-1',
         actorEmail: 'admin@veloxrent.pe',
+        actorName: 'Administrador Velox',
         entityType: 'admin_user_assignment',
         entityId: 'uid-target',
         action: 'USER_ASSIGNMENT_CREATED_OR_REACTIVATED',
@@ -134,7 +138,7 @@ describe('ListAuditEventsHandler', () => {
 
     const result = await handler.execute(new ListAuditEventsQuery('uid-admin', 'company-1', 'branch-1'));
 
-    expect(identity.findEmailsByUids).not.toHaveBeenCalled();
+    expect(identity.findUsersByUids).not.toHaveBeenCalled();
     expect(result).toEqual([]);
   });
 
@@ -156,7 +160,8 @@ describe('ListAuditEventsHandler', () => {
 
     const result = await handler.execute(new ListAuditEventsQuery('uid-admin', 'company-1', 'branch-1'));
 
-    expect(identity.findEmailsByUids).not.toHaveBeenCalled();
+    expect(identity.findUsersByUids).not.toHaveBeenCalled();
     expect(result[0].actorEmail).toBeNull();
+    expect(result[0].actorName).toBeNull();
   });
 });

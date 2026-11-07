@@ -306,6 +306,51 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
       await expect(handler.execute(cmd(500, 0))).rejects.toThrow('Lo retenido (0.00) no cubre la multa por combustible (50.00).');
     });
 
+    it('con faltante de combustible por líneas y vehículo sin precio configurado en Flota -> lanza FUEL_PENALTY_PER_LINE_REQUIRED', async () => {
+      const { handler } = build(
+        { status: 'SIN_DANOS', fuelLevelAtReturn: 'FULL', vehicleFuelPenaltyPerLine: null },
+        true,
+        { deliveryLines: 16, returnLines: 12 },
+      );
+      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({
+        code: 'FUEL_PENALTY_PER_LINE_REQUIRED',
+        httpStatus: 422,
+        message: 'Configura el precio por línea de combustible en Flota para este vehículo.',
+      });
+    });
+
+    it('sin faltante de combustible por líneas (missing === 0) y vehículo sin precio -> sin error, cierra normalmente', async () => {
+      const { handler } = build(
+        { status: 'SIN_DANOS', fuelLevelAtReturn: 'FULL', vehicleFuelPenaltyPerLine: null },
+        true,
+        { deliveryLines: 16, returnLines: 16 },
+      );
+      const result = await handler.execute(cmd(500, 0));
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+    });
+
+    it('con faltante de combustible por nivel (HALF) y vehículo sin precio en Flota -> lanza FUEL_PENALTY_PER_LINE_REQUIRED', async () => {
+      const { handler } = build(
+        { status: 'SIN_DANOS', fuelLevelAtReturn: 'HALF', vehicleFuelPenaltyPerLine: null },
+        true,
+        null,
+      );
+      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({
+        code: 'FUEL_PENALTY_PER_LINE_REQUIRED',
+        httpStatus: 422,
+      });
+    });
+
+    it('sin faltante por nivel (FULL) y vehículo sin precio en Flota -> sin error, cierra normalmente', async () => {
+      const { handler } = build(
+        { status: 'SIN_DANOS', fuelLevelAtReturn: 'FULL', vehicleFuelPenaltyPerLine: null },
+        true,
+        null,
+      );
+      const result = await handler.execute(cmd(500, 0));
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+    });
+
     it('decisión 28-oct #1: si devuelve con igual o más combustible que la entrega no hay multa', async () => {
       const { handler } = build(
         { status: 'SIN_DANOS', fuelLevelAtReturn: 'HALF', vehicleFuelPenaltyPerLine: 12.5 },

@@ -376,10 +376,14 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
       },
     });
     if (result.count === 1) {
+      const inquiry = await tx.inquiry.findUnique({
+        where: { id: inquiryId },
+        select: { channel: true },
+      });
       await tx.interaction.create({
         data: {
           inquiryId,
-          channel: 'PRESENCIAL',
+          channel: inquiry?.channel ?? 'WEB',
           outcome: 'CANCELADA',
           note: reason,
         },

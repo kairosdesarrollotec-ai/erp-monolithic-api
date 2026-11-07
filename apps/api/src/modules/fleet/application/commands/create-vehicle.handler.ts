@@ -2,7 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { CreateVehicleCommand } from './create-vehicle.command';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
 import { FleetAccessService } from '../services/fleet-access.service';
-import { isValidPassengerCapacity, VehiclePassengerCapacityRequiredError, VehiclePlateAlreadyExistsError } from '../../domain/fleet-errors';
+import {
+  FuelPenaltyPerLineRequiredError,
+  isValidPassengerCapacity,
+  VehiclePassengerCapacityRequiredError,
+  VehiclePlateAlreadyExistsError,
+} from '../../domain/fleet-errors';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { FleetVehicle } from '../../domain/vehicle';
 
@@ -24,6 +29,17 @@ export class CreateVehicleHandler {
     // DEC-FLT-CAP-001: la capacidad de pasajeros se pide siempre al registrar (G-05).
     if (!isValidPassengerCapacity(command.passengerCapacity)) {
       throw new VehiclePassengerCapacityRequiredError();
+    }
+
+    // DEC-FLT-FUEL-001: el precio por línea de combustible es obligatorio y debe ser mayor a 0 (07-nov-2026).
+    if (
+      command.fuelPenaltyPerLine === null ||
+      command.fuelPenaltyPerLine === undefined ||
+      typeof command.fuelPenaltyPerLine !== 'number' ||
+      Number.isNaN(command.fuelPenaltyPerLine) ||
+      command.fuelPenaltyPerLine <= 0
+    ) {
+      throw new FuelPenaltyPerLineRequiredError();
     }
 
     const sanitizedPlate = command.plate.trim().toUpperCase();
