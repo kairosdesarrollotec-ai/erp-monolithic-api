@@ -97,7 +97,7 @@ export class GetOperationalKpisHandler {
         where: {
           operatingCompanyId,
           ...branchFilter,
-          status: 'ABIERTA',
+          status: { in: ['ABIERTA', 'VIA_LEGAL'] },
         },
       }),
     ]);

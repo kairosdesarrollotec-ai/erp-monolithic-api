@@ -88,7 +88,7 @@ export class UpdateVehicleHandler {
       depositMinimum: command.depositMinimum,
       passengerCapacity: command.passengerCapacity,
       fuelPrice: command.fuelPrice,
-      photoUrl: command.photoUrl?.trim() || null,
+      photoUrl: sanitizeStorageUrl(command.photoUrl),
       thirdPathEligible: thirdPathChanges ? command.thirdPathEligible : undefined,
       suitableForTrocha: command.suitableForTrocha,
       rateNormal: command.rateNormal,

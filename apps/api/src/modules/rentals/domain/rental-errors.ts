@@ -107,7 +107,7 @@ export class ProhibitedVehicleNotaryExemptionError extends DomainUnprocessableEr
   readonly code = 'PROHIBITED_VEHICLE_NOTARY_EXEMPTION';
 
   constructor(model: string) {
-    super(`El vehiculo modelo ${model} tiene prohibicion absoluta de excepcion notarial (BR-ALQ-003). Requiere tramite notarial MANDATORY.`);
+    super(`El vehículo modelo ${model} tiene prohibición absoluta de excepción notarial. Requiere trámite notarial obligatorio.`);
   }
 }
 
@@ -115,7 +115,7 @@ export class ExtensionAdvanceNoticeError extends DomainUnprocessableError {
   readonly code = 'EXTENSION_ADVANCE_NOTICE_REQUIRED';
 
   constructor() {
-    super('La ampliacion debe solicitarse con al menos 12 horas de anticipacion al vencimiento actual del alquiler (BR-ALQ-012).');
+    super('La ampliación debe solicitarse con al menos 12 horas de anticipación al vencimiento actual del alquiler.');
   }
 }
 
@@ -123,7 +123,7 @@ export class ExtensionBlockedByBreachError extends DomainUnprocessableError {
   readonly code = 'EXTENSION_BLOCKED_BY_BREACH';
 
   constructor() {
-    super('El alquiler tiene una falta grave registrada (BR-ALQ-013): el cliente esta en ROJO y no se le puede aprobar otra ampliacion. Solo corresponde la devolucion.');
+    super('El alquiler tiene una falta grave registrada: el cliente está en riesgo alto (semáforo rojo) y no se le puede aprobar otra ampliación. Solo corresponde la devolución.');
   }
 }
 
@@ -131,7 +131,7 @@ export class ExtensionMaxDurationError extends DomainUnprocessableError {
   readonly code = 'EXTENSION_MAX_DURATION_EXCEEDED';
 
   constructor() {
-    super('La ampliacion no puede exceder 3 dias consecutivos (1 dia si es por horas) sin firmar un nuevo contrato (BR-ALQ-012).');
+    super('La ampliación no puede exceder 3 días consecutivos (1 día si es por horas) sin firmar un nuevo contrato.');
   }
 }
 

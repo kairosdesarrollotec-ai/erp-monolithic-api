@@ -9,7 +9,7 @@ import {
   VehiclePlateAlreadyExistsError,
 } from '../../domain/fleet-errors';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { FleetVehicle } from '../../domain/vehicle';
+import { FleetVehicle, sanitizeStorageUrl } from '../../domain/vehicle';
 
 @Injectable()
 export class CreateVehicleHandler {
@@ -64,7 +64,7 @@ export class CreateVehicleHandler {
       depositMinimum: command.depositMinimum ?? null,
       passengerCapacity: command.passengerCapacity,
       fuelPrice: command.fuelPrice ?? null,
-      photoUrl: command.photoUrl?.trim() || null,
+      photoUrl: sanitizeStorageUrl(command.photoUrl),
       suitableForTrocha: command.suitableForTrocha ?? false,
       rateNormal: command.rateNormal ?? null,
       ratePlus: command.ratePlus ?? null,

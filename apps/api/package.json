@@ -12,6 +12,7 @@
     "test:e2e": "NODE_OPTIONS=\"--max-old-space-size=6144 --experimental-vm-modules --experimental-require-module\" jest --no-watchman --config ./test/jest-e2e.json",
     "prisma:generate": "prisma generate",
     "prisma:migrate:dev": "prisma migrate dev",
+    "sanitize:signed-urls": "ts-node scripts/sanitize-signed-urls-history.ts",
     "test:integration": "NODE_OPTIONS=\"--max-old-space-size=6144 --experimental-vm-modules --experimental-require-module\" jest --no-watchman --config ./test/jest-integration.json"
   },
   "jest": {

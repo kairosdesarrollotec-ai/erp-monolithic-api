@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { IncidentStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ReturnOpenIncidentsPort } from '../../application/ports/return-open-incidents.port';
 import type { ReturnScope } from '../../application/ports/return-repository.port';
@@ -13,15 +13,19 @@ export class PrismaReturnOpenIncidentsPersistence implements ReturnOpenIncidents
   constructor(private readonly prisma: PrismaService) {}
 
   async findOpenIncidentIds(
-    input: { rentalId: string; returnId: string; scope: ReturnScope },
+    input: { rentalId: string; returnId: string; scope: ReturnScope; statuses?: string[] },
     tx?: Prisma.TransactionClient,
   ): Promise<string[]> {
     const client = tx ?? this.prisma;
+    const statusFilter =
+      input.statuses && input.statuses.length > 0
+        ? { in: input.statuses as IncidentStatus[] }
+        : ('ABIERTA' as IncidentStatus);
     const rows = await client.incident.findMany({
       where: {
         organizationId: input.scope.organizationId,
         operatingCompanyId: input.scope.operatingCompanyId,
-        status: 'ABIERTA',
+        status: statusFilter,
         OR: [{ rentalId: input.rentalId }, { returnId: input.returnId }],
       },
       select: { id: true },
