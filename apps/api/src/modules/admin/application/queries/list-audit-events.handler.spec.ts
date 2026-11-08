@@ -31,11 +31,21 @@ function buildAuditEvents(records: AuditEventRecord[] = []) {
   return repo;
 }
 
-function buildIdentity(emails: Record<string, string | null> = {}) {
+function buildIdentity(
+  emails: Record<string, string | null> = {},
+  profiles: Record<string, { email: string | null; displayName: string | null }> = {},
+) {
   const repo: jest.Mocked<IdentityLookupPort> = {
     findUidByEmail: jest.fn(),
     provisionUser: jest.fn(),
     findEmailsByUids: jest.fn().mockResolvedValue(emails),
+    findProfilesByUids: jest.fn().mockImplementation(async (uids: string[]) => {
+      const res: Record<string, { email: string | null; displayName: string | null }> = {};
+      for (const uid of uids) {
+        res[uid] = profiles[uid] ?? { email: emails[uid] ?? null, displayName: null };
+      }
+      return res;
+    }),
   };
   return repo;
 }
@@ -66,12 +76,13 @@ describe('ListAuditEventsHandler', () => {
       dateFrom: undefined,
       dateTo: undefined,
     });
-    expect(identity.findEmailsByUids).toHaveBeenCalledWith(['uid-1']);
+    expect(identity.findProfilesByUids).toHaveBeenCalledWith(['uid-1']);
     expect(result).toEqual([
       {
         id: 'event-1',
         actorFirebaseUid: 'uid-1',
         actorEmail: 'admin@veloxrent.pe',
+        actorName: null,
         entityType: 'admin_user_assignment',
         entityId: 'uid-target',
         action: 'USER_ASSIGNMENT_CREATED_OR_REACTIVATED',
@@ -79,6 +90,28 @@ describe('ListAuditEventsHandler', () => {
         createdAt: '2026-09-23T12:00:00.000Z',
       },
     ]);
+  });
+
+  it('O-34: devuelve actorName cuando el perfil tiene displayName', async () => {
+    const authorization = buildAuthorization();
+    const record: AuditEventRecord = {
+      id: 'event-2',
+      organizationId: 'org-1',
+      actorUserId: 'uid-2',
+      entityType: 'rental',
+      entityId: 'rent-10',
+      action: 'RETURN_CLOSED',
+      changes: { status: 'CLOSED' },
+      createdAt: new Date('2026-09-24T12:00:00Z'),
+    };
+    const auditEvents = buildAuditEvents([record]);
+    const identity = buildIdentity({}, { 'uid-2': { email: 'juan@veloxrent.pe', displayName: 'Juan Pérez' } });
+    const handler = new ListAuditEventsHandler(authorization, buildAdminAuthorization(true), auditEvents, identity);
+
+    const result = await handler.execute(new ListAuditEventsQuery('uid-admin', 'company-1', 'branch-1'));
+
+    expect(result[0].actorName).toBe('Juan Pérez');
+    expect(result[0].actorEmail).toBe('juan@veloxrent.pe');
   });
 
   it('pasa los filtros opcionales (actor, tipo, rango de fechas) al puerto de lectura', async () => {

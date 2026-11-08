@@ -3,7 +3,7 @@ import { UpdateVehicleCommand } from './update-vehicle.command';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { FleetVehicle } from '../../domain/vehicle';
+import { FleetVehicle, sanitizeStorageUrl } from '../../domain/vehicle';
 import { isValidPassengerCapacity, VehiclePassengerCapacityRequiredError } from '../../domain/fleet-errors';
 
 /**
@@ -73,7 +73,7 @@ export class UpdateVehicleHandler {
       depositMinimum: command.depositMinimum,
       passengerCapacity: command.passengerCapacity,
       fuelPrice: command.fuelPrice,
-      photoUrl: command.photoUrl?.trim() || null,
+      photoUrl: sanitizeStorageUrl(command.photoUrl),
       thirdPathEligible: thirdPathChanges ? command.thirdPathEligible : undefined,
       suitableForTrocha: command.suitableForTrocha,
       rateNormal: command.rateNormal,
@@ -90,8 +90,12 @@ export class UpdateVehicleHandler {
     ] as const;
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const key of tracked) {
-      const before = existing[key] ?? null;
-      const after = updated[key] ?? null;
+      let before = existing[key] ?? null;
+      let after = updated[key] ?? null;
+      if (key === 'photoUrl') {
+        before = sanitizeStorageUrl(before as string | null);
+        after = sanitizeStorageUrl(after as string | null);
+      }
       if (before !== after) changes[key] = { from: before, to: after };
     }
     await this.audit.recordFleetEvent({

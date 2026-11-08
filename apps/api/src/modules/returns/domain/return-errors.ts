@@ -76,13 +76,13 @@ export class UnknownCosmeticZoneError extends DomainUnprocessableError {
   }
 }
 
-/** TDD-DEV-001 §11.4: INCIDENT_STILL_OPEN responde 422 (regla de negocio no satisfecha), no 409. */
+/** TDD-DEV-001 §11.4: INCIDENT_STILL_OPEN responde 422 (regla de negocio no satisfecha). */
 export class ActiveIncidentsBlockCloseError extends DomainUnprocessableError {
   readonly code = 'INCIDENT_STILL_OPEN';
 
   constructor(openIncidents: readonly string[] = []) {
     super(
-      'No se puede cerrar la devolución: existen incidencias o evaluaciones de daños abiertas pendientes de resolver (DR-DEV-001, NFR-KAI-008).',
+      'No se puede liberar la garantía ni cerrar la devolución: existen incidencias pendientes de resolución o derivadas a vía legal.',
       openIncidents.length > 0 ? { openIncidents: [...openIncidents] } : undefined,
     );
   }

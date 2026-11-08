@@ -75,11 +75,11 @@ export class CloseReturnHandler {
         throw new ReturnStateConflictError('cerrar', current.status);
       }
 
-      // DR-DEV-001 / NFR-KAI-008: nunca se cierra con una incidencia abierta vinculada.
+      // DR-DEV-001 / NFR-KAI-008 / O-20: nunca se cierra con una incidencia abierta vinculada.
+      // Las incidencias derivadas a VIA_LEGAL NO bloquean el cierre de la devolución ni la liberación del vehículo; solo ABIERTA.
       const damages = current.damages ?? [];
-      // Incluye las incidencias ABIERTAS reales del modulo Incidencias ligadas al alquiler/devolucion (INC-01/INC-02).
       const linkedIncidentIds = await this.openIncidentsPort.findOpenIncidentIds(
-        { rentalId: current.rentalId, returnId: current.id, scope },
+        { rentalId: current.rentalId, returnId: current.id, scope, statuses: ['ABIERTA'] },
         tx,
       );
       const openIncidents = [...findOpenIncidents(current.status, damages), ...linkedIncidentIds.map(openIncidentLabel)];

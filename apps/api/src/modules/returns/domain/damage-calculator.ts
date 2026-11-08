@@ -1,5 +1,4 @@
 import { ReturnFuelLevel } from './return-status';
-import { getCosmeticDamageRate } from './cosmetic-damage-rate';
 
 export interface ImmobilizationCalculationResult {
   readonly eligible: boolean;
@@ -57,10 +56,10 @@ export function calculateFuelPenalty(
   fuelLevel: ReturnFuelLevel,
   customPenaltyPerLine?: number | null,
 ): number {
-  const linePrice =
-    customPenaltyPerLine && customPenaltyPerLine > 0
-      ? customPenaltyPerLine
-      : (getCosmeticDamageRate('COMBUSTIBLE_POR_LINEA') ?? 50.0);
+  if (!customPenaltyPerLine || customPenaltyPerLine <= 0) {
+    return 0;
+  }
+  const linePrice = customPenaltyPerLine;
   switch (fuelLevel) {
     case 'FULL':
       return 0;

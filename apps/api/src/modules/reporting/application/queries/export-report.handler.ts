@@ -67,7 +67,7 @@ export class ExportReportHandler {
             where: { operatingCompanyId, ...branchFilter, status: { in: ['PROGRAMADA', 'RECEPCION_PROVISIONAL'] } },
           }),
           this.prisma.vehicle.count({ where: { operatingCompanyId, status: 'AVAILABLE' } }),
-          this.prisma.incident.count({ where: { operatingCompanyId, ...branchFilter, status: 'ABIERTA' } }),
+          this.prisma.incident.count({ where: { operatingCompanyId, ...branchFilter, status: { in: ['ABIERTA', 'VIA_LEGAL'] } } }),
         ]);
 
       const periodo = `${toLimaDateString(query.dateFrom)}_${toLimaDateString(query.dateTo)}`;
