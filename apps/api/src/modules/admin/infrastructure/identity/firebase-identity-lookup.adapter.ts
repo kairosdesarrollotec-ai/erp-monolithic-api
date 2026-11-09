@@ -60,4 +60,26 @@ export class FirebaseIdentityLookupAdapter implements IdentityLookupPort {
     );
     return result;
   }
+
+  async findUsersByUids(
+    uids: string[],
+  ): Promise<Record<string, { email: string | null; name: string | null }>> {
+    if (uids.length === 0) return {};
+    initFirebaseAdmin();
+    const result: Record<string, { email: string | null; name: string | null }> = {};
+    await Promise.all(
+      uids.map(async (uid) => {
+        try {
+          const user = await getAuth().getUser(uid);
+          result[uid] = {
+            email: user.email ?? null,
+            name: user.displayName ?? null,
+          };
+        } catch {
+          result[uid] = { email: null, name: null };
+        }
+      }),
+    );
+    return result;
+  }
 }

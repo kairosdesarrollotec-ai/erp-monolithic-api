@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { RentalEvidenceRecord, RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
+import { RentalEvidenceStoragePort } from '../ports/rental-evidence-storage.port';
 import { ListRentalEvidenceQuery } from './list-rental-evidence.query';
 import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
@@ -12,6 +13,7 @@ export class ListRentalEvidenceHandler {
     private readonly rentals: RentalRepositoryPort,
     private readonly workContext: WorkContextAuthorizationService,
     private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly storage: RentalEvidenceStoragePort,
   ) {}
 
   async execute(query: ListRentalEvidenceQuery): Promise<RentalEvidenceRecord[]> {
@@ -39,6 +41,12 @@ export class ListRentalEvidenceHandler {
       throw new NotFoundException('Alquiler no encontrado.');
     }
 
-    return this.evidence.list(query.rentalId, scope);
+    const items = await this.evidence.list(query.rentalId, scope);
+    return Promise.all(
+      items.map(async (item) => ({
+        ...item,
+        objectUrl: await this.storage.signReadUrl(item.objectUrl),
+      })),
+    );
   }
 }

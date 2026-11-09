@@ -36,6 +36,13 @@ describe('UpdateVehicleHandler', () => {
       7,
       5.2,
       'https://storage.googleapis.com/test-bucket/vehicle-photos/tucson.jpg',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      35,
     );
 
     const result = await handler.execute(command);
@@ -52,7 +59,7 @@ describe('UpdateVehicleHandler', () => {
     expect(repository.update).toHaveBeenCalledWith(
       'veh-1',
       { organizationId: ORG, operatingCompanyId: COMPANY },
-      {
+      expect.objectContaining({
         branchId: BRANCH,
         brand: 'Hyundai',
         model: 'Tucson',
@@ -64,7 +71,8 @@ describe('UpdateVehicleHandler', () => {
         passengerCapacity: 7,
         fuelPrice: 5.2,
         photoUrl: 'https://storage.googleapis.com/test-bucket/vehicle-photos/tucson.jpg',
-      },
+        fuelPenaltyPerLine: 35,
+      }),
     );
     expect(result.brand).toBe('Hyundai');
   });
@@ -77,7 +85,10 @@ describe('UpdateVehicleHandler', () => {
     const handler = new UpdateVehicleHandler(repository, access, audit);
 
     await handler.execute(
-      new UpdateVehicleCommand('uid-1', 'veh-1', COMPANY, BRANCH, 'Hyundai', 'Tucson', 2023, 'Negro', 'SUV', 190, 600, 7, 5.2, null as never),
+      new UpdateVehicleCommand(
+        'uid-1', 'veh-1', COMPANY, BRANCH, 'Hyundai', 'Tucson', 2023, 'Negro', 'SUV', 190, 600, 7, 5.2, null as never,
+        undefined, undefined, undefined, undefined, undefined, undefined, 35,
+      ),
     );
 
     expect(audit.recordFleetEvent).toHaveBeenCalledTimes(1);
@@ -140,7 +151,12 @@ describe('UpdateVehicleHandler', () => {
     const handler = new UpdateVehicleHandler(repository, access, audit);
 
     await expect(
-      handler.execute(new UpdateVehicleCommand('uid-1', 'veh-x', COMPANY, BRANCH, 'A', 'B', 2020, 'N', 'SUV', 100, 100, 5, 4, undefined as never)),
+      handler.execute(
+        new UpdateVehicleCommand(
+          'uid-1', 'veh-x', COMPANY, BRANCH, 'A', 'B', 2020, 'N', 'SUV', 100, 100, 5, 4, undefined as never,
+          undefined, undefined, undefined, undefined, undefined, undefined, 35,
+        ),
+      ),
     ).rejects.toThrow(NotFoundException);
     expect(audit.recordFleetEvent).not.toHaveBeenCalled();
   });
@@ -157,6 +173,8 @@ describe('UpdateVehicleHandler', () => {
       BRANCH,
       'Nissan',
       'Frontier',
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, 35,
     );
 
     await expect(handler.execute(command)).rejects.toThrow(NotFoundException);
@@ -177,6 +195,8 @@ describe('UpdateVehicleHandler', () => {
       undefined,
       undefined,
       2022,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, 35,
     );
 
     await handler.execute(command);
@@ -184,7 +204,7 @@ describe('UpdateVehicleHandler', () => {
     expect(repository.update).toHaveBeenCalledWith(
       'veh-1',
       { organizationId: ORG, operatingCompanyId: COMPANY },
-      expect.objectContaining({ brand: 'Toyota', model: 'Hilux', year: 2022 }),
+      expect.objectContaining({ brand: 'Toyota', model: 'Hilux', year: 2022, fuelPenaltyPerLine: 35 }),
     );
   });
 
@@ -194,7 +214,11 @@ describe('UpdateVehicleHandler', () => {
     const { access } = buildFleetAccessService('CAMPO');
     const handler = new UpdateVehicleHandler(repository, access, buildAudit());
 
-    const command = new UpdateVehicleCommand('uid-1', 'veh-1', COMPANY, BRANCH, 'Toyota', 'Hilux');
+    const command = new UpdateVehicleCommand(
+      'uid-1', 'veh-1', COMPANY, BRANCH, 'Toyota', 'Hilux',
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, 35,
+    );
 
     const result = await handler.execute(command);
 
@@ -208,7 +232,13 @@ describe('UpdateVehicleHandler', () => {
       const { access } = buildFleetAccessService('CAMPO');
       const handler = new UpdateVehicleHandler(repository, access, buildAudit());
 
-      await handler.execute(new UpdateVehicleCommand('uid-1', 'veh-1', COMPANY, BRANCH, 'Toyota', 'Hilux', 2022));
+      await handler.execute(
+        new UpdateVehicleCommand(
+          'uid-1', 'veh-1', COMPANY, BRANCH, 'Toyota', 'Hilux', 2022,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, undefined, 35,
+        ),
+      );
 
       expect(repository.update).toHaveBeenCalledWith(
         'veh-1',
@@ -224,7 +254,10 @@ describe('UpdateVehicleHandler', () => {
       const handler = new UpdateVehicleHandler(repository, access, buildAudit());
 
       await handler.execute(
-        new UpdateVehicleCommand('uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 7),
+        new UpdateVehicleCommand(
+          'uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 7,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35,
+        ),
       );
 
       expect(repository.update).toHaveBeenCalledWith(
@@ -241,7 +274,10 @@ describe('UpdateVehicleHandler', () => {
 
       await expect(
         handler.execute(
-          new UpdateVehicleCommand('uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, null),
+          new UpdateVehicleCommand(
+            'uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, null,
+            undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35,
+          ),
         ),
       ).rejects.toMatchObject({ code: 'PASSENGER_CAPACITY_REQUIRED', httpStatus: 400 });
       expect(repository.update).not.toHaveBeenCalled();
@@ -254,10 +290,63 @@ describe('UpdateVehicleHandler', () => {
 
       await expect(
         handler.execute(
-          new UpdateVehicleCommand('uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, cap),
+          new UpdateVehicleCommand(
+            'uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, cap,
+            undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35,
+          ),
         ),
       ).rejects.toMatchObject({ code: 'PASSENGER_CAPACITY_REQUIRED', httpStatus: 400 });
       expect(repository.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('DEC-FLT-FUEL-001: precio por línea de combustible obligatorio al editar (07-nov-2026)', () => {
+    it.each([[undefined], [null], [0], [-10], [NaN]])('rechaza con 422 FUEL_PENALTY_PER_LINE_REQUIRED si fuelPenaltyPerLine es %s', async (val) => {
+      const vehicle = buildFleetVehicle();
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService('CAMPO');
+      const handler = new UpdateVehicleHandler(repository, access, buildAudit());
+
+      await expect(
+        handler.execute(
+          new UpdateVehicleCommand(
+            'uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+            undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, val as any,
+          ),
+        ),
+      ).rejects.toMatchObject({ code: 'FUEL_PENALTY_PER_LINE_REQUIRED', httpStatus: 422 });
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('O-35: URL de foto en auditoría VEHICLE_UPDATED limpia sin query params de firma', () => {
+    it('elimina tokens y query params firmados de photoUrl en el diff de cambios', async () => {
+      const vehicle = buildFleetVehicle({
+        photoUrl: 'https://storage.googleapis.com/test-bucket/vehicle-photos/foto.jpg?GoogleAccessId=service@account.iam&Expires=1700000000&Signature=abc123',
+      });
+      const repository = buildFleetVehicleRepository(vehicle);
+      repository.update.mockResolvedValue({
+        ...vehicle,
+        photoUrl: 'https://storage.googleapis.com/test-bucket/vehicle-photos/foto-nueva.jpg?GoogleAccessId=service@account.iam&Expires=1700000000&Signature=def456',
+      });
+      const { access } = buildFleetAccessService('CAMPO');
+      const audit = buildAudit();
+      const handler = new UpdateVehicleHandler(repository, access, audit);
+
+      await handler.execute(
+        new UpdateVehicleCommand(
+          'uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, 'https://storage.googleapis.com/test-bucket/vehicle-photos/foto-nueva.jpg?GoogleAccessId=service@account.iam&Expires=1700000000&Signature=def456',
+          undefined, undefined, undefined, undefined, undefined, undefined, 35,
+        ),
+      );
+
+      expect(audit.recordFleetEvent).toHaveBeenCalledTimes(1);
+      const call = audit.recordFleetEvent.mock.calls[0][0];
+      expect(call.changes.photoUrl).toEqual({
+        from: 'https://storage.googleapis.com/test-bucket/vehicle-photos/foto.jpg',
+        to: 'https://storage.googleapis.com/test-bucket/vehicle-photos/foto-nueva.jpg',
+      });
     });
   });
 });

@@ -10,4 +10,7 @@ export abstract class ReturnEvidenceStoragePort {
     zone: string;
     contentType: ReturnEvidenceContentType;
   }): Promise<{ uploadUrl: string; objectUrl: string; expiresAt: Date }>;
+
+  /** O-30: firma URLs de lectura de Cloud Storage para visualización en navegador */
+  abstract signReadUrl(objectUrl: string): Promise<string>;
 }

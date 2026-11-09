@@ -59,21 +59,18 @@ export class ListAuditEventsHandler {
     if (events.length === 0) return [];
 
     const uniqueActorUids = [...new Set(events.map((event) => event.actorUserId).filter((uid): uid is string => Boolean(uid)))];
-    const profilesByUid = uniqueActorUids.length > 0 ? await this.identity.findProfilesByUids(uniqueActorUids) : {};
+    const usersByUid = uniqueActorUids.length > 0 ? await this.identity.findUsersByUids(uniqueActorUids) : {};
 
-    return events.map((event) => {
-      const profile = event.actorUserId ? profilesByUid[event.actorUserId] : undefined;
-      return {
-        id: event.id,
-        actorFirebaseUid: event.actorUserId,
-        actorEmail: profile?.email ?? null,
-        actorName: profile?.displayName ?? null,
-        entityType: event.entityType,
-        entityId: event.entityId,
-        action: event.action,
-        changes: event.changes,
-        createdAt: event.createdAt.toISOString(),
-      };
-    });
+    return events.map((event) => ({
+      id: event.id,
+      actorFirebaseUid: event.actorUserId,
+      actorEmail: event.actorUserId ? (usersByUid[event.actorUserId]?.email ?? null) : null,
+      actorName: event.actorUserId ? (usersByUid[event.actorUserId]?.name ?? null) : null,
+      entityType: event.entityType,
+      entityId: event.entityId,
+      action: event.action,
+      changes: event.changes,
+      createdAt: event.createdAt.toISOString(),
+    }));
   }
 }

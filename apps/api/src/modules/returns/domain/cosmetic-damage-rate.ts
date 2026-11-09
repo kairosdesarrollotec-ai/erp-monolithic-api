@@ -25,7 +25,6 @@ export const COSMETIC_DAMAGE_TARIFF: ReadonlyMap<string, CosmeticTariffItem> = n
   ['LATERAL_POSTERIOR_IZQUIERDA', { code: 'LATERAL_POSTERIOR_IZQUIERDA', name: 'Paño última parte lateral izquierda', pricePen: 180.0 }],
   ['LATERAL_POSTERIOR_DERECHA', { code: 'LATERAL_POSTERIOR_DERECHA', name: 'Paño última parte lateral derecha', pricePen: 180.0 }],
   ['TECHO', { code: 'TECHO', name: 'Paño parte del techo', pricePen: 180.0 }],
-  ['COMBUSTIBLE_POR_LINEA', { code: 'COMBUSTIBLE_POR_LINEA', name: 'Llenado de combustible por línea', pricePen: 50.0 }],
 ]);
 
 /**

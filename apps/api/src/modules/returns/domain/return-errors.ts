@@ -347,3 +347,15 @@ export class ReturnIdentityRequiredError extends DomainUnprocessableError {
   }
 }
 
+/**
+ * DEC-FLT-FUEL-001 (07-nov-2026): si hay faltante de combustible en la devolución
+ * y el vehículo no tiene configurado el precio por línea en Flota, se bloquea el cierre financiero.
+ */
+export class FuelPenaltyPerLineRequiredError extends DomainUnprocessableError {
+  readonly code = 'FUEL_PENALTY_PER_LINE_REQUIRED';
+
+  constructor(message = 'Configura el precio por línea de combustible en Flota para este vehículo.') {
+    super(message);
+  }
+}
+

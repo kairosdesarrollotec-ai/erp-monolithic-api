@@ -51,6 +51,8 @@ describe('RegisterAlcoholTestHandler', () => {
           version: input.expectedVersion + 1,
         }),
       ),
+      cancelOriginReservation: jest.fn().mockResolvedValue(true),
+      cancelOriginInquiry: jest.fn().mockResolvedValue(true),
     } as unknown as jest.Mocked<RentalRepositoryPort>;
 
     const workContext = {
@@ -169,6 +171,39 @@ describe('RegisterAlcoholTestHandler', () => {
 
     expect(result.status).toBe('CANCELLED');
     expect(result.alcoholTestResult).toBe('RECHAZADO');
+  });
+
+  it('O-39: si el resultado no es favorable y tiene consulta de origen, cancela la consulta', async () => {
+    const deps = buildDeps();
+    deps.rentals.findById.mockResolvedValueOnce({ ...fakeRental, inquiryId: 'inq-999' });
+    deps.rentals.saveAlcoholTest.mockResolvedValueOnce({
+      ...fakeRental,
+      inquiryId: 'inq-999',
+      alcoholTestResult: 'DESFAVORABLE',
+      status: 'CANCELLED',
+      version: 3,
+    });
+
+    const handler = new RegisterAlcoholTestHandler(
+      deps.rentals,
+      deps.workContext,
+      deps.matrixAuth,
+      deps.transactionManager,
+      deps.auditRepository,
+      deps.outboxRepository,
+      deps.evidenceRepository,
+    );
+
+    await handler.execute(
+      new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'DESFAVORABLE'),
+    );
+
+    expect(deps.rentals.cancelOriginInquiry).toHaveBeenCalledWith(
+      'inq-999',
+      expect.stringContaining('Alquiler cancelado: resultado de alcoholímetro DESFAVORABLE en entrega'),
+      expect.objectContaining({ organizationId: 'org-1' }),
+      fakeTx,
+    );
   });
 
   it('rechaza ejecucion si el alquiler no esta en estado VALIDATION', async () => {

@@ -5,5 +5,6 @@ export class RejectExtensionCommand {
     public readonly companyId: string,
     public readonly branchId: string,
     public readonly expectedVersion: number,
+    public readonly reason: string,
   ) {}
 }

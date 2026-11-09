@@ -29,18 +29,24 @@ describe('inquiry.mapper', () => {
     expect(toInquiryResponse(record).quotations).toHaveLength(1);
   });
 
-  it('P-03: requiredDocuments segun nacionalidad del cliente (peruano: agua/luz; extranjero: hospedaje; sin dato: vacio)', () => {
-    expect(toInquiryResponse(buildInquiry({ customerNationality: 'PERUANO' })).requiredDocuments).toEqual([
+  it('P-03 / O-54: requiredDocuments segun nacionalidad y tipo de documento (RUC: set juridico; peruano natural: agua/luz; extranjero: hospedaje; sin dato: vacio)', () => {
+    expect(toInquiryResponse(buildInquiry({ customerNationality: 'PERUANO', customerDocumentType: 'RUC' })).requiredDocuments).toEqual([
+      { code: 'FICHA_RUC', label: 'Ficha RUC o vigencia de poder' },
+      { code: 'DNI_CONDUCTOR', label: 'DNI del conductor' },
+      { code: 'LICENCIA_CONDUCIR', label: 'Licencia de conducir' },
+      { code: 'ADENDA', label: 'Adenda de persona jurídica' },
+    ]);
+    expect(toInquiryResponse(buildInquiry({ customerNationality: 'PERUANO', customerDocumentType: 'DNI' })).requiredDocuments).toEqual([
       { code: 'DNI', label: 'DNI' },
       { code: 'LICENCIA_CONDUCIR', label: 'Licencia de conducir' },
       { code: 'RECIBO_AGUA_O_LUZ', label: 'Recibo de agua o luz' },
     ]);
-    expect(toInquiryResponse(buildInquiry({ customerNationality: 'EXTRANJERO' })).requiredDocuments).toEqual([
+    expect(toInquiryResponse(buildInquiry({ customerNationality: 'EXTRANJERO', customerDocumentType: 'PASAPORTE' })).requiredDocuments).toEqual([
       { code: 'PASAPORTE_O_CE', label: 'Pasaporte o carné de extranjería' },
       { code: 'LICENCIA_CONDUCIR', label: 'Licencia de conducir' },
       { code: 'CONSTANCIA_HOSPEDAJE', label: 'Constancia de hospedaje' },
     ]);
-    expect(toInquiryResponse(buildInquiry({ customerNationality: null })).requiredDocuments).toEqual([]);
+    expect(toInquiryResponse(buildInquiry({ customerNationality: null, customerDocumentType: null })).requiredDocuments).toEqual([]);
   });
 
   it('P-06: latestQuotationId apunta a la cotizacion mas reciente (el repositorio entrega quotations DESC: indice 0)', () => {

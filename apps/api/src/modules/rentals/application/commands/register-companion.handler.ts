@@ -19,6 +19,7 @@ import { RegisterCompanionCommand } from './register-companion.command';
 
 /** Estados previos a la entrega en que aun se define quien maneja (ALQ-P03). */
 const DRIVER_REGISTRATION_STATUSES: ReadonlySet<string> = new Set([
+  'DRAFT',
   'VALIDATION',
   'NOTARY_EVALUATION',
   'CONTRACTING',

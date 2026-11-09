@@ -323,7 +323,7 @@ components:
         detail: { type: string }
     InquiryStatus:
       type: string
-      enum: [REGISTRADA, COTIZADA, CONVERTIDA, CERRADA_SIN_CONVERSION]
+      enum: [REGISTRADA, COTIZADA, CONVERTIDA, CERRADA_SIN_CONVERSION, CANCELADA]
     InquiryChannel:
       type: string
       enum: [WHATSAPP, LLAMADA, PRESENCIAL, WEB, REDES]
@@ -447,7 +447,7 @@ components:
                 type: object
                 required: [code, label]
                 properties:
-                  code: { type: string, enum: [DNI, PASAPORTE_O_CE, LICENCIA_CONDUCIR, RECIBO_AGUA_O_LUZ, CONSTANCIA_HOSPEDAJE] }
+                  code: { type: string, enum: [DNI, PASAPORTE_O_CE, LICENCIA_CONDUCIR, RECIBO_AGUA_O_LUZ, CONSTANCIA_HOSPEDAJE, FICHA_RUC, DNI_CONDUCTOR, ADENDA] }
                   label: { type: string }
             latestQuotationId:
               type: [string, 'null']

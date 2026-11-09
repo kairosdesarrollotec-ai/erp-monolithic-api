@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ReturnEvidenceRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
+import { ReturnEvidenceStoragePort } from '../ports/return-evidence-storage.port';
 import { ReturnAccessService } from '../services/return-access.service';
 import { ReturnNotFoundError } from '../../domain/return-errors';
 import { ListReturnEvidenceQuery } from './list-return-evidence.query';
@@ -9,6 +10,7 @@ export class ListReturnEvidenceHandler {
   constructor(
     private readonly access: ReturnAccessService,
     private readonly returns: ReturnRepositoryPort,
+    private readonly storage: ReturnEvidenceStoragePort,
   ) {}
 
   async execute(query: ListReturnEvidenceQuery): Promise<ReturnEvidenceRecord[]> {
@@ -17,6 +19,12 @@ export class ListReturnEvidenceHandler {
     if (!found) {
       throw new ReturnNotFoundError(query.returnId);
     }
-    return this.returns.listEvidences(query.returnId, scope);
+    const items = await this.returns.listEvidences(query.returnId, scope);
+    return Promise.all(
+      items.map(async (item) => ({
+        ...item,
+        objectUrl: await this.storage.signReadUrl(item.objectUrl),
+      })),
+    );
   }
 }

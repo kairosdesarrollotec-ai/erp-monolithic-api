@@ -16,6 +16,7 @@ import { RegisterAuthorizedDriverCommand } from './register-authorized-driver.co
 
 /** Estados previos a la entrega en que aun se define quien maneja (ALQ-P03). */
 const DRIVER_REGISTRATION_STATUSES: ReadonlySet<string> = new Set([
+  'DRAFT',
   'VALIDATION',
   'NOTARY_EVALUATION',
   'CONTRACTING',
@@ -83,6 +84,14 @@ export class RegisterAuthorizedDriverHandler {
         throw new AuthorizedDriverAddendumRequiredError();
       }
 
+      const existingDriver = (rental.parties ?? []).find((p) => p.role === 'DRIVER');
+      if (existingDriver) {
+        if (existingDriver.customerId === command.driverCustomerId) {
+          // Idempotente: el conductor ya está registrado con este mismo cliente en este alquiler
+          return rental;
+        }
+        throw new RentalDriverAlreadyRegisteredError();
+      }
       if ((rental.parties ?? []).some((p) => p.customerId === command.driverCustomerId)) {
         throw new RentalDriverAlreadyRegisteredError();
       }

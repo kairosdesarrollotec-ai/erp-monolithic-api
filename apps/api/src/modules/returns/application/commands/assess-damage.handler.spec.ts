@@ -118,7 +118,13 @@ describe('AssessDamageHandler (DEV-06 / DEV-07 / BR-DEV-006)', () => {
       const result = await handler.execute(technical('GRAVE'));
       expect(result.customerRiskStatus).toBe('ROJO');
       expect(deps.customerRisk.escalate).toHaveBeenCalledWith(
-        { customerId: 'cust-1', organizationId: 'org-1', operatingCompanyId: 'comp-1', target: 'ROJO', reason: expect.any(String) },
+        {
+          customerId: 'cust-1',
+          organizationId: 'org-1',
+          operatingCompanyId: 'comp-1',
+          target: 'ROJO',
+          reason: 'Inmovilización del vehículo y cliente en Rojo por daño grave en inspección de devolución.',
+        },
         fakeTx,
       );
       expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(

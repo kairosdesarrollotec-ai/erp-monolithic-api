@@ -1,4 +1,5 @@
 import { ReturnFuelLevel } from './return-status';
+import { FuelPenaltyPerLineRequiredError } from './return-errors';
 
 export interface ImmobilizationCalculationResult {
   readonly eligible: boolean;
@@ -56,13 +57,14 @@ export function calculateFuelPenalty(
   fuelLevel: ReturnFuelLevel,
   customPenaltyPerLine?: number | null,
 ): number {
-  if (!customPenaltyPerLine || customPenaltyPerLine <= 0) {
+  if (fuelLevel === 'FULL') {
     return 0;
+  }
+  if (!customPenaltyPerLine || customPenaltyPerLine <= 0) {
+    throw new FuelPenaltyPerLineRequiredError();
   }
   const linePrice = customPenaltyPerLine;
   switch (fuelLevel) {
-    case 'FULL':
-      return 0;
     case 'THREE_QUARTERS':
       return 1 * linePrice;
     case 'HALF':
@@ -77,16 +79,22 @@ export function calculateFuelPenalty(
 }
 
 /**
- * Decisión de negocio 28-oct #1 (H-06): la multa de combustible compara lo entregado con lo recibido, en líneas del RNC
- * (Formato 06, 0 a 16). Monto = líneas faltantes x precio por línea fijado en Flota para ese vehículo. Devuelve null si falta
- * alguna lectura o el vehículo no tiene precio por línea, para que el llamador use el cálculo anterior por nivel de recepción.
+ * Decisión de negocio 28-oct #1 (H-06) / 07-nov-2026: la multa de combustible compara lo entregado con lo recibido, en líneas del RNC
+ * (Formato 06, 0 a 16). Monto = líneas faltantes x precio por línea fijado en Flota para ese vehículo.
+ * Si no hay faltante (missing === 0), la penalidad es 0 incluso si no hay precio configurado.
+ * Si hay faltante y no hay precio configurado, lanza FuelPenaltyPerLineRequiredError.
+ * Devuelve null si falta alguna lectura para evaluar el fallback por nivel de recepción.
  */
 export function calculateFuelPenaltyByLines(
   deliveryLines: number | null | undefined,
   returnLines: number | null | undefined,
   pricePerLine: number | null | undefined,
 ): number | null {
-  if (deliveryLines == null || returnLines == null || !pricePerLine || pricePerLine <= 0) return null;
+  if (deliveryLines == null || returnLines == null) return null;
   const missing = Math.max(0, deliveryLines - returnLines);
+  if (missing === 0) return 0;
+  if (!pricePerLine || pricePerLine <= 0) {
+    throw new FuelPenaltyPerLineRequiredError();
+  }
   return Math.round(missing * pricePerLine * 100) / 100;
 }

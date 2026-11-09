@@ -32,4 +32,8 @@ export class LocalReturnEvidenceService implements ReturnEvidenceStoragePort {
     const url = `${localDevStorageBaseUrl()}${objectKey}`;
     return { uploadUrl: url, objectUrl: url, expiresAt: new Date(Date.now() + TTL_MS) };
   }
+
+  async signReadUrl(objectUrl: string): Promise<string> {
+    return objectUrl;
+  }
 }

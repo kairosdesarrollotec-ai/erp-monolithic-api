@@ -137,6 +137,7 @@ export interface RentalExtensionResponse {
   resolvedAt: string | null;
   paymentId: string | null;
   addendumDocumentRef: string | null;
+  reason?: string | null;
   requirements: ExtensionRequirementsResponse;
 }
 
@@ -150,6 +151,7 @@ export interface RentalResponse {
   customerId: string;
   customerName: string;
   customerDocNumber: string;
+  customerDocumentType?: string | null;
   vehicleId: string;
   vehiclePlate: string;
   vehicleBrand: string;
