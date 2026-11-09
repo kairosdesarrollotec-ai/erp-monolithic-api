@@ -103,7 +103,10 @@ export class AssessDamageHandler {
           organizationId: context.organizationId,
           operatingCompanyId: scope.operatingCompanyId,
           target: resolveRiskTargetAfterDamage(resolved.severity, command.customerAcceptsCost) ?? 'NORMAL',
-          reason: `Daño ${String(resolved.severity).toLowerCase()} en devolución${command.customerAcceptsCost ? '' : ' (el cliente no acepta el costo)'}.`,
+          reason:
+            resolved.severity === 'GRAVE'
+              ? 'Inmovilización del vehículo y cliente en Rojo por daño grave en inspección de devolución.'
+              : `Daño ${String(resolved.severity).toLowerCase()} en devolución${command.customerAcceptsCost ? '' : ' (el cliente no acepta el costo)'}.`,
         },
         tx,
       );

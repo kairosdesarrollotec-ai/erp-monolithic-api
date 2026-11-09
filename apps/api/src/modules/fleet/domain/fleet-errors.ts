@@ -36,3 +36,15 @@ export class VehiclePassengerCapacityRequiredError extends DomainBadRequestError
     super('La capacidad de pasajeros del vehículo es obligatoria (entero entre 1 y 60).');
   }
 }
+
+/**
+ * DEC-FLT-FUEL-001 (07-nov-2026): el precio por línea de combustible es obligatorio
+ * y debe ser mayor a 0 al crear y editar vehículos en Flota.
+ */
+export class FuelPenaltyPerLineRequiredError extends DomainUnprocessableError {
+  readonly code = 'FUEL_PENALTY_PER_LINE_REQUIRED';
+
+  constructor(message = 'El precio por línea de combustible es obligatorio y debe ser mayor a 0.') {
+    super(message);
+  }
+}

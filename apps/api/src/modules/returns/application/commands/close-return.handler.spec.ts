@@ -172,7 +172,7 @@ describe('CloseReturnHandler (DEV-09 / DEV-10 / DR-DEV-001)', () => {
     expect((error as ActiveIncidentsBlockCloseError).httpStatus).toBe(422);
     expect((error as ActiveIncidentsBlockCloseError).extra).toEqual({ openIncidents: ['INCIDENCIA_ABIERTA(inc-77)'] });
     expect(deps.openIncidents.findOpenIncidentIds).toHaveBeenCalledWith(
-      { rentalId: 'rent-1', returnId: 'ret-1', scope: { organizationId: 'org-1', operatingCompanyId: 'comp-1', branchId: 'branch-1' } },
+      { rentalId: 'rent-1', returnId: 'ret-1', scope: { organizationId: 'org-1', operatingCompanyId: 'comp-1', branchId: 'branch-1' }, statuses: ['ABIERTA'] },
       fakeTx,
     );
     expect(deps.returns.update).not.toHaveBeenCalled();

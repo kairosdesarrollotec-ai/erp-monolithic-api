@@ -29,6 +29,7 @@ describe('CancelRentalHandler', () => {
       findById: jest.fn().mockResolvedValue(current),
       cancel: jest.fn().mockResolvedValue({ ...current, status: 'CANCELLED', version: 4 }),
       cancelOriginReservation: jest.fn().mockResolvedValue(true),
+      cancelOriginInquiry: jest.fn().mockResolvedValue(true),
     } as unknown as jest.Mocked<RentalRepositoryPort>;
     const workContext = {
       authorize: jest.fn().mockResolvedValue({ organizationId: 'org-1', companyId: 'comp-1', branchId: 'branch-1', ...testRole('FRONT_OFFICE') }),
@@ -61,5 +62,22 @@ describe('CancelRentalHandler', () => {
     const { handler, rentals } = build({ reservationId: null });
     await handler.execute(cmd());
     expect(rentals.cancelOriginReservation).not.toHaveBeenCalled();
+  });
+
+  it('O-39: con consulta de origen, cancelar el alquiler cancela tambien la consulta de origen', async () => {
+    const { handler, rentals, audit } = build({ inquiryId: 'inq-123' });
+    await handler.execute(cmd());
+    expect(rentals.cancelOriginInquiry).toHaveBeenCalledWith(
+      'inq-123',
+      expect.stringContaining('Alquiler cancelado: DOCUMENTS_INVALID'),
+      expect.objectContaining({ organizationId: 'org-1' }),
+      fakeTx,
+    );
+    expect(audit.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: expect.objectContaining({ inquiryId: 'inq-123', originInquiryCancelled: true }),
+      }),
+      fakeTx,
+    );
   });
 });

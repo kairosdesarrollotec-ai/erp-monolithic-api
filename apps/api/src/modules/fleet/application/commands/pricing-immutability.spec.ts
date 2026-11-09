@@ -104,6 +104,7 @@ describe('C6: Inmutabilidad de precios y congelamiento de tarifas', () => {
         250, // rateNormal
         300, // ratePlus
         400, // rateLibre
+        35, // fuelPenaltyPerLine
       ),
     );
 
@@ -169,6 +170,9 @@ describe('C6: Inmutabilidad de precios y congelamiento de tarifas', () => {
         undefined, undefined, undefined, undefined, undefined,
         250, // dailyRate
         2000, // depositMinimum
+        undefined, undefined, undefined, undefined, undefined, undefined,
+        undefined, undefined, undefined,
+        35, // fuelPenaltyPerLine
       ),
     );
 

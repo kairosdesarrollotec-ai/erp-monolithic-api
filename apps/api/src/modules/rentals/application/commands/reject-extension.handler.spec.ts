@@ -1,3 +1,4 @@
+import { UnprocessableEntityException } from '@nestjs/common';
 import { RejectExtensionHandler } from './reject-extension.handler';
 import { RejectExtensionCommand } from './reject-extension.command';
 import { RentalRepositoryPort, RentalRecord, RentalExtensionRecord } from '../ports/rental-repository.port';
@@ -108,17 +109,24 @@ describe('RejectExtensionHandler', () => {
     );
   }
 
-  it('rechaza la ampliacion y regresa el alquiler a ACTIVE sin extender el plazo', async () => {
+  it('rechaza la ampliacion y regresa el alquiler a ACTIVE sin extender el plazo, guardando motivo y auditando', async () => {
     const deps = buildDeps();
     const handler = buildHandler(deps);
 
     const result = await handler.execute(
-      new RejectExtensionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 5),
+      new RejectExtensionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 5, 'Vehículo ya reservado para otro cliente'),
     );
 
     expect(result.status).toBe('ACTIVE');
     expect(deps.rentals.rejectExtension).toHaveBeenCalledWith(
-      expect.objectContaining({ rentalId: 'rent-1', extensionId: 'ext-1' }),
+      expect.objectContaining({ rentalId: 'rent-1', extensionId: 'ext-1', reason: 'Vehículo ya reservado para otro cliente' }),
+      fakeTx,
+    );
+    expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'EXTENSION_REJECTED',
+        changes: expect.objectContaining({ reason: 'Vehículo ya reservado para otro cliente' }),
+      }),
       fakeTx,
     );
     expect(deps.outboxRepository.publish).toHaveBeenCalledWith(
@@ -127,13 +135,26 @@ describe('RejectExtensionHandler', () => {
     );
   });
 
+  it('rechaza con 422 si el motivo de rechazo falta o tiene menos de 5 caracteres', async () => {
+    const deps = buildDeps();
+    const handler = buildHandler(deps);
+
+    await expect(
+      handler.execute(new RejectExtensionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 5, '')),
+    ).rejects.toThrow(UnprocessableEntityException);
+
+    await expect(
+      handler.execute(new RejectExtensionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 5, 'hola')),
+    ).rejects.toThrow(UnprocessableEntityException);
+  });
+
   it('rechaza si el alquiler no esta en EXTENSION_PENDING', async () => {
     const deps = buildDeps();
     deps.rentals.findById.mockResolvedValue({ ...fakeRental, status: 'ACTIVE' });
     const handler = buildHandler(deps);
 
     await expect(
-      handler.execute(new RejectExtensionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 5)),
+      handler.execute(new RejectExtensionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 5, 'Vehículo no disponible')),
     ).rejects.toThrow(RentalStateConflictError);
   });
 });

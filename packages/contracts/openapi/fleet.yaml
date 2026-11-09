@@ -198,6 +198,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KairosErrorResponse'
+        '422':
+          description: >
+            FUEL_PENALTY_PER_LINE_REQUIRED - fuelPenaltyPerLine ausente, menor o igual a 0.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
     get:
       operationId: listVehicles
       summary: Lista vehículos de la empresa con filtros opcionales (paginación offset)
@@ -396,6 +403,13 @@ paths:
                 $ref: '#/components/schemas/KairosErrorResponse'
         '404':
           description: VEHICLE_NOT_FOUND - el vehículo no existe en el scope de la empresa.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
+        '422':
+          description: >
+            FUEL_PENALTY_PER_LINE_REQUIRED - fuelPenaltyPerLine ausente, menor o igual a 0.
           content:
             application/json:
               schema:
@@ -752,6 +766,7 @@ components:
       required:
         - companyId
         - branchId
+        - fuelPenaltyPerLine
       properties:
         companyId:
           type: string
@@ -813,9 +828,8 @@ components:
           description: Tarifa diaria Plan Libre.
         fuelPenaltyPerLine:
           type: number
-          minimum: 0
-          nullable: true
-          description: Monto por línea faltante de combustible (PEN).
+          minimum: 0.01
+          description: Obligatorio (decisión 07-nov-2026). Monto por línea faltante de combustible (PEN).
         passengerCapacity:
           type: integer
           minimum: 1

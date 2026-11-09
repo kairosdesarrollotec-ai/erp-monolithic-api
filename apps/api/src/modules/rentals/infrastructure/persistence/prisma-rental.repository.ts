@@ -365,6 +365,18 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
       where: { sourceType: 'RESERVATION', sourceId: reservationId, status: { in: ['ACTIVE', 'CONSOLIDATED'] } },
       data: { status: 'RELEASED' },
     });
+    const reservation = await tx.reservation.findUnique({
+      where: { id: reservationId },
+      select: { inquiryId: true },
+    });
+    if (reservation?.inquiryId) {
+      await this.cancelOriginInquiry(
+        reservation.inquiryId,
+        'Proceso cancelado por cancelación de reserva/alquiler',
+        scope,
+        tx,
+      );
+    }
     const result = await tx.reservation.updateMany({
       where: {
         id: reservationId,
@@ -376,6 +388,44 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
       data: { status: 'CANCELLED', version: { increment: 1 } },
     });
     return result.count === 1;
+  }
+
+  async cancelOriginInquiry(
+    inquiryId: string,
+    reason: string,
+    scope: RentalScope,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const result = await tx.inquiry.updateMany({
+      where: {
+        id: inquiryId,
+        organizationId: scope.organizationId,
+        operatingCompanyId: scope.operatingCompanyId,
+        branchId: scope.branchId,
+        status: 'CONVERTIDA',
+      },
+      data: {
+        status: 'CANCELADA',
+        closedReason: reason,
+        version: { increment: 1 },
+      },
+    });
+    if (result.count === 1) {
+      const inquiry = await tx.inquiry.findUnique({
+        where: { id: inquiryId },
+        select: { channel: true },
+      });
+      await tx.interaction.create({
+        data: {
+          inquiryId,
+          channel: inquiry?.channel ?? 'WEB',
+          outcome: 'CANCELADA',
+          note: reason,
+        },
+      });
+      return true;
+    }
+    return false;
   }
 
   async countPreviousRentalsByCustomer(customerId: string, operatingCompanyId: string): Promise<number> {

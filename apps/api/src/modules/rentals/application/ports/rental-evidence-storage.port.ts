@@ -15,4 +15,7 @@ export abstract class RentalEvidenceStoragePort {
     zone: string;
     contentType: RentalEvidenceContentType;
   }): Promise<{ uploadUrl: string; objectUrl: string }>;
+
+  /** O-30: firma URLs de lectura de Cloud Storage para visualización en navegador */
+  abstract signReadUrl(objectUrl: string): Promise<string>;
 }

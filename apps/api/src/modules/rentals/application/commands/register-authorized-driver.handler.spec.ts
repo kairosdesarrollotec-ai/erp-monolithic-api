@@ -109,4 +109,23 @@ describe('RegisterAuthorizedDriverHandler (DEC-ALQ-OWN-DRIVER-005, BR-ALQ-015)',
     d.rentals.findById.mockResolvedValue(null);
     await expect(d.handler.execute(cmd({ holderType: 'LEGAL' }))).rejects.toThrow(NotFoundException);
   });
+
+  it('permite registrar conductor en estado DRAFT (O-55)', async () => {
+    const d = build({ ...baseRental, status: 'DRAFT' });
+    const result = await d.handler.execute(cmd({ holderType: 'LEGAL' }));
+    expect(result).toBeDefined();
+    expect(d.rentals.addAuthorizedDriver).toHaveBeenCalled();
+  });
+
+  it('es idempotente si el mismo conductor ya está registrado como DRIVER', async () => {
+    const rentalWithDriver = {
+      ...baseRental,
+      status: 'DRAFT',
+      parties: [{ id: 'p1', rentalId: 'rent-1', customerId: 'cust-9', role: 'DRIVER' as const, addendumDocumentRef: 'adenda-001', createdAt: new Date() }],
+    };
+    const d = build(rentalWithDriver);
+    const result = await d.handler.execute(cmd({ holderType: 'LEGAL', driver: 'cust-9' }));
+    expect(result).toEqual(rentalWithDriver);
+    expect(d.rentals.addAuthorizedDriver).not.toHaveBeenCalled();
+  });
 });

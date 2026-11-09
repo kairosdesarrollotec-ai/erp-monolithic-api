@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
@@ -32,6 +32,14 @@ export class RejectExtensionHandler {
   ) {}
 
   async execute(command: RejectExtensionCommand): Promise<RentalRecord> {
+    const reason = command.reason?.trim();
+    if (!reason || reason.length < 5) {
+      throw new UnprocessableEntityException({
+        code: 'EXTENSION_REJECTION_REASON_REQUIRED',
+        detail: 'El motivo del rechazo es obligatorio (mínimo 5 caracteres).',
+      });
+    }
+
     const context = await this.workContext.authorize({
       firebaseUid: command.firebaseUid,
       companyId: command.companyId,
@@ -80,6 +88,7 @@ export class RejectExtensionHandler {
           expectedVersion: command.expectedVersion,
           extensionId: currentExtension.id,
           updatedBy: command.firebaseUid,
+          reason,
         },
         tx,
       );
@@ -93,6 +102,7 @@ export class RejectExtensionHandler {
           changes: {
             extensionId: currentExtension.id,
             newStatus: 'ACTIVE',
+            reason,
           },
         },
         tx,

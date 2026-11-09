@@ -9,6 +9,7 @@ import { WorkContextAuthorizationService } from '../../users/application/service
 import type { WorkerRole } from '../../users/domain/worker-role';
 import { isIncidentRoleAllowed, IncidentAction } from '../application/policies/incident-role-policy';
 import { IncidentLinksPort } from '../application/ports/incident-links.port';
+import { IncidentBellNotificationPort } from '../application/ports/incident-bell-notification.port';
 import {
   AppendIncidentActionInput,
   IncidentActionRecord,
@@ -96,6 +97,7 @@ export interface IncidentTestDeps {
   access: IncidentAccessService;
   incidents: jest.Mocked<IncidentRepositoryPort>;
   links: jest.Mocked<IncidentLinksPort>;
+  bellNotification: jest.Mocked<IncidentBellNotificationPort>;
   transactionManager: jest.Mocked<TransactionManagerPort>;
   clock: ClockPort;
   auditRepository: jest.Mocked<AuditEventRepositoryPort>;
@@ -127,8 +129,11 @@ export function buildDeps(options: { role?: WorkerRole } = {}): IncidentTestDeps
     appendAction: jest.fn(),
   };
   const links: jest.Mocked<IncidentLinksPort> = {
-    findRental: jest.fn().mockResolvedValue({ id: 'rent-1', status: 'ACTIVE' }),
+    findRental: jest.fn().mockResolvedValue({ id: 'rent-1', status: 'ACTIVE', vehiclePlate: 'ABC-123', customerName: 'Juan Pérez' }),
     findReturn: jest.fn().mockResolvedValue({ id: 'ret-1', rentalId: 'rent-1' }),
+  };
+  const bellNotification: jest.Mocked<IncidentBellNotificationPort> = {
+    notifyRoles: jest.fn().mockResolvedValue(1),
   };
   const transactionManager: jest.Mocked<TransactionManagerPort> = {
     run: jest.fn((work: (tx: Prisma.TransactionClient) => Promise<unknown>) => work(fakeTx)) as never,
@@ -158,6 +163,7 @@ export function buildDeps(options: { role?: WorkerRole } = {}): IncidentTestDeps
     access: new IncidentAccessService(workContext, matrixAuth),
     incidents,
     links,
+    bellNotification,
     transactionManager,
     clock,
     auditRepository,

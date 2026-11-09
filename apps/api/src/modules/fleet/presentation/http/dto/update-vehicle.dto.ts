@@ -108,9 +108,8 @@ export class UpdateVehicleDto {
   @Min(0)
   rateLibre?: number;
 
-  @IsOptional()
   @Type(() => Number)
-  @IsNumber()
-  @Min(0)
-  fuelPenaltyPerLine?: number;
+  @IsNumber({}, { message: 'fuelPenaltyPerLine debe ser un número' })
+  @Min(0.01, { message: 'fuelPenaltyPerLine es obligatorio y debe ser mayor a 0.' })
+  fuelPenaltyPerLine!: number;
 }

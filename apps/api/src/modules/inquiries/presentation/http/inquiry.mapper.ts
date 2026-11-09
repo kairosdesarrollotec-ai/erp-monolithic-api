@@ -35,7 +35,7 @@ function latestQuotation(record: InquiryRecord) {
 export function toInquiryResponse(record: InquiryRecord): InquiryResponse {
   return {
     ...toInquirySummaryResponse(record),
-    requiredDocuments: requiredDocumentsFor(record.customerNationality),
+    requiredDocuments: requiredDocumentsFor(record.customerNationality, record.customerDocumentType),
     latestQuotationId: latestQuotation(record)?.id ?? null,
     interactions: record.interactions.map((interaction) => ({
       id: interaction.id,

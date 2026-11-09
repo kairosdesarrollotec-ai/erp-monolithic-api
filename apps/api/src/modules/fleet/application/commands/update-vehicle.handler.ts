@@ -3,8 +3,12 @@ import { UpdateVehicleCommand } from './update-vehicle.command';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { FleetVehicle } from '../../domain/vehicle';
-import { isValidPassengerCapacity, VehiclePassengerCapacityRequiredError } from '../../domain/fleet-errors';
+import { FleetVehicle, sanitizeStorageUrl } from '../../domain/vehicle';
+import {
+  FuelPenaltyPerLineRequiredError,
+  isValidPassengerCapacity,
+  VehiclePassengerCapacityRequiredError,
+} from '../../domain/fleet-errors';
 
 /**
  * Edita los datos descriptivos de un vehiculo (marca, modelo, anio, color,
@@ -36,6 +40,17 @@ export class UpdateVehicleHandler {
 
     if (command.passengerCapacity !== undefined && !isValidPassengerCapacity(command.passengerCapacity)) {
       throw new VehiclePassengerCapacityRequiredError();
+    }
+
+    // DEC-FLT-FUEL-001: el precio por línea de combustible es obligatorio y debe ser mayor a 0 (07-nov-2026).
+    if (
+      command.fuelPenaltyPerLine === null ||
+      command.fuelPenaltyPerLine === undefined ||
+      typeof command.fuelPenaltyPerLine !== 'number' ||
+      Number.isNaN(command.fuelPenaltyPerLine) ||
+      command.fuelPenaltyPerLine <= 0
+    ) {
+      throw new FuelPenaltyPerLineRequiredError();
     }
 
     const scope = {
@@ -73,7 +88,7 @@ export class UpdateVehicleHandler {
       depositMinimum: command.depositMinimum,
       passengerCapacity: command.passengerCapacity,
       fuelPrice: command.fuelPrice,
-      photoUrl: command.photoUrl?.trim() || null,
+      photoUrl: sanitizeStorageUrl(command.photoUrl),
       thirdPathEligible: thirdPathChanges ? command.thirdPathEligible : undefined,
       suitableForTrocha: command.suitableForTrocha,
       rateNormal: command.rateNormal,
@@ -90,8 +105,13 @@ export class UpdateVehicleHandler {
     ] as const;
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const key of tracked) {
-      const before = existing[key] ?? null;
-      const after = updated[key] ?? null;
+      let before = existing[key] ?? null;
+      let after = updated[key] ?? null;
+      // O-35: En auditoría guardar solo el object path/URL limpio sin query params ni firma
+      if (key === 'photoUrl') {
+        if (typeof before === 'string') before = before.split('?')[0];
+        if (typeof after === 'string') after = after.split('?')[0];
+      }
       if (before !== after) changes[key] = { from: before, to: after };
     }
     await this.audit.recordFleetEvent({

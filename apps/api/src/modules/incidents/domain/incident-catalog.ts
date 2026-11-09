@@ -13,6 +13,15 @@ export type IncidentType = (typeof INCIDENT_TYPES)[number];
  */
 export const MANAGEMENT_DECISION_INCIDENT_TYPES: readonly IncidentType[] = ['UNAUTHORIZED_DRIVER'];
 
+export const INCIDENT_TYPE_SPANISH_LABELS: Readonly<Record<IncidentType, string>> = {
+  KEY_LOSS: 'Pérdida de llave',
+  CRASH_OR_DAMAGE: 'Choque o daño',
+  TRAFFIC_FINE_OR_INTERVENTION: 'Papeleta o intervención',
+  TOWING: 'Remolque',
+  OTHER: 'Otra incidencia',
+  UNAUTHORIZED_DRIVER: 'Conductor no autorizado',
+};
+
 /**
  * DEC-ALQ-UNAUTH-DRIVER-003 (pregunta abierta 2): resultado estructurado de la decision de Gerencia. Solo se REGISTRA
  * (historial, auditoria y evento IncidentClosed/IncidentReferredToLegal): no ejecuta nada; Finanzas/Legal actuan despues.

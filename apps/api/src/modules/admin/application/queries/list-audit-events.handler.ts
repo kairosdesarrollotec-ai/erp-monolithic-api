@@ -9,6 +9,7 @@ export interface AuditEventResult {
   id: string;
   actorFirebaseUid: string | null;
   actorEmail: string | null;
+  actorName: string | null;
   entityType: string;
   entityId: string;
   action: string;
@@ -58,12 +59,13 @@ export class ListAuditEventsHandler {
     if (events.length === 0) return [];
 
     const uniqueActorUids = [...new Set(events.map((event) => event.actorUserId).filter((uid): uid is string => Boolean(uid)))];
-    const emailsByUid = uniqueActorUids.length > 0 ? await this.identity.findEmailsByUids(uniqueActorUids) : {};
+    const usersByUid = uniqueActorUids.length > 0 ? await this.identity.findUsersByUids(uniqueActorUids) : {};
 
     return events.map((event) => ({
       id: event.id,
       actorFirebaseUid: event.actorUserId,
-      actorEmail: event.actorUserId ? (emailsByUid[event.actorUserId] ?? null) : null,
+      actorEmail: event.actorUserId ? (usersByUid[event.actorUserId]?.email ?? null) : null,
+      actorName: event.actorUserId ? (usersByUid[event.actorUserId]?.name ?? null) : null,
       entityType: event.entityType,
       entityId: event.entityId,
       action: event.action,
