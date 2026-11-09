@@ -3,7 +3,7 @@ import { UpdateVehicleCommand } from './update-vehicle.command';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { FleetVehicle } from '../../domain/vehicle';
+import { FleetVehicle, sanitizeStorageUrl } from '../../domain/vehicle';
 import {
   FuelPenaltyPerLineRequiredError,
   isValidPassengerCapacity,

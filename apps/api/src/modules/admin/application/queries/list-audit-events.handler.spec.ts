@@ -98,7 +98,7 @@ describe('ListAuditEventsHandler', () => {
       createdAt: new Date('2026-09-24T12:00:00Z'),
     };
     const auditEvents = buildAuditEvents([record]);
-    const identity = buildIdentity({}, { 'uid-2': { email: 'juan@veloxrent.pe', displayName: 'Juan Pérez' } });
+    const identity = buildIdentity({ 'uid-2': { email: 'juan@veloxrent.pe', name: 'Juan Pérez' } });
     const handler = new ListAuditEventsHandler(authorization, buildAdminAuthorization(true), auditEvents, identity);
 
     const result = await handler.execute(new ListAuditEventsQuery('uid-admin', 'company-1', 'branch-1'));

@@ -445,15 +445,17 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
       expect(result.status).toBe('CIERRE_FINANCIERO');
     });
 
-    it('O-31: sin precio por línea configurado y sin ajuste manual, fuelPenaltyTotal es 0 y no inventa multa', async () => {
+    it('O-31 / DEC-FLT-FUEL-001: con faltante por nivel (ONE_QUARTER) y sin precio por línea configurado -> lanza FUEL_PENALTY_PER_LINE_REQUIRED', async () => {
       const { handler } = build({
         status: 'SIN_DANOS',
         fuelLevelAtReturn: 'ONE_QUARTER',
         vehicleFuelPenaltyPerLine: null,
       });
 
-      const result = await handler.execute(cmd(500, 0));
-      expect(result.status).toBe('CIERRE_FINANCIERO');
+      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({
+        code: 'FUEL_PENALTY_PER_LINE_REQUIRED',
+        httpStatus: 422,
+      });
     });
   });
 });

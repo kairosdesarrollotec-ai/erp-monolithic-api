@@ -46,6 +46,7 @@ describe('ListRentalEvidenceHandler', () => {
 
     const matrixAuth = {
       assertAllowed: jest.fn().mockResolvedValue(undefined),
+      isAllowed: jest.fn().mockResolvedValue(true),
     } as unknown as jest.Mocked<MatrixAuthorizationService>;
 
     const storage = {

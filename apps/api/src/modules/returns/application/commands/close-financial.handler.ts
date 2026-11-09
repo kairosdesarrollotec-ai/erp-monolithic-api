@@ -17,7 +17,7 @@ import {
 import { appendNotes, findOpenIncidents, openIncidentLabel, roundMoney } from '../../domain/return-rules';
 import { buildDepositSettlementPlan } from '../../domain/return-settlement';
 import { ReturnFuelReadingsPort } from '../ports/return-fuel-readings.port';
-import { calculateFuelPenaltyByLines } from '../../domain/damage-calculator';
+import { calculateFuelPenalty, calculateFuelPenaltyByLines } from '../../domain/damage-calculator';
 import { assertCanTransitionReturn } from '../../domain/return-status';
 import { CloseFinancialCommand } from './close-financial.command';
 
@@ -103,7 +103,9 @@ export class CloseFinancialHandler {
           ? current.fuelPenaltyAmount
           : fuelByLines !== null
             ? fuelByLines
-            : 0,
+            : current.fuelLevelAtReturn
+              ? calculateFuelPenalty(current.fuelLevelAtReturn, current.vehicleFuelPenaltyPerLine)
+              : 0,
       );
       // Decisión 28-oct (opción 1): si la garantía ya se liquidó antes (p. ej. retenida por una falta grave de ampliación, BR-ALQ-013),
       // el cierre financiero continúa sin mover la garantía; no hay nada que devolver (refundAmount > 0 sería un error).
