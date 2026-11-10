@@ -8,6 +8,7 @@ import {
   InvalidReturnEvidenceError,
   ReturnNotFoundError,
   ReturnStateConflictError,
+  ReturnVideoLimitReachedError,
 } from '../../domain/return-errors';
 import { buildDeps, buildReturnRecord } from '../../testing/return-test-fixtures';
 
@@ -53,6 +54,18 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
       await expect(handler.execute(upload('VIDEO', 'image/jpeg', 1000))).rejects.toThrow(InvalidReturnEvidenceError);
     });
 
+    it('un cuarto VIDEO -> ReturnVideoLimitReachedError; con 2 videos permite el tercero; fotos sin tope de videos', async () => {
+      const full = buildUpload();
+      full.deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 3 });
+      await expect(full.handler.execute(upload('VIDEO', 'video/mp4', 1000))).rejects.toThrow(ReturnVideoLimitReachedError);
+      expect(full.storage.generateSignedUploadUrl).not.toHaveBeenCalled();
+      await expect(full.handler.execute(upload('PHOTO', 'image/jpeg', 1000))).resolves.toBeDefined();
+
+      const two = buildUpload();
+      two.deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 2 });
+      await expect(two.handler.execute(upload('VIDEO', 'video/mp4', 1000))).resolves.toBeDefined();
+    });
+
     it('estado que no admite evidencia (PROGRAMADA/CERRADA) -> ReturnStateConflictError', async () => {
       for (const status of ['PROGRAMADA', 'CERRADA'] as const) {
         const { handler } = buildUpload('CAMPO', { status });
@@ -95,6 +108,16 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
         objectUrl: goodUrl,
         uploadedBy: 'uid-1',
       });
+    });
+
+    it('rechaza registrar un cuarto video y no persiste', async () => {
+      const { deps, handler } = buildRecord();
+      deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 3 });
+      const videoUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/video_interior_1.mp4';
+      await expect(
+        handler.execute(new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'interior', videoUrl)),
+      ).rejects.toThrow(ReturnVideoLimitReachedError);
+      expect(deps.returns.addEvidence).not.toHaveBeenCalled();
     });
 
     it('rechaza URLs que no son de GCS o que pertenecen a otra devolución/empresa', async () => {

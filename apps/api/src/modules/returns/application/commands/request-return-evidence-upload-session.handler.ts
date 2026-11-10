@@ -6,10 +6,12 @@ import {
   InvalidReturnEvidenceError,
   ReturnNotFoundError,
   ReturnStateConflictError,
+  ReturnVideoLimitReachedError,
 } from '../../domain/return-errors';
 import {
   MAX_RETURN_EVIDENCE_BYTES,
   MAX_RETURN_PHOTO_BYTES,
+  MAX_RETURN_VIDEOS,
   RETURN_EVIDENCE_ALLOWED_STATUSES,
 } from '../../domain/return-evidence-requirements';
 import { RequestReturnEvidenceUploadSessionCommand } from './request-return-evidence-upload-session.command';
@@ -47,6 +49,13 @@ export class RequestReturnEvidenceUploadSessionHandler {
     }
     if (!RETURN_EVIDENCE_ALLOWED_STATUSES.has(found.status)) {
       throw new ReturnStateConflictError('subir evidencia en', found.status);
+    }
+
+    if (command.type === 'VIDEO') {
+      const counts = await this.returns.countEvidenceByType(command.returnId, scope);
+      if (counts.videos >= MAX_RETURN_VIDEOS) {
+        throw new ReturnVideoLimitReachedError(MAX_RETURN_VIDEOS);
+      }
     }
 
     return this.storage.generateSignedUploadUrl({

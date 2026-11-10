@@ -1,7 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { RecordEvidenceHandler } from './record-evidence.handler';
 import { RecordEvidenceCommand } from './record-evidence.command';
-import { RentalStateConflictError } from '../../domain/rental-errors';
+import { EvidenceVideoLimitReachedError, RentalStateConflictError } from '../../domain/rental-errors';
 import { testRole } from '../../../users/testing/role-fixtures';
 
 function buildEvidencePort() {
@@ -15,7 +15,7 @@ function buildEvidencePort() {
       uploadedBy: 'uid-1',
       uploadedAt: new Date(),
     }),
-    countByType: jest.fn(),
+    countByType: jest.fn().mockResolvedValue({ photos: 0, videos: 0 }),
     list: jest.fn(),
   };
 }
@@ -115,5 +115,28 @@ describe('RecordEvidenceHandler', () => {
     const bad = mk('PENDING_DELIVERY');
     bad.handler = new RecordEvidenceHandler(bad.evidence as any, buildRentalsPort('PENDING_DELIVERY') as any, buildWorkContext() as any, buildMatrixAuth() as any);
     await expect(bad.handler.execute(cmd)).rejects.toThrow(RentalStateConflictError);
+  });
+  it('rechaza registrar un cuarto video y no persiste (BR-INS-002/003)', async () => {
+    const evidence = buildEvidencePort();
+    evidence.countByType.mockResolvedValue({ photos: 35, videos: 3 });
+    const handler = new RecordEvidenceHandler(evidence as any, buildRentalsPort() as any, buildWorkContext() as any, buildMatrixAuth() as any);
+
+    await expect(
+      handler.execute(
+        new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'INTERIOR', 'https://storage.googleapis.com/bucket/rental-evidence/rent-1/video/interior/uuid.mp4'),
+      ),
+    ).rejects.toThrow(EvidenceVideoLimitReachedError);
+    expect(evidence.record).not.toHaveBeenCalled();
+  });
+
+  it('registra el tercer video (había 2)', async () => {
+    const evidence = buildEvidencePort();
+    evidence.countByType.mockResolvedValue({ photos: 35, videos: 2 });
+    const handler = new RecordEvidenceHandler(evidence as any, buildRentalsPort() as any, buildWorkContext() as any, buildMatrixAuth() as any);
+
+    await handler.execute(
+      new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'INTERIOR', 'https://storage.googleapis.com/bucket/rental-evidence/rent-1/video/interior/uuid.mp4'),
+    );
+    expect(evidence.record).toHaveBeenCalledTimes(1);
   });
 });

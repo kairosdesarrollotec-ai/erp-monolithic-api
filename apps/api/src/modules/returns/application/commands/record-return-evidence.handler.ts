@@ -5,8 +5,9 @@ import {
   InvalidReturnEvidenceError,
   ReturnNotFoundError,
   ReturnStateConflictError,
+  ReturnVideoLimitReachedError,
 } from '../../domain/return-errors';
-import { RETURN_EVIDENCE_ALLOWED_STATUSES } from '../../domain/return-evidence-requirements';
+import { MAX_RETURN_VIDEOS, RETURN_EVIDENCE_ALLOWED_STATUSES } from '../../domain/return-evidence-requirements';
 import { RecordReturnEvidenceCommand } from './record-return-evidence.command';
 import { isLocalDevStorageEnabled, localDevStorageBaseUrl } from '../../../../common/storage/local-dev-storage';
 
@@ -38,6 +39,13 @@ export class RecordReturnEvidenceHandler {
     }
     if (!RETURN_EVIDENCE_ALLOWED_STATUSES.has(found.status)) {
       throw new ReturnStateConflictError('registrar evidencia en', found.status);
+    }
+
+    if (command.type === 'VIDEO') {
+      const counts = await this.returns.countEvidenceByType(command.returnId, scope);
+      if (counts.videos >= MAX_RETURN_VIDEOS) {
+        throw new ReturnVideoLimitReachedError(MAX_RETURN_VIDEOS);
+      }
     }
 
     return this.returns.addEvidence({

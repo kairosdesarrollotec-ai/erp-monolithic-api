@@ -263,7 +263,7 @@ export function buildDeps(
     addEvidence: jest.fn(),
     listEvidences: jest.fn(),
     deleteEvidence: jest.fn(),
-    countEvidenceByType: jest.fn(),
+    countEvidenceByType: jest.fn().mockResolvedValue({ photos: 0, videos: 0 }),
   };
 
   const rentals = {
