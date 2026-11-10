@@ -177,6 +177,14 @@ export class MissingReturnEvidenceError extends DomainUnprocessableError {
   }
 }
 
+export class ReturnVideoLimitReachedError extends DomainUnprocessableError {
+  readonly code = 'EVIDENCE_VIDEO_LIMIT_REACHED';
+
+  constructor(max: number) {
+    super(`El checklist de retorno ya tiene los ${max} videos permitidos (BR-INS-002/003). Elimina uno antes de subir otro.`, { max });
+  }
+}
+
 export class MissingResponsibilityDocumentError extends DomainUnprocessableError {
   readonly code = 'MISSING_RESPONSIBILITY_DOCUMENT';
 

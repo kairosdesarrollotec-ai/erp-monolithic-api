@@ -5,6 +5,8 @@ import { ReturnAccessService } from '../services/return-access.service';
 import { ReturnNotFoundError } from '../../domain/return-errors';
 import { computeReturnAlerts } from '../../domain/return-alerts';
 import { computeReturnLateness } from '../../domain/return-lateness';
+import { ReturnFuelReadingsPort } from '../ports/return-fuel-readings.port';
+import { buildFuelPenaltyBreakdown } from '../../domain/return-fuel-breakdown';
 import { chargeFor } from './return-late-charge';
 import { GetReturnQuery } from './get-return.query';
 
@@ -16,6 +18,7 @@ export class GetReturnHandler {
     private readonly access: ReturnAccessService,
     private readonly returns: ReturnRepositoryPort,
     @Optional() clock?: ClockPort,
+    @Optional() private readonly fuelReadings?: ReturnFuelReadingsPort,
   ) {
     this.clock = clock ?? new SystemClock();
   }
@@ -28,9 +31,29 @@ export class GetReturnHandler {
     }
     // Alertas operativas (garantía 24 h / inmovilización > 24 h) calculadas con el reloj.
     const now = this.clock.now();
+    // O-69: desglose de la multa de combustible (líneas del RNC entrega vs devolución x precio por línea). Es informativo
+    // y no bloqueante: si falla la lectura del RNC, el detalle se responde sin desglose.
+    let fuelPenaltyBreakdown: ReturnRecord['fuelPenaltyBreakdown'];
+    if (this.fuelReadings) {
+      try {
+        const readings = await this.fuelReadings.findLines(
+          { vehicleId: found.vehicleId, rentalId: found.rentalId, returnId: found.id, scope },
+        );
+        fuelPenaltyBreakdown = buildFuelPenaltyBreakdown({
+          manualAmount: found.fuelPenaltyAmount,
+          fuelLevelAtReturn: found.fuelLevelAtReturn,
+          pricePerLine: found.vehicleFuelPenaltyPerLine,
+          deliveryLines: readings.deliveryLines,
+          returnLines: readings.returnLines,
+        });
+      } catch {
+        fuelPenaltyBreakdown = undefined;
+      }
+    }
     return { ...found, alerts: computeReturnAlerts(found, now),
       lateness: computeReturnLateness(found, now),
       latenessCharge: chargeFor(found, now),
+      ...(fuelPenaltyBreakdown ? { fuelPenaltyBreakdown } : {}),
     };
   }
 }

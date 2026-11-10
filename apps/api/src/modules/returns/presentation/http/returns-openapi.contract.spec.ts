@@ -366,6 +366,17 @@ describe('Contrato OpenAPI returns.yaml vs backend', () => {
     expectMapperMatchesSchema('ImmobilizationChargeResponse', response.immobilizationCharges[0]);
   });
 
+  it('O-69: ReturnResponse.fuelPenaltyBreakdown es opcional y su sub-objeto coincide con el contrato', () => {
+    expect(toReturnResponse(buildReturnRecord())).not.toHaveProperty('fuelPenaltyBreakdown');
+    const withBreakdown = toReturnResponse(
+      buildReturnRecord({
+        fuelPenaltyBreakdown: { source: 'RNC_LINES', deliveryLines: 16, returnLines: 8, missingLines: 8, pricePerLine: 25, totalAmount: 200 },
+      }),
+    );
+    expectMapperMatchesSchema('ReturnResponse', withBreakdown);
+    expectMapperMatchesSchema('ReturnFuelPenaltyBreakdown', withBreakdown.fuelPenaltyBreakdown as object);
+  });
+
   it('ReturnResponse con cargo por retraso manual: sub-objeto dentro del contrato (null si no hay)', () => {
     expect(toReturnResponse(buildReturnRecord()).manualLateCharge).toBeNull();
     const response = toReturnResponse(
