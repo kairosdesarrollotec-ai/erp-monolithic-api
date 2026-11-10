@@ -251,6 +251,7 @@ export function toReturnResponse(record: ReturnRecord): ReturnResponse {
       verifiedBy: record.returnIdentityVerifiedBy ?? null,
       observation: record.returnIdentityNotes ?? null,
     } : null,
+    ...(record.fuelPenaltyBreakdown ? { fuelPenaltyBreakdown: { ...record.fuelPenaltyBreakdown } } : {}),
     fuelPenalty: record.fuelPenaltyAmount !== null && record.fuelPenaltyAmount !== undefined ? {
       amount: record.fuelPenaltyAmount,
       notes: record.fuelPenaltyNotes ?? null,

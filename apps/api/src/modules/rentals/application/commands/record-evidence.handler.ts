@@ -55,6 +55,13 @@ export class RecordEvidenceHandler {
       throw new RentalStateConflictError('registrar evidencia de entrega en', rental.status);
     }
 
+    // O-67: idempotencia por objectUrl (lo emite el servidor en upload-url y es unico por subida). Un reintento del
+    // cliente devuelve el registro existente en vez de duplicarlo; va ANTES del conteo para no chocar con el tope de videos.
+    const existing = await this.evidence.findByObjectUrl(command.rentalId, command.objectUrl, scope);
+    if (existing) {
+      return existing;
+    }
+
     if (command.type === 'VIDEO') {
       const counts = await this.evidence.countByType(command.rentalId, scope);
       if (counts.videos >= MAX_EVIDENCE_VIDEOS) {

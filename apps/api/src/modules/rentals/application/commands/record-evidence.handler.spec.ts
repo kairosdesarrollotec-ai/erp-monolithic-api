@@ -16,6 +16,7 @@ function buildEvidencePort() {
       uploadedAt: new Date(),
     }),
     countByType: jest.fn().mockResolvedValue({ photos: 0, videos: 0 }),
+    findByObjectUrl: jest.fn().mockResolvedValue(null),
     list: jest.fn(),
   };
 }
@@ -102,7 +103,7 @@ describe('RecordEvidenceHandler', () => {
 
   it('ENTREGA-02: la foto ALCOHOL_TEST se registra en VALIDATION y no en PENDING_DELIVERY', async () => {
     const mk = (status: string) => ({
-      evidence: { record: jest.fn().mockResolvedValue({ id: 'ev-1' }) },
+      evidence: { record: jest.fn().mockResolvedValue({ id: 'ev-1' }), findByObjectUrl: jest.fn().mockResolvedValue(null) },
       handler: undefined as any,
       status,
     });
@@ -138,5 +139,40 @@ describe('RecordEvidenceHandler', () => {
       new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'INTERIOR', 'https://storage.googleapis.com/bucket/rental-evidence/rent-1/video/interior/uuid.mp4'),
     );
     expect(evidence.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('O-67: si el objectUrl ya esta registrado devuelve el registro existente sin duplicar', async () => {
+    const evidence = buildEvidencePort();
+    const existing = { id: 'ev-0', rentalId: 'rent-1', type: 'PHOTO', zone: 'FRONTAL', objectUrl: 'https://storage.googleapis.com/bucket/x.jpg', uploadedBy: 'uid-1', uploadedAt: new Date() };
+    evidence.findByObjectUrl.mockResolvedValue(existing);
+    const handler = new RecordEvidenceHandler(evidence as any, buildRentalsPort() as any, buildWorkContext() as any, buildMatrixAuth() as any);
+
+    const result = await handler.execute(
+      new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', 'https://storage.googleapis.com/bucket/x.jpg'),
+    );
+
+    expect(result).toBe(existing);
+    expect(evidence.findByObjectUrl).toHaveBeenCalledWith(
+      'rent-1',
+      'https://storage.googleapis.com/bucket/x.jpg',
+      { organizationId: 'org-1', operatingCompanyId: 'comp-1', branchId: 'branch-1' },
+    );
+    expect(evidence.record).not.toHaveBeenCalled();
+  });
+
+  it('O-67: el reintento de un video ya registrado no falla por el tope de 3 videos', async () => {
+    const evidence = buildEvidencePort();
+    const existing = { id: 'ev-v', rentalId: 'rent-1', type: 'VIDEO', zone: 'INTERIOR', objectUrl: 'https://storage.googleapis.com/bucket/v.mp4', uploadedBy: 'uid-1', uploadedAt: new Date() };
+    evidence.findByObjectUrl.mockResolvedValue(existing);
+    evidence.countByType.mockResolvedValue({ photos: 35, videos: 3 });
+    const handler = new RecordEvidenceHandler(evidence as any, buildRentalsPort() as any, buildWorkContext() as any, buildMatrixAuth() as any);
+
+    await expect(
+      handler.execute(
+        new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'INTERIOR', 'https://storage.googleapis.com/bucket/v.mp4'),
+      ),
+    ).resolves.toBe(existing);
+    expect(evidence.countByType).not.toHaveBeenCalled();
+    expect(evidence.record).not.toHaveBeenCalled();
   });
 });

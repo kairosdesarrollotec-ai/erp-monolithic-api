@@ -120,6 +120,50 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
       expect(deps.returns.addEvidence).not.toHaveBeenCalled();
     });
 
+    it('O-67: si el objectUrl ya esta registrado devuelve el registro existente sin duplicar', async () => {
+      const { deps, handler } = buildRecord();
+      const existing = {
+        id: 'ev-0',
+        organizationId: 'org-1',
+        operatingCompanyId: 'comp-1',
+        returnId: 'ret-1',
+        type: 'PHOTO' as const,
+        zone: 'capot',
+        objectUrl: goodUrl,
+        uploadedBy: 'uid-1',
+        uploadedAt: new Date('2026-10-05T11:00:00Z'),
+      };
+      deps.returns.findEvidenceByObjectUrl.mockResolvedValue(existing);
+      const saved = await handler.execute(record(goodUrl));
+      expect(saved).toBe(existing);
+      expect(deps.returns.findEvidenceByObjectUrl).toHaveBeenCalledWith('ret-1', goodUrl, expect.objectContaining({ organizationId: 'org-1' }));
+      expect(deps.returns.addEvidence).not.toHaveBeenCalled();
+    });
+
+    it('O-67: el reintento de un video ya registrado no falla por el tope de 3 videos', async () => {
+      const { deps, handler } = buildRecord();
+      const videoUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/video_interior_1.mp4';
+      const existing = {
+        id: 'ev-v',
+        organizationId: 'org-1',
+        operatingCompanyId: 'comp-1',
+        returnId: 'ret-1',
+        type: 'VIDEO' as const,
+        zone: 'interior',
+        objectUrl: videoUrl,
+        uploadedBy: 'uid-1',
+        uploadedAt: new Date('2026-10-05T11:00:00Z'),
+      };
+      deps.returns.findEvidenceByObjectUrl.mockResolvedValue(existing);
+      deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 3 });
+      const saved = await handler.execute(
+        new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'interior', videoUrl),
+      );
+      expect(saved).toBe(existing);
+      expect(deps.returns.countEvidenceByType).not.toHaveBeenCalled();
+      expect(deps.returns.addEvidence).not.toHaveBeenCalled();
+    });
+
     it('rechaza URLs que no son de GCS o que pertenecen a otra devolución/empresa', async () => {
       const { deps, handler } = buildRecord();
       await expect(handler.execute(record('https://evil.example/x.jpg'))).rejects.toThrow(InvalidReturnEvidenceError);

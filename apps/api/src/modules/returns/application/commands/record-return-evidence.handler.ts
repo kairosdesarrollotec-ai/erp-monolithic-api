@@ -41,6 +41,13 @@ export class RecordReturnEvidenceHandler {
       throw new ReturnStateConflictError('registrar evidencia en', found.status);
     }
 
+    // O-67: idempotencia por objectUrl (lo emite el servidor en upload-url y es unico por subida). Un reintento del
+    // cliente devuelve el registro existente en vez de duplicarlo; va ANTES del conteo para no chocar con el tope de videos.
+    const existing = await this.returns.findEvidenceByObjectUrl(command.returnId, command.objectUrl, scope);
+    if (existing) {
+      return existing;
+    }
+
     if (command.type === 'VIDEO') {
       const counts = await this.returns.countEvidenceByType(command.returnId, scope);
       if (counts.videos >= MAX_RETURN_VIDEOS) {
