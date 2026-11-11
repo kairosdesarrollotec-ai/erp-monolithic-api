@@ -91,6 +91,9 @@ function isAllowedByExistingPolicy(role: WorkerRole, module: PermissionModule, a
     } else if (module === 'REPORT') {
       // Sin policy estatica ni regla documentada por rol (REP-01 solo dice "segun permiso"): v0 = denegado; se otorga desde ADM-02.
       return false;
+    } else if (module === 'EXPENSE') {
+      // Bloque G (Duodécima tanda): nacen DENEGADOS en matrices v0; se configuran desde ADM-02.
+      return false;
     } else {
       assertAdminRoleAllowed(role, action as AdminAction);
     }

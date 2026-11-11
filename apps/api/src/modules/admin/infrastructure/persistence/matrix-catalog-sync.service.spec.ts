@@ -48,4 +48,38 @@ describe('MatrixCatalogSyncService', () => {
     await expect(service.syncAll()).resolves.toEqual({ organizations: 1, inserted: 0 });
     expect(prisma.rolePermissionMatrixVersion.createMany).not.toHaveBeenCalled();
   });
+
+  it('en una matriz guardada existente que carece de EXPENSE.*, siembra las 4 acciones concedidas a PLATFORM_ADMIN y denegadas al resto', async () => {
+    const expenseActions = [
+      'EXPENSE.READ',
+      'EXPENSE.CREATE',
+      'EXPENSE.VOID',
+      'EXPENSE.MANAGE_CATEGORIES',
+    ];
+    const { prisma, service } = build(fullSnapshotWithout(expenseActions));
+    const result = await service.syncAll();
+
+    expect(result.inserted).toBe(WORKER_ROLES.length * expenseActions.length);
+    const arg = prisma.rolePermissionMatrixVersion.createMany.mock.calls[0][0];
+
+    for (const action of expenseActions) {
+      // PLATFORM_ADMIN: permitido
+      const platformAdminEntry = arg.data.find(
+        (d: { roleId: string; action: string; allowed: boolean }) =>
+          d.roleId === 'role-PLATFORM_ADMIN' && d.action === action,
+      );
+      expect(platformAdminEntry).toBeDefined();
+      expect(platformAdminEntry.allowed).toBe(true);
+
+      // Todos los demas roles: denegado
+      for (const roleKey of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN')) {
+        const entry = arg.data.find(
+          (d: { roleId: string; action: string; allowed: boolean }) =>
+            d.roleId === `role-${roleKey}` && d.action === action,
+        );
+        expect(entry).toBeDefined();
+        expect(entry.allowed).toBe(false);
+      }
+    }
+  });
 });

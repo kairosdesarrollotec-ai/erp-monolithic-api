@@ -95,6 +95,15 @@ describe('buildDefaultRolePermissionMatrix (version 0 implicita)', () => {
     expect(allowed('PLATFORM_ADMIN', 'REPORT', 'EXPORT')).toBe(true);
   });
 
+  it('EXPENSE: nacen denegados para todos los roles de sistema en v0; solo PLATFORM_ADMIN los tiene permitidos', () => {
+    for (const action of ['READ', 'CREATE', 'VOID', 'MANAGE_CATEGORIES']) {
+      expect(allowed('PLATFORM_ADMIN', 'EXPENSE', action)).toBe(true);
+      for (const role of ['GERENCIA', 'ADMINISTRACION', 'FINANZAS', 'FRONT_OFFICE', 'CAMPO', 'AUDITORIA', 'RRHH'] as const) {
+        expect(allowed(role, 'EXPENSE', action)).toBe(false);
+      }
+    }
+  });
+
   it('NOTIFICATIONS.RECEIVE_RETURN_ALERTS: v0 = Finanzas, Administracion y Gerencia (+ PLATFORM_ADMIN); el resto no', () => {
     for (const role of ['FINANZAS', 'ADMINISTRACION', 'GERENCIA', 'PLATFORM_ADMIN'] as const) {
       expect(allowed(role, 'NOTIFICATIONS', 'RECEIVE_RETURN_ALERTS')).toBe(true);
@@ -131,6 +140,13 @@ describe('buildDefaultRolePermissionMatrix (version 0 implicita)', () => {
   it('UPLOAD_EVIDENCE (reutilizada para borrar evidencia) sigue en el catalogo de Alquiler y Devolucion', () => {
     expect(PERMISSION_ACTION_CATALOG.some((d) => d.module === 'RENTAL' && d.action === 'UPLOAD_EVIDENCE')).toBe(true);
     expect(PERMISSION_ACTION_CATALOG.some((d) => d.module === 'RETURN' && d.action === 'UPLOAD_EVIDENCE')).toBe(true);
+  });
+
+  it('RENTAL.VIEW_FILE: nace permitido solo para PLATFORM_ADMIN y denegado para todos los demas roles', () => {
+    expect(allowed('PLATFORM_ADMIN', 'RENTAL', 'VIEW_FILE')).toBe(true);
+    for (const role of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN')) {
+      expect(allowed(role, 'RENTAL', 'VIEW_FILE')).toBe(false);
+    }
   });
 
   it('un rol de sistema sin fila sembrada en la organizacion se omite (no inventa role_id)', () => {

@@ -16,6 +16,7 @@ import {
 } from '../../domain/return-errors';
 import { appendNotes, findOpenIncidents, openIncidentLabel, roundMoney } from '../../domain/return-rules';
 import { buildDepositSettlementPlan } from '../../domain/return-settlement';
+import { resolveDepositedAmount } from '../../../rentals/domain/rental-file-rules';
 import { ReturnFuelReadingsPort } from '../ports/return-fuel-readings.port';
 import { calculateFuelPenalty, calculateFuelPenaltyByLines } from '../../domain/damage-calculator';
 import { assertCanTransitionReturn } from '../../domain/return-status';
@@ -111,9 +112,22 @@ export class CloseFinancialHandler {
       if (depositAlreadySettled && refundAmount > 0) {
         throw new ReturnDepositAlreadySettledError(deposit!.status);
       }
+      const depositedAmount = resolveDepositedAmount(
+        deposit
+          ? {
+              originalAmount: Number(deposit.originalAmount),
+              reservationCreditAmount: Number(deposit.reservationCreditAmount ?? 0),
+              paymentAmount:
+                'paymentAmount' in deposit
+                  ? (deposit as { paymentAmount?: unknown }).paymentAmount
+                  : deposit.payment?.amount,
+              status: deposit.status,
+            }
+          : null,
+      );
       const plan = deposit && !depositAlreadySettled
         ? buildDepositSettlementPlan({
-            originalAmount: Number(deposit.originalAmount),
+            originalAmount: depositedAmount ?? Number(deposit.originalAmount),
             refundAmount,
             retainedAmount,
             immobilizationTotal,

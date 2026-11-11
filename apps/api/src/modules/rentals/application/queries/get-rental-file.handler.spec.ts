@@ -1,0 +1,400 @@
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { GetRentalFileHandler } from './get-rental-file.handler';
+import { GetRentalFileQuery } from './get-rental-file.query';
+
+describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
+  let handler: GetRentalFileHandler;
+  let prismaMock: any;
+  let workContextMock: any;
+  let matrixAuthMock: any;
+  let auditRepositoryMock: any;
+
+  const mockRentalBase = {
+    id: '123e4567-e89b-12d3-a456-426614174000',
+    organizationId: 'org-test',
+    operatingCompanyId: 'comp-velox',
+    branchId: 'branch-central',
+    planCode: 'LIBRE',
+    status: 'COMPLETED',
+    startAt: new Date('2026-10-01T10:00:00Z'),
+    expectedEndAt: new Date('2026-10-04T10:00:00Z'),
+    createdAt: new Date('2026-10-01T08:00:00Z'),
+    companyDriverDailyRate: null,
+    alcoholTestResult: 'FAVORABLE',
+    reservationId: 'res-1',
+    customer: {
+      id: 'cust-1',
+      fullName: 'Juan Pérez',
+      documentType: 'DNI',
+      documentNumber: '44556677',
+      phone: '+51966123456',
+      email: 'juan@example.com',
+      address: 'Av. Primavera 123',
+      nationality: 'PERUANO',
+      countryEntryDate: null,
+    },
+    vehicle: {
+      id: 'veh-1',
+      plate: 'Z7A-434',
+      brand: 'Chevrolet',
+      model: 'Spin',
+      year: 2024,
+      category: 'SUV',
+      status: 'AVAILABLE',
+      dailyRate: 150.0,
+      rateNormal: 150.0,
+      ratePlus: 180.0,
+      rateLibre: 150.0,
+    },
+    contract: {
+      id: 'cont-1',
+      status: 'SIGNED',
+      contractVariant: 'PERSONAL',
+      depositRequired: true,
+      documentRef: 'https://storage.googleapis.com/contract.pdf',
+      signedAt: new Date('2026-10-01T09:30:00Z'),
+      fingerprintTaken: true,
+    },
+    deposit: {
+      id: 'dep-1',
+      originalAmount: 1500.0,
+      reservationCreditAmount: 0,
+      paymentAmount: 1500.0,
+      status: 'RETURNED',
+      closedAt: new Date('2026-10-04T12:00:00Z'),
+      paymentMethod: 'TRANSFERENCIA',
+      paymentOperationNumber: 'OP-998877',
+      paymentVoucherDocumentId: 'doc-dep-voucher',
+    },
+    parties: [],
+    notaryEvaluation: {
+      id: 'notary-1',
+      biometricVerified: false,
+      biometricVerifiedBy: null,
+      evaluatedAt: new Date('2026-10-01T09:00:00Z'),
+      result: 'EXEMPT',
+    },
+    documents: [
+      { id: 'doc-1', documentType: 'ID_DOCUMENT', objectUrl: 'https://storage.googleapis.com/dni.pdf', createdAt: new Date() },
+      { id: 'doc-2', documentType: 'LICENSE', objectUrl: 'https://storage.googleapis.com/lic.pdf', createdAt: new Date() },
+      { id: 'doc-3', documentType: 'PROOF_OF_ADDRESS', objectUrl: 'https://storage.googleapis.com/recibo.pdf', createdAt: new Date() },
+      { id: 'doc-dep-voucher', documentType: 'PAYMENT_VOUCHER', objectUrl: 'https://storage.googleapis.com/dep-voucher.pdf', createdAt: new Date() },
+    ],
+    evidence: [
+      ...Array.from({ length: 35 }, (_, i) => ({ id: `p-${i}`, type: 'PHOTO', zone: 'LATERAL', objectUrl: `https://photo-${i}.jpg`, uploadedAt: new Date() })),
+      ...Array.from({ length: 3 }, (_, i) => ({ id: `v-${i}`, type: 'VIDEO', zone: 'MOTOR', objectUrl: `https://video-${i}.mp4`, uploadedAt: new Date() })),
+      { id: 'alc-1', type: 'PHOTO', zone: 'ALCOHOL_TEST', objectUrl: 'https://alcohol.jpg', uploadedAt: new Date() },
+    ],
+    rentalReturn: {
+      id: 'ret-1',
+      status: 'CERRADA',
+      receivedAt: new Date('2026-10-04T11:00:00Z'),
+      inspectedAt: new Date('2026-10-04T11:00:00Z'),
+      closedAt: new Date('2026-10-04T12:00:00Z'),
+      mileageAtReturn: 45450,
+      finalSettlementAmount: 1500.0,
+      lateChargeAmount: 0,
+      fuelPenaltyAmount: 0,
+      notes: 'Devolución conforme',
+      damages: [],
+    },
+    incidents: [],
+    reservation: {
+      id: 'res-1',
+      startAt: new Date('2026-10-01T10:00:00Z'),
+      endAt: new Date('2026-10-04T10:00:00Z'),
+      paymentAmount: 150.0,
+      paymentValidatedAt: new Date('2026-09-25T10:00:00Z'),
+      paymentOperationNumber: 'RES-0011',
+      paymentVoucherDocumentId: 'doc-res-voucher',
+      paymentMethod: 'TRANSFERENCIA',
+      documents: [{ id: 'doc-res-voucher', objectUrl: 'https://res-voucher.pdf' }],
+    },
+    extensions: [],
+  };
+
+  beforeEach(() => {
+    prismaMock = {
+      rental: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: mockRentalBase.id,
+          operatingCompanyId: 'comp-velox',
+        }),
+        findFirst: jest.fn().mockResolvedValue(mockRentalBase),
+      },
+      returnEvidence: {
+        findMany: jest.fn().mockResolvedValue([
+          ...Array.from({ length: 35 }, (_, i) => ({ id: `rp-${i}`, type: 'PHOTO', zone: 'LATERAL', objectUrl: `https://return-photo-${i}.jpg`, uploadedAt: new Date() })),
+          ...Array.from({ length: 3 }, (_, i) => ({ id: `rv-${i}`, type: 'VIDEO', zone: 'MOTOR', objectUrl: `https://return-video-${i}.mp4`, uploadedAt: new Date() })),
+        ]),
+      },
+      airportServiceRequest: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      vehicleOperationalRecord: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      depositManualDeduction: {
+        aggregate: jest.fn().mockResolvedValue(null),
+      },
+      userCompanyAssignment: {
+        findFirst: jest.fn().mockResolvedValue({ organizationId: 'org-test' }),
+      },
+    };
+
+    workContextMock = {
+      authorize: jest.fn().mockResolvedValue({
+        userId: 'user-1',
+        organizationId: 'org-test',
+        roleId: 'role-gerencia',
+        companyId: 'comp-velox',
+        branchId: 'branch-central',
+      }),
+    };
+
+    matrixAuthMock = {
+      assertAllowed: jest.fn().mockResolvedValue(undefined),
+    };
+
+    auditRepositoryMock = {
+      recordRentalEvent: jest.fn().mockResolvedValue(undefined),
+    };
+
+    handler = new GetRentalFileHandler(
+      prismaMock,
+      workContextMock,
+      matrixAuthMock,
+      auditRepositoryMock,
+    );
+  });
+
+  it('@SC-EXP-001.01: Expediente completo ve las nueve secciones y completitud Y de Y (100%)', async () => {
+    const result = await handler.execute(
+      new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+    );
+
+    expect(result.code).toBe('ALQ-123E4567');
+    expect(result.fileCode).toBe('ALQ-123E4567');
+    expect(result.status).toBe('COMPLETED');
+    expect(result.client.name).toBe('Juan Pérez');
+    expect(result.vehicle.plate).toBe('Z7A-434');
+    expect(result.plan.name).toBe('Plan Libre');
+    expect(result.dates.daysCount).toBe(3);
+    expect(result.costs.rentalTotal).toBe(450);
+    expect(result.verifications.reniec.status).toBe('NOT_APPLICABLE');
+    expect(result.verifications.mtc.status).toBe('NOT_APPLICABLE');
+    expect(result.contract.signatureConfirmed).toBe(true);
+    expect(result.deliveryInspection.photoCount).toBe(36); // 35 fiv + 1 alc
+    expect(result.deliveryInspection.videoCount).toBe(3);
+    expect(result.returnInspection.performed).toBe(true);
+
+    // Completitud
+    expect(result.completeness.presentCount).toBe(result.completeness.requiredCount);
+    expect(result.completeness.percentage).toBe(1.0);
+    expect(result.completeness.items.every((i) => i.status !== 'MISSING')).toBe(true);
+  });
+
+  it('@SC-EXP-001.02: Elemento faltante (sin comprobante de garantía) aparece como Falta y la completitud baja', async () => {
+    const rentalWithoutGuaranteeVoucher = {
+      ...mockRentalBase,
+      deposit: {
+        ...mockRentalBase.deposit,
+        paymentVoucherDocumentId: null,
+      },
+    };
+    prismaMock.rental.findFirst.mockResolvedValue(rentalWithoutGuaranteeVoucher);
+
+    const result = await handler.execute(
+      new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+    );
+
+    const guaranteeItem = result.completeness.items.find(
+      (i) => i.key === 'DEPOSIT_PAYMENT_VOUCHER' || i.key === 'GUARANTEE_PAYMENT_VOUCHER',
+    );
+    expect(guaranteeItem).toBeDefined();
+    expect(guaranteeItem?.status).toBe('MISSING');
+    expect(result.completeness.presentCount).toBeLessThan(result.completeness.requiredCount);
+    expect(result.completeness.percentage).toBeLessThan(1.0);
+  });
+
+  it('@SC-EXP-001.03: Conductor de la empresa marca la garantía como No aplica', async () => {
+    const rentalWithCompanyDriver = {
+      ...mockRentalBase,
+      companyDriverDailyRate: 50.0,
+      contract: {
+        ...mockRentalBase.contract,
+        depositRequired: false,
+      },
+      deposit: null,
+    };
+    prismaMock.rental.findFirst.mockResolvedValue(rentalWithCompanyDriver);
+
+    const result = await handler.execute(
+      new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+    );
+
+    const guaranteeItem = result.completeness.items.find(
+      (i) => i.key === 'DEPOSIT_PAYMENT_VOUCHER' || i.key === 'GUARANTEE_PAYMENT_VOUCHER',
+    );
+    expect(guaranteeItem).toBeDefined();
+    expect(guaranteeItem?.status).toBe('NOT_APPLICABLE');
+  });
+
+  it('@SC-EXP-002.03: Acceso entre empresas es denegado (403) y auditado', async () => {
+    // Alquiler que pertenece a 'comp-other'
+    prismaMock.rental.findFirst.mockResolvedValue(null);
+    prismaMock.rental.findUnique.mockResolvedValue({
+      id: mockRentalBase.id,
+      operatingCompanyId: 'comp-other',
+    });
+
+    await expect(
+      handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(auditRepositoryMock.recordRentalEvent).toHaveBeenCalledWith({
+      organizationId: 'org-test',
+      actorUserId: 'firebase-uid-1',
+      rentalId: mockRentalBase.id,
+      action: 'CROSS_COMPANY_ACCESS_DENIED',
+      changes: {
+        targetRentalId: mockRentalBase.id,
+        attemptedCompanyId: 'comp-velox',
+        actualOperatingCompanyId: 'comp-other',
+      },
+    });
+  });
+
+  it('sin permiso RENTAL.VIEW_FILE responde 403 Forbidden', async () => {
+    matrixAuthMock.assertAllowed.mockRejectedValue(
+      new ForbiddenException('Permiso RENTAL.VIEW_FILE requerido'),
+    );
+
+    await expect(
+      handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('alquiler inexistente responde 404 NotFoundException', async () => {
+    prismaMock.rental.findFirst.mockResolvedValue(null);
+    prismaMock.rental.findUnique.mockResolvedValue(null);
+
+    await expect(
+      handler.execute(
+        new GetRentalFileQuery('non-existent-id', 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      ),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  describe('C-1: URLs firmadas de lectura y tope de lote', () => {
+    it('cuando photoStorage está presente, firma las URLs de documentos, evidencias y comprobantes', async () => {
+      const photoStorageMock = {
+        generateSignedReadUrl: jest.fn().mockImplementation(async (url: string) => `${url}?signed=true`),
+        generateSignedUploadUrl: jest.fn(),
+      };
+      const signedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        photoStorageMock,
+      );
+
+      const result = await signedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(photoStorageMock.generateSignedReadUrl).toHaveBeenCalled();
+      expect(result.contract.documentUrl).toContain('signed=true');
+      expect(result.verifications.alcoholTest.photoUrl).toContain('signed=true');
+      expect(result.payments.reservation.voucherUrl).toContain('signed=true');
+      expect(result.payments.deposit.voucherUrl).toContain('signed=true');
+      expect(result.requirements[0].documentUrl).toContain('signed=true');
+      expect(result.deliveryInspection.evidenceUrls[0]).toContain('signed=true');
+      expect(result.returnInspection.evidenceUrls[0]).toContain('signed=true');
+      expect(result.signedLinksLimited).toBeUndefined();
+    });
+
+    it('tope por lote (100 enlaces): enlace 101+ se devuelve sin firmar y marca signedLinksLimited', async () => {
+      let callCount = 0;
+      const photoStorageMock = {
+        generateSignedReadUrl: jest.fn().mockImplementation(async (url: string) => {
+          callCount++;
+          return `${url}?signed=${callCount}`;
+        }),
+        generateSignedUploadUrl: jest.fn(),
+      };
+
+      // Alquiler con 60 fotos de entrega y 60 de devolución (+ 4 docs = 124 URLs)
+      const rentalWithManyPhotos = {
+        ...mockRentalBase,
+        evidence: Array.from({ length: 60 }, (_, i) => ({
+          id: `p-${i}`,
+          type: 'PHOTO',
+          zone: 'LATERAL',
+          objectUrl: `https://storage.googleapis.com/delivery-${i}.jpg`,
+          uploadedAt: new Date(),
+        })),
+      };
+      prismaMock.rental.findFirst.mockResolvedValue(rentalWithManyPhotos);
+      prismaMock.returnEvidence.findMany.mockResolvedValue(
+        Array.from({ length: 60 }, (_, i) => ({
+          id: `rp-${i}`,
+          type: 'PHOTO',
+          zone: 'LATERAL',
+          objectUrl: `https://storage.googleapis.com/return-${i}.jpg`,
+          uploadedAt: new Date(),
+        })),
+      );
+
+      const signedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        photoStorageMock,
+      );
+
+      const result = await signedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(photoStorageMock.generateSignedReadUrl).toHaveBeenCalledTimes(100);
+      expect(result.signedLinksLimited).toBe(true);
+
+      // Los primeros enlaces quedaron firmados
+      expect(result.payments.reservation.voucherUrl).toContain('signed=');
+
+      // Las evidencias de devolución que pasaron de 100 se quedaron con su objectUrl original sin firmar
+      const lastEvidence = result.returnInspection.evidenceUrls[result.returnInspection.evidenceUrls.length - 1];
+      expect(lastEvidence).not.toContain('signed=');
+      expect(lastEvidence).toBe('https://storage.googleapis.com/return-59.jpg');
+    });
+
+    it('si photoStorage falla, devuelve la URL cruda sin fallar la petición', async () => {
+      const failingStorageMock = {
+        generateSignedReadUrl: jest.fn().mockRejectedValue(new Error('GCS connection reset')),
+        generateSignedUploadUrl: jest.fn(),
+      };
+      const signedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        failingStorageMock,
+      );
+
+      const result = await signedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(result).toBeDefined();
+      expect(result.contract.documentUrl).toBe('https://storage.googleapis.com/contract.pdf');
+    });
+  });
+});

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
@@ -6,6 +6,7 @@ import type { FinancialKpisResult } from '../../presentation/http/dto/financial-
 import { GetFinancialKpisQuery } from './get-financial-kpis.query';
 import { validateDateRange } from './reporting.utils';
 import { toLimaDateString } from '../../../../common/time/lima-time';
+import { FinancialExpensesAggregatorService } from '../services/financial-expenses-aggregator.service';
 
 /**
  * REP-01 — KPIs financieros del período.
@@ -21,14 +22,21 @@ import { toLimaDateString } from '../../../../common/time/lima-time';
  *   - depositsReturned: suma de adjustments WHERE type='RELEASE' en el período.
  *   - depositsRetained: suma de originalAmount WHERE status='RETAINED' cerrados en el período.
  *   - depositsPartiallyRetained: suma neta retenida en garantías PARTIALLY_RETAINED del período.
+ *   - expenses: bloque extendido con desglose por categoría y vehículo, excluyendo anulados (BR-GAS-009/010).
  */
 @Injectable()
 export class GetFinancialKpisHandler {
+  private readonly expensesAggregator: FinancialExpensesAggregatorService;
+
   constructor(
     private readonly workContext: WorkContextAuthorizationService,
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly prisma: PrismaService,
-  ) {}
+    @Optional() expensesAggregator?: FinancialExpensesAggregatorService,
+  ) {
+    this.expensesAggregator =
+      expensesAggregator ?? new FinancialExpensesAggregatorService(this.prisma);
+  }
 
   async execute(query: GetFinancialKpisQuery): Promise<FinancialKpisResult> {
     validateDateRange(query.dateFrom, query.dateTo);
@@ -109,6 +117,15 @@ export class GetFinancialKpisHandler {
     const depositsPartiallyRetained = Number(partialRetainedAgg._sum.amount ?? 0);
     const netDepositsRetained = depositsRetained + depositsPartiallyRetained;
 
+    // Bloque G (Gastos del período e informe financiero - BR-GAS-009/010)
+    const expenses = await this.expensesAggregator.aggregate({
+      operatingCompanyId,
+      branchId: query.branchId,
+      dateFrom: query.dateFrom,
+      dateTo: query.dateTo,
+      rentalRevenue,
+    });
+
     return {
       companyId: operatingCompanyId,
       branchId: query.branchId,
@@ -122,6 +139,7 @@ export class GetFinancialKpisHandler {
         depositsPartiallyRetained,
         netDepositsRetained,
       },
+      expenses,
       generatedAt: new Date().toISOString(),
     };
   }

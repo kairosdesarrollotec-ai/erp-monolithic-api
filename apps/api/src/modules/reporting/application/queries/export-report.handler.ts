@@ -1,10 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { ExportReportQuery } from './export-report.query';
 import { validateDateRange } from './reporting.utils';
 import { toLimaDateString } from '../../../../common/time/lima-time';
+import { GetRentalControlHandler } from './get-rental-control.handler';
+import { GetRentalControlQuery } from './get-rental-control.query';
+import { GetVehicleMonthlyHandler } from './get-vehicle-monthly.handler';
+import { GetVehicleMonthlyQuery } from './get-vehicle-monthly.query';
 
 export interface ExportReportResult {
   csv: string;
@@ -12,15 +16,11 @@ export interface ExportReportResult {
 }
 
 /**
- * REP-01 — Exportación CSV del período.
+ * REP-01 / BR-REP-003 / BR-REP-005 / BR-EXP-006 / BR-EXP-007 — Exportación CSV.
  *
- * BR-REP-003: requiere REPORT.EXPORT.
- * BR-REP-004: aislamiento multiempresa.
- * BR-REP-005: rango máximo 90 días.
- *
- * El CSV incluye datos de garantías (UC-REP-003 SDD-REP-001):
- * rentalId, status, originalAmount, adjustments, closedAt.
- * No incluye datos biométricos ni documentos completos.
+ * Requiere permiso REPORT.EXPORT.
+ * Aislamiento multiempresa.
+ * Rango máximo 90 días.
  */
 @Injectable()
 export class ExportReportHandler {
@@ -28,6 +28,10 @@ export class ExportReportHandler {
     private readonly workContext: WorkContextAuthorizationService,
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly prisma: PrismaService,
+    @Inject(forwardRef(() => GetRentalControlHandler))
+    private readonly getRentalControl: GetRentalControlHandler,
+    @Inject(forwardRef(() => GetVehicleMonthlyHandler))
+    private readonly getVehicleMonthly: GetVehicleMonthlyHandler,
   ) {}
 
   async execute(query: ExportReportQuery): Promise<ExportReportResult> {
@@ -48,7 +52,78 @@ export class ExportReportHandler {
     );
 
     const operatingCompanyId = ctx.companyId;
-    const branchFilter = { branchId: query.branchId };
+    const branchFilter = query.branchId ? { branchId: query.branchId } : {};
+
+    if (query.type === 'rental_control') {
+      const month = query.month ?? toLimaDateString(query.dateFrom).slice(0, 7);
+      const result = await this.getRentalControl.execute(
+        new GetRentalControlQuery(query.firebaseUid, query.companyId, query.branchId, month),
+      );
+
+      const rows: string[][] = [
+        ['Código', 'Placa', 'Modelo', 'Cliente', 'Documento', 'Contacto', 'Días', 'Salida', 'Retorno pactado', 'Alquiler', 'Garantía', 'Total cargos', 'Medio de pago', 'Plan', 'Observaciones'],
+      ];
+
+      for (const item of result.items) {
+        rows.push([
+          item.code,
+          item.vehiclePlate,
+          item.vehicleModel,
+          item.customerName,
+          item.customerDocumentNumber,
+          item.customerContact,
+          String(item.daysCount),
+          item.startAt,
+          item.endAt,
+          item.rentalAmount.toFixed(2),
+          item.depositAmount.toFixed(2),
+          item.totalCost.toFixed(2),
+          item.paymentMethod,
+          item.planName,
+          item.observations ?? '',
+        ]);
+      }
+
+      const csv = rows.map((r) => r.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\n');
+      const filename = `control-interno-${month}.csv`;
+      return { csv, filename };
+    }
+
+    if (query.type === 'vehicle_monthly') {
+      const month = query.month ?? toLimaDateString(query.dateFrom).slice(0, 7);
+      const result = await this.getVehicleMonthly.execute(
+        new GetVehicleMonthlyQuery(query.firebaseUid, query.companyId, query.branchId, month),
+      );
+
+      const rows: string[][] = [
+        ['Placa', 'Marca', 'Modelo', 'Código alquiler', 'Cliente', 'Salida', 'Retorno pactado', 'Retorno real', 'Plan', 'Observaciones'],
+      ];
+
+      for (const v of result.vehicles) {
+        if (v.rentals.length === 0) {
+          rows.push([v.plate, v.brand, v.model, '', 'Sin alquileres en el mes', '', '', '', '', '']);
+        } else {
+          for (const r of v.rentals) {
+            rows.push([
+              v.plate,
+              v.brand,
+              v.model,
+              r.code,
+              r.customerName,
+              r.startAt,
+              r.endAt,
+              r.actualReturnAt ?? '',
+              r.planName,
+              r.observations ?? '',
+            ]);
+          }
+        }
+      }
+
+      const csv = rows.map((r) => r.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\n');
+      const filename = `resumen-vehiculos-${month}.csv`;
+      return { csv, filename };
+    }
 
     const rows: string[][] = [
       ['Tipo', 'Valor', 'Periodo', 'Empresa'],

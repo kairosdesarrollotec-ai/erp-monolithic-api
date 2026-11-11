@@ -11,11 +11,34 @@ export interface FinancialKpis {
   netDepositsRetained: number;
 }
 
+export interface FinancialExpenseCategorySummary {
+  categoryId: string;
+  categoryName: string;
+  group: 'SERVICIOS_BASICOS' | 'MANTENIMIENTO_VEHICULO' | 'OTROS';
+  amount: number;
+  count: number;
+}
+
+export interface FinancialExpenseVehicleSummary {
+  vehicleId: string;
+  vehiclePlate: string;
+  amount: number;
+  count: number;
+}
+
+export interface FinancialExpensesBlock {
+  totalExpenses: number;
+  byCategory: FinancialExpenseCategorySummary[];
+  byVehicle: FinancialExpenseVehicleSummary[];
+  netIncomeReferential: number;
+}
+
 export interface FinancialKpisResult {
   companyId: string;
-  branchId: string;
+  branchId?: string | null;
   dateFrom: string;
   dateTo: string;
   kpis: FinancialKpis;
+  expenses: FinancialExpensesBlock;
   generatedAt: string;
 }

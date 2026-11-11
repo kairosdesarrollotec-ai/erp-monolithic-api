@@ -14,6 +14,7 @@ import {
   RecordRecruitmentEventInput,
   RecordHrAdministrationEventInput,
   RecordPaymentEventInput,
+  RecordExpenseEventInput,
   RecordEvidenceDeletionEventInput,
 } from '../../application/ports/audit-event-repository.port';
 import {
@@ -192,6 +193,20 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         actorUserId: input.actorUserId,
         entityType: 'rental_deposit',
         entityId: input.depositId,
+        action: input.action,
+        changes: input.changes as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+
+  async recordExpenseEvent(input: RecordExpenseEventInput, tx?: Prisma.TransactionClient): Promise<void> {
+    const client = tx ?? this.prisma;
+    await client.auditEvent.create({
+      data: {
+        organizationId: input.organizationId,
+        actorUserId: input.actorUserId,
+        entityType: input.entityType ?? 'expense',
+        entityId: input.entityId,
         action: input.action,
         changes: input.changes as unknown as Prisma.InputJsonValue,
       },

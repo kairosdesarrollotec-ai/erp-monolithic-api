@@ -246,7 +246,7 @@ describe('Contrato OpenAPI returns.yaml vs backend', () => {
   });
 
   it('1.15.0: register-alcohol-test documenta 422 ALCOHOL_TEST_PHOTO_REQUIRED y register-late-charge es 200 idempotente con If-Match', () => {
-    expect(spec.info.version).toBe('1.15.0');
+    expect(spec.info.version).toBe('1.16.0');
     const alcohol: Operation = spec.paths['/returns/{id}/commands/register-alcohol-test'].post;
     expect(JSON.stringify(alcohol.responses['422'])).toContain('ALCOHOL_TEST_PHOTO_REQUIRED');
     const op: Operation = spec.paths['/returns/{id}/commands/register-late-charge'].post;
@@ -610,7 +610,7 @@ describe('Contrato OpenAPI returns.yaml vs backend', () => {
   });
 
   it('contrato 1.14.0/1.15.0: verificación de identidad obligatoria en recepción provisional (SC-DEV-001, HU-03)', () => {
-    expect(spec.info.version).toBe('1.15.0');
+    expect(spec.info.version).toBe('1.16.0');
     const receiveProps = spec.components.schemas.ReceiveProvisionalRequest.properties;
     expect(receiveProps).toHaveProperty('identityVerified');
     expect(receiveProps).toHaveProperty('identityDocumentType');

@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Administracion API
-  version: 0.8.0
+  version: 0.10.0
   description: >
+    0.10.0 (04-nov-2026, ADITIVO): el catalogo de permisos suma RENTAL.VIEW_FILE (ver expediente consolidado de alquiler, EXP-01, BR-EXP-004).
+    Nace denegado para todos los roles; solo PLATFORM_ADMIN lo tiene en la v0; se activa a mano en ADM-02.
+    0.9.0 (03-nov-2026, ADITIVO): PermissionModule suma EXPENSE con READ, CREATE, VOID y
+    MANAGE_CATEGORIES. Nacen denegados para todos los roles; solo PLATFORM_ADMIN los tiene; se activan a mano en ADM-02.
     0.8.0 (22-oct-2026, G2, ADITIVO): PermissionModule suma SYNC con la accion SUPERVISE_CONFLICTS (supervisor de sincronizacion:
     resolver conflictos de checklists offline de Entrega y Recepcion). v0: ADMINISTRACION + GERENCIA (+ PLATFORM_ADMIN); editable en la
     matriz ADM-02. Se siembra al arrancar en organizaciones con matriz guardada. Sustituye el uso provisional de RETURN.CLOSE /
@@ -617,7 +621,7 @@ components:
         CANCEL_CUSTOMER_REQUESTED_CHANGE, CANCEL_NO_SHOW, FLAG_SALE,
         RESOLVE_SALE y CHANGE_VEHICLE. Una version ya guardada que no incluya
         una accion nueva la deniega hasta que se guarde la matriz (deny-by-default).
-      enum: [RESERVATION, INQUIRY, ADMIN, RENTAL, INCIDENT, RETURN, FLEET, CUSTOMER, RECRUITMENT, TEMPLATE, HR_ADMINISTRATION, PAYMENT, REPORT, NOTIFICATIONS, EVIDENCE, SYNC]
+      enum: [RESERVATION, INQUIRY, ADMIN, RENTAL, INCIDENT, RETURN, FLEET, CUSTOMER, RECRUITMENT, TEMPLATE, HR_ADMINISTRATION, PAYMENT, REPORT, NOTIFICATIONS, EVIDENCE, SYNC, EXPENSE]
     RolePermissionEntry:
       type: object
       required: [roleId, module, action, allowed]

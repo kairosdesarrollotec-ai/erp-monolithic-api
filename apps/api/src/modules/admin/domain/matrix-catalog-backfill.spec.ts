@@ -73,4 +73,23 @@ describe('missingDefaultMatrixEntries (P1: permisos nuevos en matrices ya guarda
     const missing = missingDefaultMatrixEntries(onlyGerencia, roleIdByKey);
     expect(new Set(missing.map((r) => r.roleId))).toEqual(new Set(['role-GERENCIA']));
   });
+
+  it('para las 4 acciones de EXPENSE.*, en una foto vieja sin gastos nacen concedidas solo a PLATFORM_ADMIN y denegadas al resto', () => {
+    const EXPENSE_ACTIONS = [
+      'EXPENSE.READ',
+      'EXPENSE.CREATE',
+      'EXPENSE.VOID',
+      'EXPENSE.MANAGE_CATEGORIES',
+    ];
+    // Una foto donde no existen las acciones de EXPENSE.*
+    const snapshotWithoutExpenses = oldSnapshot().filter((r) => !r.action.startsWith('EXPENSE.'));
+    const missing = missingDefaultMatrixEntries(snapshotWithoutExpenses, roleIdByKey);
+
+    for (const action of EXPENSE_ACTIONS) {
+      expect(find(missing, 'PLATFORM_ADMIN', action)?.allowed).toBe(true);
+      for (const role of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN')) {
+        expect(find(missing, role, action)?.allowed).toBe(false);
+      }
+    }
+  });
 });

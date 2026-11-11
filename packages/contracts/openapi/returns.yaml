@@ -1,8 +1,17 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Returns API
-  version: 1.15.0
+  version: 1.16.0
   description: >
+    1.16.0 - Duodécima tanda (Bloque D - Revisión previa de garantía y descuentos manuales, 02-nov-2026):
+    (1) GET /returns/{id}/deposit-review: estado consolidado de la revisión previa de garantía con puntos automáticos
+    (recepción, comprobantes, evidencia, incidencias, daños) y manuales (combustible, retraso, limpieza, llanta, otros),
+    tiempo restante (24 h naturales) y tope de garantía depositada (BR-DEV-GAR-001 a BR-DEV-GAR-008).
+    (2) POST /returns/{id}/commands/complete-deposit-review: registro formal de la revisión previa (quién, cuándo y respuestas
+    manuales) exigiendo permiso RETURN.REVIEW_DEPOSIT_RELEASE.
+    (3) POST /returns/{id}/commands/register-manual-deduction: registro de deducciones manuales (LIMPIEZA, LLANTA, OTROS)
+    con monto y motivo obligatorios para descontar de la garantía en liquidación.
+    (4) ReturnResponse.depositReview y ReturnResponse.manualDeductions.
     1.15.0 - DEC-DEV-FUEL-PENALTY-001 / DEC-DEV-APOCRYPHAL-DOC-001 (27-oct-2026):
     (1) POST /returns/{id}/commands/register-fuel-penalty: registro/ajuste de multa por combustible faltante (BDD-04 §9.6.1).
     (2) ReturnResponse.fuelPenalty {amount, notes, registeredById, registeredAt}.
@@ -723,14 +732,131 @@ paths:
         '500':
           description: Error interno del servidor
 
+  /returns/{id}/deposit-review:
+    get:
+      operationId: getDepositReview
+      summary: Consulta del estado de la revisión previa de garantía (BR-DEV-GAR-003 / 007)
+      description: >
+        Requiere permiso RETURN.READ.
+        Retorna la evaluación de los puntos automáticos (recepción, comprobantes validados, evidencia completa,
+        sin incidencias abiertas, daños resueltos), el estado de los puntos manuales (combustible, retraso, limpieza, llanta, otros),
+        plazo restante de 24 horas naturales (BR-DEV-GAR-007), garantía depositada y tope de reembolso (BR-DEV-GAR-001/002).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Estado de revisión de garantía obtenido exitosamente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DepositReviewResponse' }
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: No autorizado para el contexto o permiso RETURN.READ ausente
+        '404':
+          description: Devolución no encontrada en la empresa/sede
+        '500':
+          description: Error interno del servidor
+
+  /returns/{id}/commands/complete-deposit-review:
+    post:
+      operationId: completeDepositReview
+      summary: Registrar y completar la revisión previa de garantía (BR-DEV-GAR-004 / BR-DEV-GAR-005)
+      description: >
+        Registra la revisión previa de la garantía (quién, cuándo y respuestas a los puntos manuales).
+        Requiere que los puntos automáticos estén conformes y todos los manuales respondidos para habilitar
+        la liberación de garantía. Si se marca "Aplica" en limpieza, llanta u otros, debe existir al menos
+        una línea de deducción manual registrada correspondiente (MANUAL_DEDUCTION_REQUIRED).
+        Exige permiso RETURN.REVIEW_DEPOSIT_RELEASE.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteDepositReviewRequest' }
+      responses:
+        '200':
+          description: Revisión previa de garantía completada exitosamente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DepositReviewResponse' }
+        '400':
+          description: Datos inválidos
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: No autorizado o permiso RETURN.REVIEW_DEPOSIT_RELEASE ausente
+        '404':
+          description: Devolución no encontrada en la empresa/sede
+        '412':
+          description: Versión no coincide (If-Match)
+        '422':
+          description: >
+            Puntos automáticos no conformes, puntos manuales incompletos (DEPOSIT_REVIEW_INCOMPLETE),
+            o falta deducción registrada para un punto manual marcado como aplicable (MANUAL_DEDUCTION_REQUIRED)
+        '428':
+          description: Falta header If-Match
+        '500':
+          description: Error interno del servidor
+
+  /returns/{id}/commands/register-manual-deduction:
+    post:
+      operationId: registerManualDeduction
+      summary: Registrar descuento manual de garantía (limpieza, llanta, otros) (BR-DEV-GAR-006)
+      description: >
+        Registra un concepto de descuento manual sobre la garantía (LIMPIEZA, LLANTA, OTROS) con monto y motivo obligatorios.
+        Queda registrado y auditado para descontarse de la garantía en la liquidación final (close-financial).
+        Exige el permiso de liquidación financiera RETURN.CLOSE_FINANCIAL.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterManualDeductionRequest' }
+      responses:
+        '201':
+          description: Deducción manual registrada exitosamente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DepositManualDeductionItem' }
+        '400':
+          description: Datos inválidos o motivo obligatorio ausente (mínimo 3 caracteres)
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: No autorizado o permiso RETURN.CLOSE_FINANCIAL ausente
+        '404':
+          description: Devolución no encontrada en la empresa/sede
+        '412':
+          description: Versión no coincide (If-Match)
+        '422':
+          description: El monto excede la garantía depositada o deducción inválida
+        '428':
+          description: Falta header If-Match
+        '500':
+          description: Error interno del servidor
+
   /returns/{id}/commands/close-financial:
     post:
       operationId: closeFinancial
-      summary: Realizar cierre y balance financiero de garantía y penalidades (DEV-08 / BR-DEV-001)
+      summary: Realizar cierre y balance financiero de garantía y penalidades (DEV-08 / BR-DEV-001 / BR-DEV-GAR-002..004)
       description: >
         refundAmount + retainedAmount debe ser igual a la garantía constituida del alquiler y retainedAmount debe cubrir los cargos de
-        paralización y retraso ya imputados. finalSettlementAmount del expediente queda con el valor de retainedAmount. No procede con
-        incidencias abiertas (INCIDENT_STILL_OPEN -> 422, DR-DEV-001).
+        paralización, retraso y deducciones manuales ya imputados. finalSettlementAmount del expediente queda con el valor de retainedAmount.
+        Exige que la revisión previa de garantía esté completada y conforme (DEPOSIT_REVIEW_REQUIRED, BR-DEV-GAR-004).
+        El monto de reembolso nunca puede superar la garantía efectivamente depositada (BR-DEV-GAR-002).
+        No procede con incidencias abiertas (INCIDENT_STILL_OPEN -> 422, DR-DEV-001).
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -757,7 +883,11 @@ paths:
         '412':
           description: Versión no coincide (If-Match)
         '422':
-          description: Existen incidencias abiertas (INCIDENT_STILL_OPEN, TDD §11.4) o la liquidación no cuadra con la garantía / no cubre los cargos de paralización (INVALID_FINANCIAL_SETTLEMENT), o el alquiler no tiene garantía (conductor de la empresa) y se envían montos > 0 (RETURN_NO_DEPOSIT_TO_SETTLE)
+          description: >
+            Revisión previa de garantía no completada (DEPOSIT_REVIEW_REQUIRED), existen incidencias abiertas (INCIDENT_STILL_OPEN),
+            el reembolso supera la garantía depositada (REFUND_EXCEEDS_DEPOSIT, BR-DEV-GAR-002),
+            la liquidación no cuadra con la garantía depositada / no cubre cargos (INVALID_FINANCIAL_SETTLEMENT),
+            o el alquiler no tiene garantía (conductor de la empresa) y se envían montos > 0 (RETURN_NO_DEPOSIT_TO_SETTLE)
         '428':
           description: Falta header If-Match
         '500':
@@ -1802,6 +1932,16 @@ components:
           description: Multa por combustible faltante registrada o ajustada (DEC-DEV-FUEL-PENALTY-001)
           allOf:
             - $ref: '#/components/schemas/ReturnFuelPenaltyResponse'
+        depositReview:
+          nullable: true
+          description: Revisión previa de la garantía antes de liberación (BR-DEV-GAR-003 / 004 / 005)
+          allOf:
+            - $ref: '#/components/schemas/DepositReviewResponse'
+        manualDeductions:
+          type: array
+          description: Deducciones manuales aplicadas sobre la garantía (BR-DEV-GAR-006)
+          items:
+            $ref: '#/components/schemas/DepositManualDeductionItem'
 
     ReturnIdentityVerificationResponse:
       type: object
@@ -1815,5 +1955,207 @@ components:
         observation: { type: string, nullable: true }
         verifiedAt: { type: string, format: date-time, nullable: true }
         verifiedBy: { type: string, nullable: true }
+
+    DepositAutomaticChecksResponse:
+      type: object
+      required:
+        - receptionComplete
+        - receiptsValidated
+        - evidenceComplete
+        - noOpenIncidents
+        - damagesResolved
+        - allPassed
+      properties:
+        receptionComplete:
+          type: boolean
+          description: Recepción física completa (kilometraje, combustible, identidad, alcoholímetro)
+        receiptsValidated:
+          type: boolean
+          description: Comprobantes de alquiler y garantía registrados y validados
+        evidenceComplete:
+          type: boolean
+          description: Evidencias de devolución completas
+        noOpenIncidents:
+          type: boolean
+          description: Sin incidencias abiertas
+        damagesResolved:
+          type: boolean
+          description: Daños resueltos
+        allPassed:
+          type: boolean
+          description: true si todos los puntos automáticos requeridos están conformes
+        details:
+          type: object
+          properties:
+            receptionNotes: { type: string, nullable: true }
+            receiptsNotes: { type: string, nullable: true }
+            evidenceNotes: { type: string, nullable: true }
+            incidentsNotes: { type: string, nullable: true }
+            damagesNotes: { type: string, nullable: true }
+
+    DepositManualCheckResponse:
+      type: object
+      required:
+        - checkKey
+        - label
+        - status
+      properties:
+        checkKey:
+          type: string
+          enum: [FUEL, LATE_RETURN, CLEANING, TIRE, OTHER]
+        label: { type: string }
+        status:
+          type: string
+          enum: [PENDING, APPLIES, NOT_APPLIES]
+        amount: { type: number, nullable: true }
+        reason: { type: string, nullable: true }
+
+    DepositManualDeductionItem:
+      type: object
+      required:
+        - id
+        - returnId
+        - type
+        - amount
+        - reason
+        - registeredAt
+        - registeredBy
+      properties:
+        id: { type: string, format: uuid }
+        returnId: { type: string, format: uuid }
+        type:
+          type: string
+          enum: [LIMPIEZA, LLANTA, OTROS]
+        amount: { type: number, minimum: 0.01 }
+        reason: { type: string }
+        registeredAt: { type: string, format: date-time }
+        registeredBy: { type: string }
+
+    DepositReviewResponse:
+      type: object
+      required:
+        - returnId
+        - rentalId
+        - depositRequired
+        - contractDepositAmount
+        - depositedAmount
+        - depositShortfall
+        - automaticChecks
+        - manualChecks
+        - manualDeductions
+        - canRelease
+        - reviewed
+      properties:
+        returnId: { type: string, format: uuid }
+        rentalId: { type: string, format: uuid }
+        depositRequired:
+          type: boolean
+          description: false si es alquiler con conductor de la empresa (sin garantía)
+        contractDepositAmount:
+          type: number
+          description: Monto de garantía pactado en el contrato
+        depositedAmount:
+          type: number
+          description: Suma de pagos de garantía validados del alquiler (BR-DEV-GAR-001)
+        depositShortfall:
+          type: number
+          description: Monto faltante si garantía del contrato > depositada (BR-DEV-GAR-002)
+        automaticChecks:
+          $ref: '#/components/schemas/DepositAutomaticChecksResponse'
+        manualChecks:
+          type: array
+          items:
+            $ref: '#/components/schemas/DepositManualCheckResponse'
+        manualDeductions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DepositManualDeductionItem'
+        fuelPenaltyAmount:
+          type: number
+          nullable: true
+          description: Penalidad de combustible registrada (returns.fuel_penalty_amount).
+        manualLateChargeAmount:
+          type: number
+          nullable: true
+          description: Cargo por retraso registrado (returns.late_charge_amount).
+        totalDeductionsAmount:
+          type: number
+          description: >
+            Suma total de deducciones (combustible + retraso + manuales).
+            Corresponde al monto retenido de la garantía que se persiste en returns.final_settlement_amount (BR-DEV-GAR-008).
+        suggestedRefundAmount:
+          type: number
+          description: >
+            Monto sugerido a devolver al cliente: depositedAmount - totalDeductionsAmount (con piso en 0, no supera la garantía depositada, BR-DEV-GAR-002/008).
+        remainingHours:
+          type: number
+          nullable: true
+          description: Tiempo restante del plazo de 24 horas naturales (BR-DEV-GAR-007)
+        deadlineAt:
+          type: string
+          format: date-time
+          nullable: true
+        reviewed:
+          type: boolean
+          description: true si un usuario ya completó formalmente la revisión
+        reviewedAt:
+          type: string
+          format: date-time
+          nullable: true
+        reviewedBy:
+          type: string
+          nullable: true
+        reviewerName:
+          type: string
+          nullable: true
+        canRelease:
+          type: boolean
+          description: >
+            Calculado en vivo en cada consulta evaluando que los puntos automáticos estén en orden y todos los manuales respondidos (BR-DEV-GAR-004).
+            El valor persistido en base de datos constituye la foto de auditoría inmutable al momento formal de completar la revisión.
+        version:
+          type: integer
+
+    CompleteDepositReviewRequest:
+      type: object
+      required:
+        - companyId
+        - branchId
+        - manualAnswers
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        manualAnswers:
+          type: array
+          minItems: 5
+          items:
+            type: object
+            required: [checkKey, applies]
+            properties:
+              checkKey:
+                type: string
+                enum: [FUEL, LATE_RETURN, CLEANING, TIRE, OTHER]
+              applies: { type: boolean }
+              amount: { type: number, nullable: true }
+              reason: { type: string, nullable: true }
+        notes: { type: string }
+
+    RegisterManualDeductionRequest:
+      type: object
+      required:
+        - companyId
+        - branchId
+        - type
+        - amount
+        - reason
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        type:
+          type: string
+          enum: [LIMPIEZA, LLANTA, OTROS]
+        amount: { type: number, minimum: 0.01 }
+        reason: { type: string, minLength: 3 }
+
 
 

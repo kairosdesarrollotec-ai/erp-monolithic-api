@@ -49,19 +49,21 @@ describe('seed-demo.lib datos', () => {
   });
 
   it('ids y claves unicas dentro del conjunto', () => {
-    for (const rows of [data.customers, data.vehicles, data.employees, data.reservations, data.rentals, data.hrAreas]) {
+    for (const rows of [data.customers, data.vehicles, data.employees, data.reservations, data.rentals, data.hrAreas, data.expenseCategories, data.expenses]) {
       const ids = rows.map((r) => r.id);
       expect(new Set(ids).size).toBe(ids.length);
     }
     expect(new Set(data.vehicles.map((v) => v.plate)).size).toBe(data.vehicles.length);
     expect(new Set(data.customers.map((c) => `${c.documentType}:${c.documentNumber}`)).size).toBe(data.customers.length);
     expect(new Set(data.employees.map((e) => e.documentNumber)).size).toBe(data.employees.length);
+    expect(new Set(data.expenseCategories.map((c) => c.code)).size).toBe(data.expenseCategories.length);
   });
 
   it('todo dato visible lleva la marca DEMO y no hay correos reales', () => {
     expect(data.customers.every((c) => c.fullName.includes('DEMO'))).toBe(true);
     expect(data.employees.every((e) => e.fullName.includes('DEMO'))).toBe(true);
     expect(data.vehicles.every((v) => v.plate.startsWith('DEM-') && v.model.includes('DEMO'))).toBe(true);
+    expect(data.expenses.every((e) => e.description.includes('DEMO'))).toBe(true);
     expect(data.customers.every((c) => !c.email || c.email.endsWith('@example.invalid'))).toBe(true);
   });
 
@@ -98,6 +100,30 @@ describe('seed-demo.lib datos', () => {
     expect(codes.size).toBe(7);
     expect(data.employees.every((e) => codes.has(e.areaId))).toBe(true);
     expect(data.employees.filter((e) => e.areaId === 'OPERACIONES').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('gastos: incluye 7 categorías y 6 gastos de ejemplo (con y sin vehículo, uno anulado)', () => {
+    expect(data.expenseCategories).toHaveLength(7);
+    const codes = new Set(data.expenseCategories.map((c) => c.code));
+    expect(codes).toEqual(
+      new Set(['LUZ', 'AGUA', 'COMBUSTIBLE', 'REPUESTOS', 'TALLER_MECANICO', 'ENVIO_REPUESTOS', 'OTROS_GASTOS']),
+    );
+
+    expect(data.expenses).toHaveLength(6);
+    const active = data.expenses.filter((e) => e.status === 'ACTIVE');
+    const voided = data.expenses.filter((e) => e.status === 'VOIDED');
+    expect(active).toHaveLength(5);
+    expect(voided).toHaveLength(1);
+
+    expect(voided[0].voidReason).toBeDefined();
+    expect(voided[0].voidReason!.length).toBeGreaterThanOrEqual(5);
+    expect(voided[0].voidedBy).toBeDefined();
+    expect(voided[0].voidedAt).toBeDefined();
+
+    const withVehicle = data.expenses.filter((e) => e.vehicleId !== null);
+    const withoutVehicle = data.expenses.filter((e) => e.vehicleId === null);
+    expect(withVehicle.length).toBeGreaterThan(0);
+    expect(withoutVehicle.length).toBeGreaterThan(0);
   });
 
   it('fechas: limaCalendarDate usa el dia de Lima', () => {
