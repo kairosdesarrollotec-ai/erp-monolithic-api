@@ -233,6 +233,15 @@ export class PrismaReturnRepository implements ReturnRepositoryPort {
     return this.evidencePersistence.delete(returnId, evidenceId, scope, tx);
   }
 
+  findEvidenceByObjectUrl(
+    returnId: string,
+    objectUrl: string,
+    scope: ReturnScope,
+    tx?: Prisma.TransactionClient,
+  ): Promise<ReturnEvidenceRecord | null> {
+    return this.evidencePersistence.findByObjectUrl(returnId, objectUrl, scope, tx);
+  }
+
   listEvidences(returnId: string, scope: ReturnScope): Promise<ReturnEvidenceRecord[]> {
     return this.evidencePersistence.list(returnId, scope);
   }

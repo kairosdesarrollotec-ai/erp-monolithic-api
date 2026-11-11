@@ -597,6 +597,7 @@ enum InquiryStatus {
   COTIZADA
   CONVERTIDA
   CERRADA_SIN_CONVERSION
+  CANCELADA
 }
 
 /// BDD-CON-001.md DAT-CON-002 (obligatoria, siempre) - determina el
@@ -1322,6 +1323,7 @@ model RentalExtension {
   status              String    @default("PENDING") // PENDING | AUTHORIZED | REJECTED | BREACH
   paymentId           String?   @map("payment_id")
   addendumDocumentRef String?   @map("addendum_document_ref")
+  reason              String?   @map("reason")
   requestedAt         DateTime  @default(now()) @map("requested_at")
   resolvedAt          DateTime? @map("resolved_at")
 

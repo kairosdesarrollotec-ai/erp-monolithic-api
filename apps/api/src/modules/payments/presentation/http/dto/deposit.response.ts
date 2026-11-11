@@ -47,6 +47,8 @@ export interface DepositsSummaryResponseDto {
   partiallyRetained: number;
   totalAmount: number;
   heldAmount: number;
+  returnedAmount: number;
+  retainedAmount: number;
 }
 
 export interface ListDepositsResponseDto {

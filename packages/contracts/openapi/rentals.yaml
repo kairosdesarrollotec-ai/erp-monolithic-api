@@ -1153,6 +1153,9 @@ components:
         foreignerCardValid: { type: boolean }
         driverLicenseValid: { type: boolean }
         addressOrStayProofValid: { type: boolean }
+        rucSheetValid: { type: boolean }
+        driverIdentityValid: { type: boolean }
+        addendumValid: { type: boolean }
         notes: { type: string }
 
     RegisterAlcoholTestRequest:
@@ -1448,10 +1451,11 @@ components:
 
     RejectExtensionRequest:
       type: object
-      required: [companyId, branchId]
+      required: [companyId, branchId, reason]
       properties:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid }
+        reason: { type: string, minLength: 5, description: 'Motivo del rechazo de la ampliación (obligatorio, mín. 5 caracteres)' }
 
     ReportExtensionBreachRequest:
       type: object
@@ -1628,6 +1632,7 @@ components:
         resolvedAt: { type: string, format: date-time, nullable: true }
         paymentId: { type: string, nullable: true }
         addendumDocumentRef: { type: string, nullable: true }
+        reason: { type: string, nullable: true, description: 'Motivo del rechazo de la ampliación (si aplica)' }
         requirements: { $ref: '#/components/schemas/ExtensionRequirements' }
 
     RentalResponse:
@@ -1666,6 +1671,7 @@ components:
         customerId: { type: string, format: uuid }
         customerName: { type: string }
         customerDocNumber: { type: string }
+        customerDocumentType: { type: string, nullable: true }
         vehicleId: { type: string, format: uuid }
         vehiclePlate: { type: string }
         vehicleBrand: { type: string }

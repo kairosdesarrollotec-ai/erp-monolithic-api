@@ -119,6 +119,16 @@ export class RegisterAlcoholTestHandler {
         await this.rentals.cancelOriginReservation(updated.reservationId, scope, tx);
       }
 
+      // O-39: si el alquiler se cancela por alcolímetro, cancela tambien la consulta de origen.
+      if (!isPassing && updated.inquiryId) {
+        await this.rentals.cancelOriginInquiry(
+          updated.inquiryId,
+          `Alquiler cancelado: resultado de alcoholímetro ${command.result} en entrega`,
+          scope,
+          tx,
+        );
+      }
+
       await this.auditRepository.recordRentalEvent(
         {
           organizationId: context.organizationId,

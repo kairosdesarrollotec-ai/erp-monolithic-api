@@ -114,6 +114,7 @@ export class PrismaRentalExtensionPersistence {
       where: { id: input.extensionId },
       data: {
         status: 'REJECTED',
+        reason: input.reason,
         resolvedAt: new Date(),
       },
     });
@@ -165,7 +166,7 @@ export class PrismaRentalExtensionPersistence {
     // Reutiliza el campo Customer.status ("NORMAL" | "AMBAR" | "ROJO"; ROJO es el estado terminal del semáforo, BR-DEV-008)
     await client.customer.update({
       where: { id: input.customerId },
-      data: { status: 'ROJO', statusReason: 'Falta grave: ampliación no regularizada (BR-ALQ-013).', statusChangedAt: new Date() },
+      data: { status: 'ROJO', statusReason: 'Falta grave: ampliación no regularizada.', statusChangedAt: new Date() },
     });
   }
 }

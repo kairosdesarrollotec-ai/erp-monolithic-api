@@ -5,7 +5,7 @@ import {
   MAX_EVIDENCE_VIDEO_BYTES,
 } from './request-evidence-upload-session.handler';
 import { RequestEvidenceUploadSessionCommand } from './request-evidence-upload-session.command';
-import { RentalStateConflictError } from '../../domain/rental-errors';
+import { EvidenceVideoLimitReachedError, RentalStateConflictError } from '../../domain/rental-errors';
 import { testRole } from '../../../users/testing/role-fixtures';
 
 function buildStoragePort() {
@@ -21,6 +21,10 @@ function buildRentalsPort(status = 'PENDING_DELIVERY') {
   return {
     findById: jest.fn().mockResolvedValue({ id: 'rent-1', status, vehicleId: 'veh-1' }),
   };
+}
+
+function buildEvidenceRepo(videos = 0) {
+  return { countByType: jest.fn().mockResolvedValue({ photos: 0, videos }) };
 }
 
 function buildWorkContext() {
@@ -44,7 +48,7 @@ describe('RequestEvidenceUploadSessionHandler', () => {
     const rentals = buildRentalsPort();
     const workContext = buildWorkContext();
     const matrixAuth = buildMatrixAuth();
-    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, workContext as any, matrixAuth as any);
+    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, workContext as any, matrixAuth as any, buildEvidenceRepo() as any);
 
     const result = await handler.execute(
       new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', 'image/jpeg', 500_000),
@@ -64,7 +68,7 @@ describe('RequestEvidenceUploadSessionHandler', () => {
   it('lanza PayloadTooLargeException si la foto supera 12 MB', async () => {
     const storage = buildStoragePort();
     const rentals = buildRentalsPort();
-    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any);
+    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo() as any);
 
     await expect(
       handler.execute(
@@ -79,7 +83,7 @@ describe('RequestEvidenceUploadSessionHandler', () => {
   it('lanza PayloadTooLargeException si el video supera el máximo permitido', async () => {
     const storage = buildStoragePort();
     const rentals = buildRentalsPort();
-    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any);
+    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo() as any);
 
     await expect(
       handler.execute(
@@ -93,7 +97,7 @@ describe('RequestEvidenceUploadSessionHandler', () => {
   it('lanza NotFoundException si el alquiler no existe', async () => {
     const storage = buildStoragePort();
     const rentals = { findById: jest.fn().mockResolvedValue(null) };
-    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any);
+    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo() as any);
 
     await expect(
       handler.execute(
@@ -105,7 +109,7 @@ describe('RequestEvidenceUploadSessionHandler', () => {
   it('lanza RentalStateConflictError si el alquiler no esta en PENDING_DELIVERY', async () => {
     const storage = buildStoragePort();
     const rentals = buildRentalsPort('ACTIVE');
-    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any);
+    const handler = new RequestEvidenceUploadSessionHandler(storage as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo() as any);
 
     await expect(
       handler.execute(
@@ -120,16 +124,38 @@ describe('RequestEvidenceUploadSessionHandler', () => {
 
     it('la foto del alcolimetro se sube en VALIDATION', async () => {
       const storage = buildStoragePort();
-      const handler = new RequestEvidenceUploadSessionHandler(storage as any, buildRentalsPort('VALIDATION') as any, buildWorkContext() as any, buildMatrixAuth() as any);
+      const handler = new RequestEvidenceUploadSessionHandler(storage as any, buildRentalsPort('VALIDATION') as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo() as any);
       await expect(handler.execute(photoCmd('ALCOHOL_TEST'))).resolves.toBeDefined();
       expect(storage.generateSignedUploadUrl).toHaveBeenCalledWith(expect.objectContaining({ zone: 'ALCOHOL_TEST' }));
     });
 
     it('la foto del alcolimetro no se sube en PENDING_DELIVERY y una zona normal no se sube en VALIDATION', async () => {
-      const h1 = new RequestEvidenceUploadSessionHandler(buildStoragePort() as any, buildRentalsPort('PENDING_DELIVERY') as any, buildWorkContext() as any, buildMatrixAuth() as any);
+      const h1 = new RequestEvidenceUploadSessionHandler(buildStoragePort() as any, buildRentalsPort('PENDING_DELIVERY') as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo() as any);
       await expect(h1.execute(photoCmd('ALCOHOL_TEST'))).rejects.toThrow(RentalStateConflictError);
-      const h2 = new RequestEvidenceUploadSessionHandler(buildStoragePort() as any, buildRentalsPort('VALIDATION') as any, buildWorkContext() as any, buildMatrixAuth() as any);
+      const h2 = new RequestEvidenceUploadSessionHandler(buildStoragePort() as any, buildRentalsPort('VALIDATION') as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo() as any);
       await expect(h2.execute(photoCmd('FRONTAL'))).rejects.toThrow(RentalStateConflictError);
     });
+  });
+  it('rechaza pedir sesión para un cuarto video (BR-INS-002/003)', async () => {
+    const storage = buildStoragePort();
+    const handler = new RequestEvidenceUploadSessionHandler(storage as any, buildRentalsPort() as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo(3) as any);
+
+    await expect(
+      handler.execute(new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'INTERIOR', 'video/mp4', 1_000_000)),
+    ).rejects.toThrow(EvidenceVideoLimitReachedError);
+    expect(storage.generateSignedUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it('permite el tercer video y no limita las fotos aunque haya 3 videos', async () => {
+    const storage = buildStoragePort();
+    const withTwo = new RequestEvidenceUploadSessionHandler(storage as any, buildRentalsPort() as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo(2) as any);
+    await expect(
+      withTwo.execute(new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'INTERIOR', 'video/mp4', 1_000_000)),
+    ).resolves.toBeDefined();
+
+    const withThree = new RequestEvidenceUploadSessionHandler(storage as any, buildRentalsPort() as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo(3) as any);
+    await expect(
+      withThree.execute(new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', 'image/jpeg', 500_000)),
+    ).resolves.toBeDefined();
   });
 });

@@ -51,7 +51,7 @@ export class ValidateDocumentsHandler {
       throw new NotFoundException({ code: 'CUSTOMER_NOT_FOUND', detail: 'El cliente del alquiler no existe.' });
     }
     const nationality = resolveNationality(customer.nationality, customer.documentType);
-    const required = requiredDocumentsFor(nationality);
+    const required = requiredDocumentsFor(nationality, customer.documentType);
     const missing = missingRequiredDocuments(nationality, command.documentDetails, customer);
     if (missing.length > 0) {
       throw new RentalDocumentsIncompleteError(
@@ -88,6 +88,7 @@ export class ValidateDocumentsHandler {
             fromStatus: 'DRAFT',
             toStatus: 'VALIDATION',
             nationality,
+            documentType: customer.documentType,
             requiredDocuments: required.map((doc) => doc.code),
             documentDetails: command.documentDetails,
           },

@@ -581,6 +581,7 @@ components:
         id: { type: string, format: uuid }
         actorFirebaseUid: { type: [string, 'null'] }
         actorEmail: { type: [string, 'null'] }
+        actorName: { type: [string, 'null'] }
         entityType: { type: string }
         entityId: { type: string }
         action: { type: string }

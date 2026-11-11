@@ -5,6 +5,8 @@ export interface IncidentRentalRef {
   id: string;
   /** Estado del alquiler (A-06: no se registran incidencias antes de la entrega). */
   status?: string;
+  vehiclePlate?: string | null;
+  customerName?: string | null;
 }
 
 export interface IncidentReturnRef {

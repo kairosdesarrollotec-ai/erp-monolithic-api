@@ -5,7 +5,12 @@ import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import { ReturnRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
 import { ReturnAccessService } from '../services/return-access.service';
-import { InvalidFuelPenaltyError, ReturnNotFoundError, ReturnStateConflictError } from '../../domain/return-errors';
+import {
+  FuelPenaltyPerLineRequiredError,
+  InvalidFuelPenaltyError,
+  ReturnNotFoundError,
+  ReturnStateConflictError,
+} from '../../domain/return-errors';
 import { calculateFuelPenalty } from '../../domain/damage-calculator';
 import { roundMoney } from '../../domain/return-rules';
 import { ReturnStatus } from '../../domain/return-status';
@@ -57,9 +62,16 @@ export class RegisterReturnFuelPenaltyHandler {
         throw new ReturnStateConflictError('ajustar penalidad por combustible en', current.status);
       }
       const now = this.clock.now();
-      const calculatedAmount = current.fuelLevelAtReturn
-        ? calculateFuelPenalty(current.fuelLevelAtReturn, current.vehicleFuelPenaltyPerLine)
-        : 0;
+      let calculatedAmount = 0;
+      if (current.fuelLevelAtReturn) {
+        try {
+          calculatedAmount = calculateFuelPenalty(current.fuelLevelAtReturn, current.vehicleFuelPenaltyPerLine);
+        } catch (err) {
+          if (!(err instanceof FuelPenaltyPerLineRequiredError)) {
+            throw err;
+          }
+        }
+      }
 
       const updated = await this.returns.update(
         {

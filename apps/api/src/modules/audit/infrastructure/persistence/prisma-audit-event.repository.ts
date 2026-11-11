@@ -23,9 +23,43 @@ import {
   ListAuditEventsFilter,
 } from '../../application/ports/audit-event-query.port';
 
+/**
+ * O-35: Sanea URLs firmadas, tokens y parámetros sensibles en los eventos de auditoría.
+ * Si cualquier valor contiene una URL con parámetros de firma (X-Goog-Signature, X-Goog-Algorithm, etc.)
+ * o tokens (token=), se elimina el query string o se redacta el token para conservar sólo la ruta limpia.
+ */
+export function sanitizeAuditValue(value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') {
+    if (value.includes('X-Goog-Signature') || value.includes('X-Goog-Algorithm') || value.includes('token=')) {
+      const qIdx = value.indexOf('?');
+      if (qIdx !== -1) {
+        return value.substring(0, qIdx);
+      }
+      return value.replace(/token=[^&\s]+/g, 'token=[REDACTED]');
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(sanitizeAuditValue);
+  }
+  if (typeof value === 'object') {
+    const sanitized: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value)) {
+      sanitized[key] = sanitizeAuditValue(val);
+    }
+    return sanitized;
+  }
+  return value;
+}
+
 @Injectable()
 export class PrismaAuditEventRepository implements AuditEventRepositoryPort, AuditEventQueryPort {
   constructor(private readonly prisma: PrismaService) {}
+
+  private prepareChanges(changes: unknown): Prisma.InputJsonValue {
+    return (sanitizeAuditValue(changes) ?? {}) as Prisma.InputJsonValue;
+  }
 
   async recordLoginAttempt(input: RecordLoginAttemptInput): Promise<void> {
     await this.prisma.auditEvent.create({
@@ -35,7 +69,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: 'auth',
         entityId: input.email,
         action: 'LOGIN_ATTEMPT',
-        changes: { outcome: input.outcome, reason: input.reason },
+        changes: this.prepareChanges({ outcome: input.outcome, reason: input.reason }),
       },
     });
   }
@@ -52,7 +86,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: 'work_context',
         entityId: input.firebaseUid,
         action: 'WORK_CONTEXT_SELECTED',
-        changes: { companyId: input.companyId, branchId: input.branchId },
+        changes: this.prepareChanges({ companyId: input.companyId, branchId: input.branchId }),
       },
     });
   }
@@ -69,7 +103,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: 'reservation',
         entityId: input.reservationId,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue, // JsonValue compat
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -82,7 +116,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: 'inquiry',
         entityId: input.inquiryId,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue, // JsonValue compat
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -96,7 +130,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: input.entityType ?? 'admin_user_assignment',
         entityId: input.entityId ?? input.targetFirebaseUid,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue, // JsonValue compat
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -110,7 +144,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: 'rental',
         entityId: input.rentalId,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue, // JsonValue compat
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -124,7 +158,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: 'vehicle',
         entityId: input.vehicleId,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue,
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -138,7 +172,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: 'incident',
         entityId: input.incidentId,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue,
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -152,7 +186,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: input.entityType,
         entityId: input.entityId,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue,
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -166,7 +200,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: input.entityType,
         entityId: input.entityId,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue,
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -180,7 +214,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: 'evidence_deletion_request',
         entityId: input.requestId,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue,
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -194,7 +228,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
         entityType: 'rental_deposit',
         entityId: input.depositId,
         action: input.action,
-        changes: input.changes as unknown as Prisma.InputJsonValue,
+        changes: this.prepareChanges(input.changes),
       },
     });
   }
@@ -244,7 +278,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
       entityType: event.entityType,
       entityId: event.entityId,
       action: event.action,
-      changes: (event.changes as Record<string, unknown> | null) ?? null,
+      changes: (sanitizeAuditValue(event.changes) as Record<string, unknown> | null) ?? null,
       createdAt: event.createdAt,
     }));
   }

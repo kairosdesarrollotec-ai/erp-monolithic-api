@@ -55,6 +55,7 @@ function buildDeps(existing: ReservationRecord | null, role = 'FRONT_OFFICE') {
     registerDocuments: jest.fn(),
     confirm: jest.fn(),
     cancel: jest.fn().mockResolvedValue(existing ? { ...existing, status: 'CANCELLED', version: existing.version + 1 } : undefined),
+    cancelOriginInquiry: jest.fn().mockResolvedValue(true),
   };
   const workContext = {
     authorize: jest.fn().mockResolvedValue({ organizationId: 'org-1', companyId: 'company-1', branchId: 'branch-1', ...testRole(role) }),
@@ -123,7 +124,25 @@ describe('CancelReservationHandler', () => {
       expect.objectContaining({ aggregateType: 'Reservation', aggregateId: 'res-1', eventType: 'ReservationCancelled' }),
       FAKE_TX,
     );
+    expect(reservations.cancelOriginInquiry).toHaveBeenCalledWith(
+      'inq-1',
+      'Reserva cancelada: CUSTOMER_REQUESTED_CHANGE - Cambio de fecha',
+      SCOPE,
+      FAKE_TX,
+    );
     expect(result.status).toBe('CANCELLED');
+  });
+
+  it('O-39: si la reserva no tiene inquiryId, no llama a cancelOriginInquiry', async () => {
+    const existing = buildRecord({ inquiryId: null });
+    const { reservations, workContext, audit, outbox, transactionManager, matrixAuth } = buildDeps(existing);
+    const handler = new CancelReservationHandler(reservations, workContext, audit, outbox, transactionManager, matrixAuth);
+
+    await handler.execute(
+      new CancelReservationCommand('res-1', 'uid-1', 'company-1', 'branch-1', 2, 'CUSTOMER_REQUESTED_CHANGE', 'Cambio de fecha'),
+    );
+
+    expect(reservations.cancelOriginInquiry).not.toHaveBeenCalled();
   });
 
   it('busca la reserva por el scope completo antes de cancelar', async () => {

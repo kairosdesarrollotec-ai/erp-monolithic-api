@@ -225,6 +225,17 @@ export interface ReturnResponse {
   holderNotification?: HolderNotificationResponse | null;
   identityVerification?: ReturnIdentityVerificationResponse | null;
   fuelPenalty?: FuelPenaltyResponse | null;
+  /** O-69: desglose de la multa de combustible (líneas faltantes x precio por línea). Solo en GET /returns/{id}. */
+  fuelPenaltyBreakdown?: FuelPenaltyBreakdownResponse;
+}
+
+export interface FuelPenaltyBreakdownResponse {
+  source: 'MANUAL' | 'RNC_LINES' | 'RECEPTION_LEVEL' | 'NONE';
+  deliveryLines: number | null;
+  returnLines: number | null;
+  missingLines: number | null;
+  pricePerLine: number | null;
+  totalAmount: number | null;
 }
 
 export interface FuelPenaltyResponse {

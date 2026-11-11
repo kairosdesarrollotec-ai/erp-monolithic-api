@@ -53,6 +53,25 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
     return toRecord(row);
   }
 
+  async findByObjectUrl(
+    rentalId: string,
+    objectUrl: string,
+    scope: RentalScope,
+    tx?: Prisma.TransactionClient,
+  ): Promise<RentalEvidenceRecord | null> {
+    const client = tx ?? this.prisma;
+    const row = await client.rentalEvidence.findFirst({
+      where: {
+        rentalId,
+        objectUrl,
+        organizationId: scope.organizationId,
+        operatingCompanyId: scope.operatingCompanyId,
+      },
+      orderBy: { uploadedAt: 'asc' },
+    });
+    return row ? toRecord(row) : null;
+  }
+
   async countByType(
     rentalId: string,
     scope: RentalScope,

@@ -194,6 +194,46 @@ describe('ValidateDocumentsHandler', () => {
     expect((noProof as RentalDocumentsIncompleteError).extra).toMatchObject({ missingDocuments: ['Constancia de hospedaje'] });
   });
 
+  it('O-54: persona jurídica (RUC) valida con set propio (Ficha RUC, DNI conductor, Licencia conductor, Adenda)', async () => {
+    const deps = buildDeps();
+    deps.rentals.findCustomerById.mockResolvedValue({
+      id: 'cust-jur', organizationId: 'org-1', operatingCompanyId: 'comp-1', fullName: 'Empresa Prueba SAC',
+      documentNumber: '20999999991', documentType: 'RUC', status: 'NORMAL', nationality: 'PERUANO', countryEntryDate: null,
+    });
+
+    const fullLegal = {
+      rucSheetValid: true,
+      driverIdentityValid: true,
+      driverLicenseValid: true,
+      addendumValid: true,
+    };
+
+    const result = await buildHandler(deps).execute(
+      new ValidateDocumentsCommand('rent-200', 'uid-1', 'comp-1', 'branch-1', 1, fullLegal),
+    );
+    expect(result.status).toBe('VALIDATION');
+    expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'DOCUMENTS_VALIDATED',
+        changes: expect.objectContaining({
+          documentType: 'RUC',
+          requiredDocuments: ['FICHA_RUC', 'DNI_CONDUCTOR', 'LICENCIA_CONDUCIR', 'ADENDA'],
+          documentDetails: fullLegal,
+        }),
+      }),
+      fakeTx,
+    );
+
+    const missingAdenda = await buildHandler(deps)
+      .execute(new ValidateDocumentsCommand('rent-200', 'uid-1', 'comp-1', 'branch-1', 1, { ...fullLegal, addendumValid: false }))
+      .catch((e: unknown) => e);
+    expect(missingAdenda).toBeInstanceOf(RentalDocumentsIncompleteError);
+    expect((missingAdenda as RentalDocumentsIncompleteError).extra).toMatchObject({
+      missingDocuments: ['Adenda de persona jurídica'],
+      requiredDocuments: ['FICHA_RUC', 'DNI_CONDUCTOR', 'LICENCIA_CONDUCIR', 'ADENDA'],
+    });
+  });
+
   it('cliente inexistente -> 404 CUSTOMER_NOT_FOUND', async () => {
     const deps = buildDeps();
     deps.rentals.findCustomerById.mockResolvedValue(null);

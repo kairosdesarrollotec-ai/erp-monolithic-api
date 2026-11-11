@@ -61,7 +61,7 @@ export function evaluateNotaryMatrix(input: EvaluateNotaryInput): NotaryEvaluati
     return {
       result: 'MANDATORY',
       policyVersion: NOTARY_POLICY_VERSION,
-      reason: `Vehículo modelo ${input.vehicleModel} está en lista de alto riesgo (BR-ALQ-003); notaría obligatoria sin excepción.`,
+      reason: `Vehículo modelo ${input.vehicleModel} está en lista de alto riesgo; notaría obligatoria sin excepción.`,
       requiresApproval: false,
     };
   }
@@ -71,7 +71,7 @@ export function evaluateNotaryMatrix(input: EvaluateNotaryInput): NotaryEvaluati
     return {
       result: 'DOUBLE_DEPOSIT',
       policyVersion: NOTARY_POLICY_VERSION,
-      reason: 'Cliente con 2 o menos alquileres previos; aplica doble depósito de garantía (SC-ALQ-002.02).',
+      reason: 'Cliente con 2 o menos alquileres previos; aplica doble depósito de garantía.',
       requiresApproval: false,
     };
   }
@@ -101,7 +101,7 @@ export function evaluateNotaryMatrix(input: EvaluateNotaryInput): NotaryEvaluati
       result: 'THIRD_PATH_ELIGIBLE',
       policyVersion: NOTARY_POLICY_VERSION,
       reason:
-        'Cliente antiguo con biometría favorable y vehículo de menor costo; elegible para la tercera vía (documento de responsabilidad, sin garantía duplicada) bajo aprobación de Gerencia (BR-ALQ-004).',
+        'Cliente antiguo con biometría favorable y vehículo de menor costo; elegible para la tercera vía (documento de responsabilidad, sin garantía duplicada) bajo aprobación de Gerencia.',
       requiresApproval: true,
       approverRole: 'GERENCIA',
       requiresResponsibilityDocument: true,
@@ -112,7 +112,7 @@ export function evaluateNotaryMatrix(input: EvaluateNotaryInput): NotaryEvaluati
   return {
     result: 'DOUBLE_DEPOSIT',
     policyVersion: NOTARY_POLICY_VERSION,
-    reason: 'Cliente antiguo con biometría favorable pero el vehículo no es de menor costo relativo; no aplica la tercera vía, aplica doble depósito (SC-ALQ-002.04).',
+    reason: 'Cliente antiguo con biometría favorable pero el vehículo no es de menor costo relativo; no aplica la tercera vía, aplica doble depósito.',
     requiresApproval: false,
   };
 }

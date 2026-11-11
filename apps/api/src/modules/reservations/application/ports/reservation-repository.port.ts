@@ -192,4 +192,12 @@ export abstract class ReservationRepositoryPort {
     expectedVersion: number,
     tx?: Prisma.TransactionClient,
   ): Promise<ReservationRecord>;
+
+  /** O-39: si la reserva proviene de una consulta, cancela también la consulta de origen pasando a CANCELADA. */
+  abstract cancelOriginInquiry(
+    inquiryId: string,
+    reason: string,
+    scope: ReservationScope,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean>;
 }

@@ -76,13 +76,13 @@ export class UnknownCosmeticZoneError extends DomainUnprocessableError {
   }
 }
 
-/** TDD-DEV-001 §11.4: INCIDENT_STILL_OPEN responde 422 (regla de negocio no satisfecha), no 409. */
+/** TDD-DEV-001 §11.4: INCIDENT_STILL_OPEN responde 422 (regla de negocio no satisfecha). */
 export class ActiveIncidentsBlockCloseError extends DomainUnprocessableError {
   readonly code = 'INCIDENT_STILL_OPEN';
 
   constructor(openIncidents: readonly string[] = []) {
     super(
-      'No se puede cerrar la devolución: existen incidencias o evaluaciones de daños abiertas pendientes de resolver (DR-DEV-001, NFR-KAI-008).',
+      'No se puede liberar la garantía ni cerrar la devolución: existen incidencias pendientes de resolución o derivadas a vía legal.',
       openIncidents.length > 0 ? { openIncidents: [...openIncidents] } : undefined,
     );
   }
@@ -174,6 +174,14 @@ export class MissingReturnEvidenceError extends DomainUnprocessableError {
       `No se puede completar la inspección: falta evidencia obligatoria del checklist de retorno (BR-DEV-009). ${missingDetails.join('; ')}.`,
       { missing: missingDetails },
     );
+  }
+}
+
+export class ReturnVideoLimitReachedError extends DomainUnprocessableError {
+  readonly code = 'EVIDENCE_VIDEO_LIMIT_REACHED';
+
+  constructor(max: number) {
+    super(`El checklist de retorno ya tiene los ${max} videos permitidos (BR-INS-002/003). Elimina uno antes de subir otro.`, { max });
   }
 }
 
@@ -344,6 +352,18 @@ export class ReturnIdentityRequiredError extends DomainUnprocessableError {
       detail ??
         'La verificación de identidad de quien entrega el vehículo es obligatoria antes de completar la recepción provisional.',
     );
+  }
+}
+
+/**
+ * DEC-FLT-FUEL-001 (07-nov-2026): si hay faltante de combustible en la devolución
+ * y el vehículo no tiene configurado el precio por línea en Flota, se bloquea el cierre financiero.
+ */
+export class FuelPenaltyPerLineRequiredError extends DomainUnprocessableError {
+  readonly code = 'FUEL_PENALTY_PER_LINE_REQUIRED';
+
+  constructor(message = 'Configura el precio por línea de combustible en Flota para este vehículo.') {
+    super(message);
   }
 }
 

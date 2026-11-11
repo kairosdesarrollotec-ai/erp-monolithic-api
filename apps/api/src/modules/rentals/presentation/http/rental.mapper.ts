@@ -18,6 +18,7 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
     customerId: record.customerId,
     customerName: record.customerName,
     customerDocNumber: record.customerDocNumber,
+    customerDocumentType: record.customerDocumentType ?? null,
     vehicleId: record.vehicleId,
     vehiclePlate: record.vehiclePlate,
     vehicleBrand: record.vehicleBrand,
@@ -25,7 +26,7 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
     vehicleDepositMinimum: record.vehicleDepositMinimum,
     vehicleThirdPathEligible: record.vehicleThirdPathEligible ?? false,
     customerNationality: nationality,
-    requiredDocuments: requiredDocumentsFor(nationality).map((doc) => ({
+    requiredDocuments: requiredDocumentsFor(nationality, record.customerDocumentType).map((doc) => ({
       code: doc.code,
       label: doc.label,
       kind: doc.kind,
@@ -141,6 +142,7 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
             resolvedAt: e.resolvedAt ? e.resolvedAt.toISOString() : null,
             paymentId: e.paymentId,
             addendumDocumentRef: e.addendumDocumentRef,
+            reason: e.reason ?? null,
             requirements: evaluateExtensionRequirements(e, record.expectedEndAt),
           })),
         }

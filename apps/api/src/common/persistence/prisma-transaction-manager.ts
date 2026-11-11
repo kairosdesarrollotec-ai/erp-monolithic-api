@@ -6,6 +6,14 @@ import { TransactionManagerPort } from '../application/ports/transaction-manager
 /** TDD-RES-001.md 10.3: reintentar transacciones abortadas por serializacion maximo dos veces, con jitter. */
 export const MAX_SERIALIZATION_RETRIES = 2;
 
+/**
+ * Prisma cancela por defecto las transacciones interactivas a los 5 s (maxWait 2 s). Con la base
+ * remota (Cloud Run -> Cloud SQL) comandos largos como convert-to-rental superaban ese limite y
+ * respondian 500 (H-01). Se fijan limites mayores; el llamador puede sobrescribirlos.
+ */
+export const DEFAULT_TRANSACTION_TIMEOUT_MS = 30_000;
+export const DEFAULT_TRANSACTION_MAX_WAIT_MS = 10_000;
+
 function isSerializationFailure(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
 }
@@ -28,11 +36,16 @@ export class PrismaTransactionManager implements TransactionManagerPort {
 
   async run<T>(
     work: (tx: Prisma.TransactionClient) => Promise<T>,
-    options?: { isolationLevel?: Prisma.TransactionIsolationLevel },
+    options?: { isolationLevel?: Prisma.TransactionIsolationLevel; timeout?: number; maxWait?: number },
   ): Promise<T> {
+    const txOptions = {
+      timeout: DEFAULT_TRANSACTION_TIMEOUT_MS,
+      maxWait: DEFAULT_TRANSACTION_MAX_WAIT_MS,
+      ...options,
+    };
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.prisma.$transaction((tx: Prisma.TransactionClient) => work(tx), options);
+        return await this.prisma.$transaction((tx: Prisma.TransactionClient) => work(tx), txOptions);
       } catch (error) {
         if (!isSerializationFailure(error)) {
           throw error;

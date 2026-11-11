@@ -61,16 +61,26 @@ describe('CreateVehicleDto - capacidad obligatoria en handler (DEC-FLT-CAP-001);
   });
 });
 
-describe('UpdateVehicleDto - campos opcionales con las mismas validaciones', () => {
-  it('acepta la edicion sin los campos', async () => {
-    expect(await updateErrors(BASE)).toEqual([]);
+const BASE_UPDATE = { ...BASE, fuelPenaltyPerLine: 35 };
+
+describe('UpdateVehicleDto - combustible obligatorio (DEC-FLT-FUEL-001) y campos opcionales', () => {
+  it('fuelPenaltyPerLine es obligatorio y > 0 en edición', async () => {
+    expect(await updateErrors(BASE)).toEqual(['fuelPenaltyPerLine']);
+    expect(await updateErrors({ ...BASE, fuelPenaltyPerLine: 0 })).toEqual(['fuelPenaltyPerLine']);
+    expect(await updateErrors({ ...BASE, fuelPenaltyPerLine: -5 })).toEqual(['fuelPenaltyPerLine']);
   });
+
+  it('acepta la edicion con fuelPenaltyPerLine y sin los demas campos opcionales', async () => {
+    expect(await updateErrors(BASE_UPDATE)).toEqual([]);
+  });
+
   it('deja pasar passengerCapacity null: lo rechaza UpdateVehicleHandler con PASSENGER_CAPACITY_REQUIRED', async () => {
-    expect(await updateErrors({ ...BASE, passengerCapacity: null })).toEqual([]);
+    expect(await updateErrors({ ...BASE_UPDATE, passengerCapacity: null })).toEqual([]);
   });
+
   it('valida cuando se envian', async () => {
-    expect(await updateErrors({ ...BASE, passengerCapacity: 8, fuelPrice: 5, depositMinimum: 300 })).toEqual([]);
-    expect(await updateErrors({ ...BASE, passengerCapacity: 100, fuelPrice: -1, depositMinimum: -5 })).toEqual([
+    expect(await updateErrors({ ...BASE_UPDATE, passengerCapacity: 8, fuelPrice: 5, depositMinimum: 300 })).toEqual([]);
+    expect(await updateErrors({ ...BASE_UPDATE, passengerCapacity: 100, fuelPrice: -1, depositMinimum: -5 })).toEqual([
       'depositMinimum', 'fuelPrice', 'passengerCapacity',
     ]);
   });

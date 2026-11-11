@@ -1,4 +1,4 @@
-import { IsIn, IsInt, IsPositive, IsUUID } from 'class-validator';
+import { IsIn, IsInt, IsPositive, IsUUID, Max } from 'class-validator';
 
 const ALLOWED_CONTENT_TYPES = [
   'application/pdf',
@@ -17,5 +17,6 @@ export class RequestTemplateUploadUrlDto {
 
   @IsInt()
   @IsPositive()
+  @Max(20 * 1024 * 1024) // 20 MB (TDD-TPL §7); ya no se firma x-goog-content-length-range (H-02)
   contentLength!: number;
 }

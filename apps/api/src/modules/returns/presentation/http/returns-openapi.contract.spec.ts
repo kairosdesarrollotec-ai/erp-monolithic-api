@@ -43,6 +43,7 @@ import {
   toReturnAlertItemResponse,
   toReturnReminderResponse,
 } from './return.mapper';
+import { toResponsibilityTemplateResponse } from './dto/responsibility-template.response';
 import { RETURN_REMINDER_STATUSES } from '../../domain/return-reminder';
 import { RETURN_ALERT_TYPES } from '../../application/queries/list-return-alerts.query';
 import {
@@ -365,6 +366,17 @@ describe('Contrato OpenAPI returns.yaml vs backend', () => {
     expectMapperMatchesSchema('ImmobilizationChargeResponse', response.immobilizationCharges[0]);
   });
 
+  it('O-69: ReturnResponse.fuelPenaltyBreakdown es opcional y su sub-objeto coincide con el contrato', () => {
+    expect(toReturnResponse(buildReturnRecord())).not.toHaveProperty('fuelPenaltyBreakdown');
+    const withBreakdown = toReturnResponse(
+      buildReturnRecord({
+        fuelPenaltyBreakdown: { source: 'RNC_LINES', deliveryLines: 16, returnLines: 8, missingLines: 8, pricePerLine: 25, totalAmount: 200 },
+      }),
+    );
+    expectMapperMatchesSchema('ReturnResponse', withBreakdown);
+    expectMapperMatchesSchema('ReturnFuelPenaltyBreakdown', withBreakdown.fuelPenaltyBreakdown as object);
+  });
+
   it('ReturnResponse con cargo por retraso manual: sub-objeto dentro del contrato (null si no hay)', () => {
     expect(toReturnResponse(buildReturnRecord()).manualLateCharge).toBeNull();
     const response = toReturnResponse(
@@ -422,6 +434,18 @@ describe('Contrato OpenAPI returns.yaml vs backend', () => {
     const response = toReturnResponse(buildReturnRecord());
     expect(response.alcoholEscalation).toBeNull();
     expect(response.responsibilityDocument).toBeNull();
+  });
+
+  it('ResponsibilityTemplateResponse coincide con el contrato OpenAPI (PROP-015b / Admin -> Plantillas)', () => {
+    const res = toResponsibilityTemplateResponse({
+      type: 'RETURN_RESPONSIBILITY',
+      name: 'Documento de Responsabilidad - Devolución VeloxRent',
+      version: 1,
+      documentUrl: 'https://storage.googleapis.com/bucket/doc.pdf',
+      documentFormat: 'pdf',
+      content: '',
+    });
+    expectMapperMatchesSchema('ResponsibilityTemplateResponse', res);
   });
 
   it('assess-damage expone customerRiskStatus y el catálogo de tarifario respeta su schema', () => {

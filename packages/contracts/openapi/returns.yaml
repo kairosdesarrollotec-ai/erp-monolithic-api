@@ -12,6 +12,8 @@ info:
     (3) POST /returns/{id}/commands/register-manual-deduction: registro de deducciones manuales (LIMPIEZA, LLANTA, OTROS)
     con monto y motivo obligatorios para descontar de la garantía en liquidación.
     (4) ReturnResponse.depositReview y ReturnResponse.manualDeductions.
+    1.15.0 (adenda O-69, sin cambio de version): ReturnResponse.fuelPenaltyBreakdown (opcional, solo GET /returns/{id}): desglose de la multa de combustible
+    {source, deliveryLines, returnLines, missingLines, pricePerLine, totalAmount} para la pantalla de Cierre. Compatible hacia atrás.
     1.15.0 - DEC-DEV-FUEL-PENALTY-001 / DEC-DEV-APOCRYPHAL-DOC-001 (27-oct-2026):
     (1) POST /returns/{id}/commands/register-fuel-penalty: registro/ajuste de multa por combustible faltante (BDD-04 §9.6.1).
     (2) ReturnResponse.fuelPenalty {amount, notes, registeredById, registeredAt}.
@@ -1334,10 +1336,18 @@ components:
           example: Documento de Responsabilidad - Devolución VeloxRent
         content:
           type: string
-          description: Contenido de la plantilla que el cliente debe firmar
+          description: Contenido de la plantilla que el cliente debe firmar (string vacío cuando se provee documentUrl)
         version:
           type: integer
           description: Versión activa de la plantilla
+        documentUrl:
+          type: string
+          nullable: true
+          description: URL del documento en formato original (firmada si es GCS privado)
+        documentFormat:
+          type: string
+          nullable: true
+          description: Formato del documento (pdf, docx)
 
     ReturnStatus:
       type: string
@@ -1425,7 +1435,6 @@ components:
         - LATERAL_POSTERIOR_IZQUIERDA
         - LATERAL_POSTERIOR_DERECHA
         - TECHO
-        - COMBUSTIBLE_POR_LINEA
 
     ScheduleReturnRequest:
       type: object
@@ -1942,6 +1951,26 @@ components:
           description: Deducciones manuales aplicadas sobre la garantía (BR-DEV-GAR-006)
           items:
             $ref: '#/components/schemas/DepositManualDeductionItem'
+        fuelPenaltyBreakdown:
+          description: >
+            Desglose de la multa de combustible para el Cierre (líneas faltantes x precio por línea). Solo en GET /returns/{id};
+            ausente en las respuestas de comandos. Informativo: el monto liquidado lo calcula close-financial.
+          allOf:
+            - $ref: '#/components/schemas/ReturnFuelPenaltyBreakdown'
+
+    ReturnFuelPenaltyBreakdown:
+      type: object
+      required: [source, deliveryLines, returnLines, missingLines, pricePerLine, totalAmount]
+      properties:
+        source:
+          type: string
+          enum: [MANUAL, RNC_LINES, RECEPTION_LEVEL, NONE]
+          description: Origen del monto (multa registrada a mano, líneas del RNC, nivel de recepción o sin multa).
+        deliveryLines: { type: integer, nullable: true, description: Líneas del RNC en la entrega }
+        returnLines: { type: integer, nullable: true, description: Líneas del RNC al devolver }
+        missingLines: { type: integer, nullable: true, description: Líneas faltantes (entrega - devolución, mínimo 0) }
+        pricePerLine: { type: number, nullable: true, description: Precio por línea fijado en Flota }
+        totalAmount: { type: number, nullable: true, description: Total de la multa (S/); null si falta el precio por línea }
 
     ReturnIdentityVerificationResponse:
       type: object
