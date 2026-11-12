@@ -193,6 +193,7 @@ export class GetRentalFileHandler {
             finalSettlementAmount: true,
             lateChargeAmount: true,
             fuelPenaltyAmount: true,
+            updatedBy: true,
             notes: true,
             damages: { select: { origin: true, estimatedAmount: true } },
           },
@@ -482,8 +483,8 @@ export class GetRentalFileHandler {
         lateFee,
         fuelPenalty,
         manualDiscountsTotal,
-        // No existe un total final persistido: se deja sin valor en vez de inventar una formula (ver reporte, "limitaciones").
-        finalTotal: null,
+        // Total final liquidado = garantía menos retenciones y multas = lo devuelto al cliente; solo existe con la garantía liquidada.
+        finalTotal: depositSettled && depositRequired && returnedAmount !== null && returnedAmount !== undefined ? returnedAmount : null,
       },
       requirements: signedRequirements,
       verifications: {
@@ -569,7 +570,7 @@ export class GetRentalFileHandler {
         ? {
             closed: ret.status === 'CERRADA',
             closedAt: iso(ret.closedAt),
-            closedBy: null,
+            closedBy: ret.status === 'CERRADA' ? (ret.updatedBy ?? null) : null,
             damagesTotal: roundMoney(ret.damages.reduce((acc, d) => acc + Number(d.estimatedAmount ?? 0), 0)),
             latenessFee: lateFee,
             fuelPenalty,

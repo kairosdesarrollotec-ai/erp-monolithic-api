@@ -142,6 +142,22 @@ describe('buildDefaultRolePermissionMatrix (version 0 implicita)', () => {
     expect(PERMISSION_ACTION_CATALOG.some((d) => d.module === 'RETURN' && d.action === 'UPLOAD_EVIDENCE')).toBe(true);
   });
 
+  it('RETURN.REVIEW_DEPOSIT_RELEASE (BR-DEV-GAR-004): nace permitido para PLATFORM_ADMIN y Gerencia, y denegado para todos los demas roles', () => {
+    expect(allowed('PLATFORM_ADMIN', 'RETURN', 'REVIEW_DEPOSIT_RELEASE')).toBe(true);
+    expect(allowed('GERENCIA', 'RETURN', 'REVIEW_DEPOSIT_RELEASE')).toBe(true);
+    for (const role of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN' && r !== 'GERENCIA')) {
+      expect(allowed(role, 'RETURN', 'REVIEW_DEPOSIT_RELEASE')).toBe(false);
+    }
+  });
+
+  it('ADMIN.CHANGE_USER_ROLE: nace permitido solo para PLATFORM_ADMIN y Gerencia, y denegado para todos los demas roles', () => {
+    expect(allowed('PLATFORM_ADMIN', 'ADMIN', 'CHANGE_USER_ROLE')).toBe(true);
+    expect(allowed('GERENCIA', 'ADMIN', 'CHANGE_USER_ROLE')).toBe(true);
+    for (const role of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN' && r !== 'GERENCIA')) {
+      expect(allowed(role, 'ADMIN', 'CHANGE_USER_ROLE')).toBe(false);
+    }
+  });
+
   it('RENTAL.VIEW_FILE: nace permitido solo para PLATFORM_ADMIN y denegado para todos los demas roles', () => {
     expect(allowed('PLATFORM_ADMIN', 'RENTAL', 'VIEW_FILE')).toBe(true);
     for (const role of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN')) {

@@ -5,6 +5,11 @@ import { ListOrganizationUsersHandler } from './application/queries/list-organiz
 import { GetOrganizationCompaniesHandler } from './application/queries/get-organization-companies.handler';
 import { AssignUserToCompanyHandler } from './application/commands/assign-user-to-company.handler';
 import { DeactivateAssignmentHandler } from './application/commands/deactivate-assignment.handler';
+import { ChangeUserRoleHandler } from './application/commands/change-user-role.handler';
+import { UserRoleChangeRepositoryPort } from './application/ports/user-role-change-repository.port';
+import { PrismaUserRoleChangeRepository } from './infrastructure/persistence/prisma-user-role-change.repository';
+import { SessionRevocationPort } from './application/ports/session-revocation.port';
+import { FirebaseSessionRevocationAdapter } from './infrastructure/identity/firebase-session-revocation.adapter';
 import { ListAuditEventsHandler } from './application/queries/list-audit-events.handler';
 import { GetReservationDepositPolicyHandler } from './application/queries/get-reservation-deposit-policy.handler';
 import { UpdateReservationDepositPolicyHandler } from './application/commands/update-reservation-deposit-policy.handler';
@@ -53,6 +58,7 @@ import { ResendEmailAdapter } from './infrastructure/email/resend-email.adapter'
     GetOrganizationCompaniesHandler,
     AssignUserToCompanyHandler,
     DeactivateAssignmentHandler,
+    ChangeUserRoleHandler,
     ListAuditEventsHandler,
     GetReservationDepositPolicyHandler,
     UpdateReservationDepositPolicyHandler,
@@ -72,6 +78,8 @@ import { ResendEmailAdapter } from './infrastructure/email/resend-email.adapter'
     { provide: RoleRepositoryPort, useClass: PrismaRoleRepository },
     { provide: AdminUserRepositoryPort, useClass: PrismaAdminUserRepository },
     { provide: IdentityLookupPort, useClass: FirebaseIdentityLookupAdapter },
+    { provide: UserRoleChangeRepositoryPort, useClass: PrismaUserRoleChangeRepository },
+    { provide: SessionRevocationPort, useClass: FirebaseSessionRevocationAdapter },
     { provide: EmailNotificationPort, useClass: ResendEmailAdapter },
   ],
 })

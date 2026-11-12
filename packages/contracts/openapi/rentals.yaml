@@ -2214,3 +2214,8 @@ components:
                   label: { type: string, example: Comprobante de pago del alquiler }
                   status: { type: string, enum: [PRESENT, MISSING, NOT_APPLICABLE] }
                   details: { type: string, nullable: true }
+        signedLinksLimited:
+          type: boolean
+          description: >
+            Presente (true) solo si el expediente tenía más enlaces de archivos que el tope por lote (100) y los excedentes se devuelven sin firmar.
+            Ausente cuando todos los enlaces fueron firmados (campo aditivo opcional; O-1).

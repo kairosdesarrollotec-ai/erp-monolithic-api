@@ -1,8 +1,16 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Administracion API
-  version: 0.10.0
+  version: 0.12.1
   description: >
+    0.12.1 (11-nov-2026, ADITIVO): change-role exige MFA reciente (maximo 5 min, MFA_RECENT_REQUIRED, igual que guardar la matriz) y Gerencia
+    cambia roles en TODAS las empresas/sedes donde tiene una asignacion vigente (antes solo la del contexto de trabajo).
+    0.12.0 (11-nov-2026, ADITIVO): nueva operacion POST /admin/assignments/{id}/change-role (cambiar el rol de un usuario) y nueva accion de
+    permiso ADMIN.CHANGE_USER_ROLE. Nace permitida solo para Gerencia y PLATFORM_ADMIN; se ajusta en ADM-02 y se siembra al arrancar en matrices guardadas.
+    Reglas: nadie cambia su propio rol; Gerencia solo dentro de su propia sede; asignar/quitar PLATFORM_ADMIN solo lo hace otro PLATFORM_ADMIN;
+    nunca se deja a la organizacion sin PLATFORM_ADMIN ni sin administrador por permisos; al terminar se cierra la sesion del usuario afectado.
+    0.11.0 (11-nov-2026, ADITIVO): el catalogo de permisos suma RETURN.REVIEW_DEPOSIT_RELEASE (revisar y liberar garantia, BR-DEV-GAR-004/005).
+    Nace denegado para todos los roles; solo PLATFORM_ADMIN lo tiene en la v0; se activa a mano en ADM-02 y se siembra al arrancar en matrices guardadas.
     0.10.0 (04-nov-2026, ADITIVO): el catalogo de permisos suma RENTAL.VIEW_FILE (ver expediente consolidado de alquiler, EXP-01, BR-EXP-004).
     Nace denegado para todos los roles; solo PLATFORM_ADMIN lo tiene en la v0; se activa a mano en ADM-02.
     0.9.0 (03-nov-2026, ADITIVO): PermissionModule suma EXPENSE con READ, CREATE, VOID y
@@ -154,6 +162,46 @@ paths:
             dejarla sin ninguna dejaria la organizacion sin nadie que
             pueda gestionar usuarios/permisos (hallazgo ALTO de
             revalidacion PR#7, "ultimo administrador").
+  /admin/assignments/{id}/change-role:
+    post:
+      operationId: changeUserRole
+      summary: ADM-01 - Cambiar el rol de un usuario (asignacion empresa/sede) y cerrar su sesion abierta
+      description: >
+        Requiere el permiso ADMIN.CHANGE_USER_ROLE (por defecto Gerencia y PLATFORM_ADMIN). El cambio y su auditoria (USER_ROLE_CHANGED: quien, a quien,
+        rol anterior y nuevo) ocurren en una sola transaccion; despues se revocan las sesiones del usuario afectado, que debe volver a iniciar sesion.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [companyId, branchId, roleId]
+              properties:
+                companyId: { type: string, format: uuid, description: Empresa del contexto de trabajo del administrador }
+                branchId: { type: string, format: uuid, description: Sede del contexto de trabajo del administrador }
+                roleId: { type: string, format: uuid, description: Rol activo de la organizacion que se asigna }
+      responses:
+        '204':
+          description: Rol cambiado; la sesion del usuario afectado queda cerrada
+        '400':
+          description: ROLE_NOT_ASSIGNABLE - el rol no existe, esta inactivo o no es de la organizacion
+        '403':
+          description: >
+            MFA_RECENT_REQUIRED - el token no trae segundo factor o su `auth_time` supera 5 minutos (SEC-F4); el cliente debe reautenticar con MFA
+            y reintentar (cuerpo `{statusCode, code, detail, maxAgeSeconds}`). Tambien: sin contexto vigente o sin ADMIN.CHANGE_USER_ROLE;
+            CANNOT_CHANGE_OWN_ROLE; ROLE_CHANGE_OUT_OF_SCOPE (Gerencia fuera de todas sus sedes con asignacion vigente);
+            PLATFORM_ADMIN_ROLE_RESTRICTED (asignar o quitar PLATFORM_ADMIN sin ser PLATFORM_ADMIN)
+        '401':
+          description: Token invalido, expirado o revocado
+        '404':
+          description: ASSIGNMENT_NOT_FOUND - la asignacion no existe o no pertenece a la organizacion (IDOR)
+        '409':
+          description: >
+            ROLE_UNCHANGED; ASSIGNMENT_INACTIVE; LAST_PLATFORM_ADMIN (ultimo PLATFORM_ADMIN de la organizacion);
+            LAST_ADMINISTRATOR_ROLE (dejaria a la organizacion sin administrador por permisos)
   /admin/audit-events:
     get:
       operationId: listAuditEvents

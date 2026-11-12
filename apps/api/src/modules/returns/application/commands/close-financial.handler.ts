@@ -9,6 +9,7 @@ import { ReturnOpenIncidentsPort } from '../ports/return-open-incidents.port';
 import { ReturnAccessService } from '../services/return-access.service';
 import {
   ActiveIncidentsBlockCloseError,
+  DepositReviewRequiredError,
   ReturnDepositAlreadySettledError,
   ReturnNoDepositToSettleError,
   ReturnNotFoundError,
@@ -18,6 +19,7 @@ import { appendNotes, findOpenIncidents, openIncidentLabel, roundMoney } from '.
 import { buildDepositSettlementPlan } from '../../domain/return-settlement';
 import { resolveDepositedAmount } from '../../../rentals/domain/rental-file-rules';
 import { ReturnFuelReadingsPort } from '../ports/return-fuel-readings.port';
+import { DepositReviewService } from '../services/deposit-review.service';
 import { calculateFuelPenalty, calculateFuelPenaltyByLines } from '../../domain/damage-calculator';
 import { assertCanTransitionReturn } from '../../domain/return-status';
 import { CloseFinancialCommand } from './close-financial.command';
@@ -39,6 +41,7 @@ export class CloseFinancialHandler {
     private readonly outboxRepository: OutboxEventRepositoryPort,
     private readonly openIncidentsPort: ReturnOpenIncidentsPort,
     @Optional() private readonly fuelReadings?: ReturnFuelReadingsPort,
+    @Optional() private readonly depositReview?: DepositReviewService,
   ) {}
 
   async execute(command: CloseFinancialCommand): Promise<ReturnRecord> {
@@ -127,6 +130,16 @@ export class CloseFinancialHandler {
             }
           : null,
       );
+      // BR-DEV-GAR-004/006 (Duodécima tanda): la liquidación exige la revisión previa completada y conforme, y descuenta
+      // las deducciones manuales registradas (limpieza, llanta, otros). Reembolso + retenido = garantía depositada.
+      let manualDeductionsTotal = 0;
+      if (this.depositReview && deposit && !depositAlreadySettled && depositApplicable) {
+        const review = await this.depositReview.compute({ returnId: current.id, scope, now: new Date(), tx });
+        if (!review.response.reviewed || !review.response.canRelease) {
+          throw new DepositReviewRequiredError();
+        }
+        manualDeductionsTotal = roundMoney(review.deductions.reduce((acc, d) => acc + d.amount, 0));
+      }
       const plan = deposit && !depositAlreadySettled
         ? buildDepositSettlementPlan({
             originalAmount: depositedAmount ?? Number(deposit.originalAmount),
@@ -135,6 +148,7 @@ export class CloseFinancialHandler {
             immobilizationTotal,
             lateChargeAmount: lateChargeTotal,
             fuelPenaltyAmount: fuelPenaltyTotal,
+            manualDeductionsAmount: manualDeductionsTotal,
           })
         : null;
 
@@ -145,6 +159,9 @@ export class CloseFinancialHandler {
           expectedVersion: command.expectedVersion,
           status: 'CIERRE_FINANCIERO',
           finalSettlementAmount: retainedAmount,
+          ...(current.fuelPenaltyAmount === null || current.fuelPenaltyAmount === undefined
+            ? { fuelPenaltyAmount: fuelPenaltyTotal }
+            : {}),
           notes: appendNotes(current.notes, command.notes),
           updatedBy: command.firebaseUid,
         },
@@ -178,6 +195,7 @@ export class CloseFinancialHandler {
             immobilizationTotal,
             lateChargeTotal,
             fuelPenaltyTotal,
+            manualDeductionsTotal,
             depositApplicable,
             depositAlreadySettled,
             depositStatus: plan?.status,

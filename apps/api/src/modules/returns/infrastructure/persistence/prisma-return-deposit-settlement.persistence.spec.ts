@@ -63,7 +63,10 @@ describe('PrismaReturnDepositSettlementPersistence', () => {
         { depositId: 'dep-1', type: 'DISCOUNT', amount: 180, reason: 'Descuento', authorizedBy: 'uid-1' },
       ],
     });
-    expect(tx.rentalDeposit.update).toHaveBeenCalledWith({ where: { id: 'dep-1' }, data: { status: 'PARTIALLY_RETAINED' } });
+    expect(tx.rentalDeposit.update).toHaveBeenCalledWith({
+      where: { id: 'dep-1' },
+      data: { status: 'PARTIALLY_RETAINED', closedAt: expect.any(Date) },
+    });
   });
 
   it('settleDeposit: garantía ya liquidada -> ReturnDepositAlreadySettledError sin escribir', async () => {

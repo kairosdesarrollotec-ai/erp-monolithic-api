@@ -65,7 +65,8 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'ADMIN', action: 'MANAGE_PARAMETERS', label: 'Administración: gestionar parámetros' },
   { module: 'ADMIN', action: 'MANAGE_PERMISSIONS', label: 'Administración: gestionar permisos' },
   { module: 'ADMIN', action: 'MANAGE_NOTIFICATIONS', label: 'Administración: gestionar notificaciones' },
-  // RETURN (12 acciones — return-role-policy.ts)
+  { module: 'ADMIN', action: 'CHANGE_USER_ROLE', label: 'Administración: cambiar el rol de un usuario' },
+  // RETURN (13 acciones — return-role-policy.ts)
   { module: 'RETURN', action: 'CREATE', label: 'Devolución: crear' },
   { module: 'RETURN', action: 'READ', label: 'Devolución: leer' },
   { module: 'RETURN', action: 'RECEIVE_PROVISIONAL', label: 'Devolución: recepción provisional' },
@@ -76,6 +77,7 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'RETURN', action: 'ASSESS_DAMAGE', label: 'Devolución: valorar daño' },
   { module: 'RETURN', action: 'CHARGE_IMMOBILIZATION', label: 'Devolución: cobrar inmovilización' },
   { module: 'RETURN', action: 'CLOSE_FINANCIAL', label: 'Devolución: cierre financiero' },
+  { module: 'RETURN', action: 'REVIEW_DEPOSIT_RELEASE', label: 'Devolución: revisar y liberar garantía (BR-DEV-GAR-004/005)' },
   { module: 'RETURN', action: 'CLOSE', label: 'Devolución: cerrar devolución' },
   { module: 'RETURN', action: 'UPLOAD_EVIDENCE', label: 'Devolución: subir evidencia' },
   // FLEET (3 acciones — fleet-role.policy.ts)
