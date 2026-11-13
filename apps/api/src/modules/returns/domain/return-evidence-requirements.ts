@@ -6,6 +6,8 @@ import { ReturnStatus } from './return-status';
  */
 export const REQUIRED_RETURN_PHOTOS = 35;
 export const REQUIRED_RETURN_VIDEOS = 3;
+/** BR-INS-002/003: son exactamente 3 videos independientes; el servidor no admite un cuarto. */
+export const MAX_RETURN_VIDEOS = 3;
 
 /** Límites del contrato returns.yaml (RequestReturnEvidenceUploadSessionRequest.contentLength). */
 export const MAX_RETURN_EVIDENCE_BYTES = 52_428_800;

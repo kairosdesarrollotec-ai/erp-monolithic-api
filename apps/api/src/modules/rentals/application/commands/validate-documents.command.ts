@@ -8,6 +8,12 @@ export interface ValidateDocumentsDetails {
   driverLicenseValid: boolean;
   /** Recibo de agua/luz (peruano) o constancia de hospedaje (extranjero). */
   addressOrStayProofValid: boolean;
+  /** Persona juridica (RUC): ficha RUC o vigencia de poder. */
+  rucSheetValid?: boolean;
+  /** Persona juridica (RUC): DNI del conductor. */
+  driverIdentityValid?: boolean;
+  /** Persona juridica (RUC): adenda. */
+  addendumValid?: boolean;
   notes?: string;
 }
 

@@ -12,6 +12,7 @@ export type ReturnAction =
   | 'ASSESS_DAMAGE'
   | 'CHARGE_IMMOBILIZATION'
   | 'CLOSE_FINANCIAL'
+  | 'REVIEW_DEPOSIT_RELEASE'
   | 'CLOSE'
   | 'UPLOAD_EVIDENCE';
 
@@ -40,6 +41,9 @@ const RETURN_ROLE_POLICY: Readonly<Record<ReturnAction, ReadonlySet<WorkerRole>>
   ASSESS_DAMAGE: new Set(['ADMINISTRACION', 'GERENCIA']),
   CHARGE_IMMOBILIZATION: new Set(['ADMINISTRACION', 'GERENCIA', 'FINANZAS']),
   CLOSE_FINANCIAL: new Set(['FINANZAS', 'ADMINISTRACION', 'GERENCIA']),
+  // BR-DEV-GAR-004/005 (Duodécima tanda): revisión previa de garantía. Por defecto solo Gerencia (decisión 11-nov) además de PLATFORM_ADMIN;
+  // el resto de roles se otorga desde ADM-02. Las matrices ya guardadas lo reciben con el sync de catálogo solo si no tenían fila.
+  REVIEW_DEPOSIT_RELEASE: new Set(['GERENCIA']),
   CLOSE: new Set(['ADMINISTRACION', 'GERENCIA']),
   UPLOAD_EVIDENCE: FIELD_OPERATIONAL_ROLES,
 };

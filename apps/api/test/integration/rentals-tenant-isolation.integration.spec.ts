@@ -18,7 +18,13 @@ import { GetRentalHandler } from '../../src/modules/rentals/application/queries/
 import { GetRentalQuery } from '../../src/modules/rentals/application/queries/get-rental.query';
 import { ListRentalsHandler } from '../../src/modules/rentals/application/queries/list-rentals.handler';
 import { ListRentalsQuery } from '../../src/modules/rentals/application/queries/list-rentals.query';
-import { NotFoundException } from '@nestjs/common';
+import { GetRentalFileHandler } from '../../src/modules/rentals/application/queries/get-rental-file.handler';
+import { GetRentalFileQuery } from '../../src/modules/rentals/application/queries/get-rental-file.query';
+import { GetRentalControlHandler } from '../../src/modules/reporting/application/queries/get-rental-control.handler';
+import { GetRentalControlQuery } from '../../src/modules/reporting/application/queries/get-rental-control.query';
+import { GetVehicleMonthlyHandler } from '../../src/modules/reporting/application/queries/get-vehicle-monthly.handler';
+import { GetVehicleMonthlyQuery } from '../../src/modules/reporting/application/queries/get-vehicle-monthly.query';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 
 /**
@@ -58,9 +64,17 @@ describe('Rentals — aislamiento multiempresa (Postgres real)', () => {
     );
   }
 
-  function buildWorkContext(companyId: string, branchId: string) {
+  function buildWorkContext(companyId: string, branchId: string, roleKey: string = 'FRONT_OFFICE') {
     return {
-      authorize: async () => ({ organizationId: org, companyId, branchId, roleId: roleIds.get('FRONT_OFFICE')!, roleName: 'FRONT_OFFICE', roleKey: 'FRONT_OFFICE' as const }),
+      authorize: async () => ({
+        userId: roleKey === 'PLATFORM_ADMIN' ? 'admin-user-uuid' : 'staff-user-uuid',
+        organizationId: org,
+        companyId,
+        branchId,
+        roleId: roleIds.get(roleKey)!,
+        roleName: roleKey,
+        roleKey: roleKey as any,
+      }),
     } as unknown as WorkContextAuthorizationService;
   }
 
@@ -69,6 +83,7 @@ describe('Rentals — aislamiento multiempresa (Postgres real)', () => {
     return new MatrixAuthorizationService(matrixRepo);
   }
 
+  const recordedAuditEvents: any[] = [];
   function buildAudit() {
     return {
       recordLoginAttempt: async () => undefined,
@@ -76,7 +91,7 @@ describe('Rentals — aislamiento multiempresa (Postgres real)', () => {
       recordReservationEvent: async () => undefined,
       recordInquiryEvent: async () => undefined,
       recordAdminEvent: async () => undefined,
-      recordRentalEvent: async () => undefined,
+      recordRentalEvent: async (e: any) => { recordedAuditEvents.push(e); },
     } as any;
   }
 
@@ -306,5 +321,85 @@ describe('Rentals — aislamiento multiempresa (Postgres real)', () => {
     });
 
     expect(result).toBeNull();
+  }, 60000);
+
+  it('@SC-EXP-002.03: GetRentalFileHandler sobre alquiler de Empresa A invocado desde Empresa B es denegado (403) y auditado', async () => {
+    const ps = buildPrismaService();
+    const rentalRepo = buildRentalRepository();
+    const outbox = new PrismaOutboxEventRepository(ps);
+    const txManager = new PrismaTransactionManager(ps);
+    const matrixAuth = buildMatrixAuth();
+    const audit = buildAudit();
+    const workContextA = buildWorkContext(companyA, branchA);
+
+    const createHandler = new CreateRentalHandler(
+      rentalRepo,
+      workContextA,
+      matrixAuth,
+      txManager,
+      audit,
+      outbox,
+      new RentalCreationGuard(rentalRepo, new SystemClock()),
+      new SystemClock(),
+    );
+    const rentalA = await createHandler.execute(
+      new CreateRentalCommand(
+        UID_A,
+        companyA,
+        branchA,
+        customerA,
+        vehicleA,
+        'NORMAL',
+        new Date('2026-10-10T09:00:00Z'),
+        new Date('2026-10-15T09:00:00Z'),
+        await quotedInquiry(companyA, branchA, customerA, vehicleA),
+      ),
+    );
+
+    const workContextBAdmin = buildWorkContext(companyB, branchB, 'PLATFORM_ADMIN');
+    const fileHandlerB = new GetRentalFileHandler(
+      ps,
+      workContextBAdmin,
+      matrixAuth,
+      audit,
+    );
+
+    await expect(
+      fileHandlerB.execute(new GetRentalFileQuery(rentalA.id, companyB, branchB, UID_B)),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(
+      recordedAuditEvents.some(
+        (e) => e.action === 'CROSS_COMPANY_ACCESS_DENIED' && e.rentalId === rentalA.id,
+      ),
+    ).toBe(true);
+  }, 60000);
+
+  it('GetRentalControlHandler y GetVehicleMonthlyHandler en Empresa B no retornan alquileres ni vehículos de Empresa A', async () => {
+    const ps = buildPrismaService();
+    const matrixAuth = buildMatrixAuth();
+    const workContextBAdmin = buildWorkContext(companyB, branchB, 'PLATFORM_ADMIN');
+
+    const controlHandlerB = new GetRentalControlHandler(
+      ps,
+      workContextBAdmin,
+      matrixAuth,
+    );
+    const controlB = await controlHandlerB.execute(
+      new GetRentalControlQuery(UID_B, companyB, branchB, '2026-10'),
+    );
+    expect(controlB.companyId).toBe(companyB);
+    expect(controlB.items.every((i) => i.vehiclePlate.startsWith('B-'))).toBe(true);
+
+    const vmHandlerB = new GetVehicleMonthlyHandler(
+      ps,
+      workContextBAdmin,
+      matrixAuth,
+    );
+    const vmB = await vmHandlerB.execute(
+      new GetVehicleMonthlyQuery(UID_B, companyB, branchB, '2026-10'),
+    );
+    expect(vmB.companyId).toBe(companyB);
+    expect(vmB.vehicles.every((v) => v.plate.startsWith('B-'))).toBe(true);
   }, 60000);
 });

@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Rentals API
-  version: 1.16.0
+  version: 1.17.0
   description: >
+    1.17.0 - Especificación — Duodécima tanda: Bloque E (Expediente digital del alquiler).
+    Nuevo endpoint GET /rentals/{id}/file con la vista consolidada completa: datos del alquiler,
+    cliente y requisitos, verificaciones (RENIEC, MTC, biométrico notaría, alcoholímetro), contrato,
+    pagos y garantía, inspección de entrega y de devolución, incidencias, resultado de cierre y
+    panel de completitud con desglose de ítems (Presente, Falta, No aplica) (EXP-01, REQ-VR-11, BR-EXP-001..005).
+    Requiere permiso RENTAL.VIEW_FILE.
     1.16.0 - Cierre MVP (Prompt 5, 26-oct-2026):
     - C1: Solicitud de servicio de aeropuerto como cargo adicional manual (POST /rentals/{id}/commands/request-airport-service, GET /rentals/{id}/airport-service).
     - C5: Huella física tomada en contrato en papel (FormalizeContractRequest.fingerprintTaken requerido, RentalContractResponse.fingerprintTaken).
@@ -228,6 +234,31 @@ paths:
           description: Alquiler no encontrado en la empresa/sede
         '500':
           description: Error interno del servidor
+
+  /rentals/{id}/file:
+    get:
+      operationId: getRentalFile
+      summary: Expediente digital consolidado del alquiler (EXP-01, REQ-VR-11, BR-EXP-001..005)
+      description: >
+        Requiere permiso RENTAL.VIEW_FILE.
+        Vista consolidada de los datos del alquiler, cliente, requisitos, verificaciones,
+        contrato, pagos y garantía, inspección de entrega y devolución, incidencias y cierre.
+        Incluye panel de completitud con estado Presente, Falta o No aplica (BR-EXP-002).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Expediente digital consolidado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RentalFileResponse' }
+        '401': { description: Token de autenticación ausente o inválido }
+        '403': { description: Permiso RENTAL.VIEW_FILE requerido }
+        '404': { description: Alquiler no encontrado }
+        '500': { description: Error interno del servidor }
 
   /rentals/{id}/commands/validate-documents:
     post:
@@ -1860,3 +1891,331 @@ components:
         notes: { type: string, nullable: true }
         registeredBy: { type: string }
         createdAt: { type: string, format: date-time }
+
+    RentalFileResponse:
+      type: object
+      required:
+        - id
+        - code
+        - status
+        - companyId
+        - branchId
+        - client
+        - vehicle
+        - plan
+        - dates
+        - costs
+        - requirements
+        - verifications
+        - contract
+        - payments
+        - deliveryInspection
+        - returnInspection
+        - incidents
+        - completeness
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, nullable: true, example: ALQ-1203 }
+        fileCode:
+          type: string
+          nullable: true
+          description: Código del expediente, idéntico al código del alquiler (BR-EXP-005, PN-VR-06).
+          example: ALQ-1203
+        status: { type: string, example: ACTIVE }
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        client:
+          type: object
+          required: [id, name, documentType, documentNumber, nationality]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string, example: Juan Pérez }
+            documentType: { type: string, example: DNI }
+            documentNumber: { type: string, example: '44556677' }
+            phone: { type: string, nullable: true, example: '+51966123456' }
+            email: { type: string, nullable: true, example: 'juan@example.com' }
+            address: { type: string, nullable: true }
+            nationality: { type: string, example: PERUANA }
+        vehicle:
+          type: object
+          required: [id, plate, brand, model]
+          properties:
+            id: { type: string, format: uuid }
+            plate: { type: string, example: Z7A-434 }
+            brand: { type: string, example: Chevrolet }
+            model: { type: string, example: Spin }
+            year: { type: integer, nullable: true, example: 2024 }
+            category: { type: string, nullable: true, example: SUV }
+            status: { type: string, nullable: true, example: ALQUILADO }
+        plan:
+          type: object
+          required: [type, name, dailyRate]
+          properties:
+            type: { type: string, example: DIARIO_LIBRE }
+            name: { type: string, example: Plan Diario Libre }
+            dailyRate: { type: number, format: float, example: 150.00 }
+            includedKmPerDay: { type: integer, nullable: true }
+        dates:
+          type: object
+          required: [startAt, scheduledReturnAt, daysCount]
+          properties:
+            startAt: { type: string, format: date-time }
+            scheduledReturnAt: { type: string, format: date-time }
+            actualReturnAt: { type: string, format: date-time, nullable: true }
+            daysCount: { type: integer, example: 3 }
+        costs:
+          type: object
+          required: [dailyRate, daysCount, rentalTotal, depositAmount]
+          properties:
+            dailyRate:
+              type: number
+              format: float
+              description: Tarifa diaria pactada del vehículo según el plan elegido. Campo derivado en consulta desde vehicles (riesgo de desfase histórico si la tarifa del vehículo cambia, ya que rentals no persiste un snapshot de tarifa).
+              example: 150.00
+            daysCount: { type: integer, example: 3 }
+            rentalTotal:
+              type: number
+              format: float
+              description: Costo total de alquiler pactado (días * tarifa diaria). Campo derivado en consulta (riesgo documentado en Pendientes).
+              example: 450.00
+            depositAmount:
+              type: number
+              format: float
+              description: Monto de garantía pactado según contrato (rental_deposits.original_amount).
+              example: 1500.00
+            companyDriverDailyRate: { type: number, format: float, nullable: true }
+            airportServiceAmount:
+              type: number
+              format: float
+              nullable: true
+              description: Cargo al cliente por servicio de aeropuerto registrado en airport_service_requests.additional_amount (no proviene de company_expenses).
+            lateFee: { type: number, format: float, nullable: true }
+            fuelPenalty: { type: number, format: float, nullable: true }
+            manualDiscountsTotal: { type: number, format: float, nullable: true }
+            finalTotal: { type: number, format: float, nullable: true }
+        requirements:
+          type: array
+          items:
+            type: object
+            required: [code, label, status]
+            properties:
+              code: { type: string, example: IDENTITY_DOCUMENT }
+              label: { type: string, example: Documento de identidad }
+              status: { type: string, enum: [PRESENT, MISSING, NOT_APPLICABLE] }
+              documentUrl: { type: string, format: uri, nullable: true }
+              verifiedAt:
+                type: string
+                format: date-time
+                nullable: true
+                description: Fecha de verificación. Nullable porque rental_documents solo persiste created_at sin auditoría de validación.
+              verifiedBy:
+                type: string
+                nullable: true
+                description: Usuario verificador. Nullable porque no existe columna en rental_documents.
+        verifications:
+          type: object
+          properties:
+            reniec:
+              type: object
+              description: Validación RENIEC. Excluida de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL); fija en NOT_APPLICABLE sin datos, no cuenta en la completitud.
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [NOT_APPLICABLE]
+                  default: NOT_APPLICABLE
+                reason:
+                  type: string
+                  example: Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)
+            mtc:
+              type: object
+              description: Validación MTC/Récord de conductor. Excluida de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL); fija en NOT_APPLICABLE sin datos, no cuenta en la completitud.
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [NOT_APPLICABLE]
+                  default: NOT_APPLICABLE
+                reason:
+                  type: string
+                  example: Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)
+            notaryBiometric:
+              type: object
+              properties:
+                verified: { type: boolean }
+                verifiedAt: { type: string, format: date-time, nullable: true }
+                verifiedBy: { type: string, nullable: true }
+                transactionId: { type: string, nullable: true }
+            alcoholTest:
+              type: object
+              properties:
+                performed: { type: boolean }
+                result: { type: string, nullable: true }
+                testedAt: { type: string, format: date-time, nullable: true }
+                testedBy: { type: string, nullable: true }
+                photoUrl: { type: string, format: uri, nullable: true }
+                notes: { type: string, nullable: true }
+        contract:
+          type: object
+          properties:
+            type: { type: string, nullable: true, example: PERSONAL }
+            notaryName:
+              type: string
+              nullable: true
+              description: Nombre de la notaría. Nullable porque rental_contracts no persiste el nombre de la notaría (solo template_id y document_ref).
+            signedAt: { type: string, format: date-time, nullable: true }
+            signedBy:
+              type: string
+              nullable: true
+              description: Nombre de quien firmó. Nullable porque rental_contracts no persiste signed_by (solo signature_data).
+            signatureConfirmed: { type: boolean, nullable: true }
+            fingerprintTaken: { type: boolean, nullable: true }
+            documentUrl: { type: string, format: uri, nullable: true }
+        payments:
+          type: object
+          properties:
+            reservation:
+              type: object
+              properties:
+                amount: { type: number, format: float, nullable: true }
+                paidAt: { type: string, format: date-time, nullable: true }
+                operationNumber: { type: string, nullable: true }
+                voucherUrl: { type: string, format: uri, nullable: true }
+            rental:
+              type: object
+              description: Cobros del alquiler. Nullable para alquileres directos ya que no existe tabla de cobranzas de alquiler en el modelo relacional actual; para alquileres de reserva se toma de reservations.
+              properties:
+                amount: { type: number, format: float, nullable: true }
+                paidAt: { type: string, format: date-time, nullable: true }
+                paymentMethod: { type: string, nullable: true }
+                operationNumber: { type: string, nullable: true }
+                voucherUrl: { type: string, format: uri, nullable: true }
+            deposit:
+              type: object
+              description: Pagos y liquidación de garantía.
+              properties:
+                amount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Monto de garantía pactado según contrato (rental_deposits.original_amount).
+                depositedAmount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Monto efectivamente depositado y validado (reservationCreditAmount + paymentAmount).
+                status: { type: string, nullable: true }
+                paymentMethod: { type: string, nullable: true }
+                operationNumber: { type: string, nullable: true }
+                voucherUrl: { type: string, format: uri, nullable: true }
+                returnedAmount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Monto devuelto al cliente (depositedAmount - retainedAmount, BR-DEV-GAR-008).
+                retainedAmount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Monto retenido por la empresa (returns.final_settlement_amount).
+                settledAt: { type: string, format: date-time, nullable: true }
+        deliveryInspection:
+          type: object
+          properties:
+            performed: { type: boolean }
+            inspectedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: Nullable; no existe columna delivery_inspected_at en rentals (se aproxima por uploaded_at de evidencias o start_at).
+            inspectedBy:
+              type: string
+              nullable: true
+              description: Nullable; no existe columna delivery_inspected_by en rentals (solo uploaded_by en evidencias).
+            formatCode: { type: string, nullable: true, example: FIV }
+            odometerKm: { type: integer, nullable: true, example: 45000 }
+            fuelLevelLines: { type: integer, nullable: true, example: 16 }
+            photoCount: { type: integer, example: 5 }
+            videoCount: { type: integer, example: 1 }
+            evidenceUrls:
+              type: array
+              items: { type: string, format: uri }
+        returnInspection:
+          type: object
+          properties:
+            performed: { type: boolean }
+            inspectedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: Fecha y hora de inspección (returns.inspected_at).
+            inspectedBy:
+              type: string
+              nullable: true
+              description: Nullable; no existe columna inspected_by en returns.
+            formatCode: { type: string, nullable: true, example: RNC }
+            odometerKm: { type: integer, nullable: true, example: 45450 }
+            fuelLevelLines: { type: integer, nullable: true, example: 16 }
+            photoCount: { type: integer, example: 5 }
+            videoCount: { type: integer, example: 1 }
+            evidenceUrls:
+              type: array
+              items: { type: string, format: uri }
+        incidents:
+          type: array
+          items:
+            type: object
+            required: [id, type, severity, status, description, createdAt]
+            properties:
+              id: { type: string, format: uuid }
+              type: { type: string, example: CRASH_OR_DAMAGE }
+              severity: { type: string, example: MODERADA }
+              status: { type: string, example: CERRADA }
+              description: { type: string }
+              createdAt: { type: string, format: date-time }
+        returnClosure:
+          type: object
+          nullable: true
+          properties:
+            closed: { type: boolean }
+            closedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: Fecha y hora de cierre (returns.closed_at).
+            closedBy:
+              type: string
+              nullable: true
+              description: Nullable; no existe columna closed_by en returns (solo updated_by genérico).
+            damagesTotal: { type: number, format: float, nullable: true }
+            latenessFee: { type: number, format: float, nullable: true }
+            fuelPenalty: { type: number, format: float, nullable: true }
+            manualDiscountsTotal: { type: number, format: float, nullable: true }
+            finalSettlementAmount:
+              type: number
+              format: float
+              nullable: true
+              description: Monto total retenido al cliente en la liquidación (returns.final_settlement_amount).
+            notes: { type: string, nullable: true }
+        completeness:
+          type: object
+          required: [presentCount, requiredCount, percentage, items]
+          properties:
+            presentCount: { type: integer, example: 8 }
+            requiredCount: { type: integer, example: 9 }
+            percentage: { type: number, format: float, example: 0.89 }
+            items:
+              type: array
+              items:
+                type: object
+                required: [key, label, status]
+                properties:
+                  key: { type: string, example: RENTAL_PAYMENT_VOUCHER }
+                  label: { type: string, example: Comprobante de pago del alquiler }
+                  status: { type: string, enum: [PRESENT, MISSING, NOT_APPLICABLE] }
+                  details: { type: string, nullable: true }
+        signedLinksLimited:
+          type: boolean
+          description: >
+            Presente (true) solo si el expediente tenía más enlaces de archivos que el tope por lote (100) y los excedentes se devuelven sin firmar.
+            Ausente cuando todos los enlaces fueron firmados (campo aditivo opcional; O-1).

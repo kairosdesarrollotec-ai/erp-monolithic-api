@@ -99,3 +99,28 @@ export function resolveReportPeriod(input: ReportPeriodInput, now: Date = new Da
 
   return { dateFrom, dateTo: dateToInclusive };
 }
+
+const MONTH_REGEX = /^(\d{4})-(\d{2})$/;
+
+/**
+ * BR-EXP-008: control interno y resumen mensual por vehiculo abarcan el mes calendario completo en America/Lima.
+ * Para `YYYY-MM`:
+ *  - `dateFrom`: primer día del mes a las 00:00:00.000 America/Lima (en UTC).
+ *  - `dateTo`: último milisegundo del último día del mes a las 23:59:59.999 America/Lima (en UTC).
+ */
+export function resolveMonthRange(month: string): { dateFrom: Date; dateTo: Date } {
+  const match = MONTH_REGEX.exec(month);
+  if (!match) {
+    throw new ReportInvalidDateError('El mes debe tener formato YYYY-MM.');
+  }
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  if (m < 1 || m > 12) {
+    throw new ReportInvalidDateError('El mes debe estar entre 01 y 12.');
+  }
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const lastDayPad = String(lastDay).padStart(2, '0');
+  const dateFrom = limaDateStartToUtc(`${month}-01`);
+  const dateTo = limaDateEndToUtc(`${month}-${lastDayPad}`);
+  return { dateFrom, dateTo };
+}

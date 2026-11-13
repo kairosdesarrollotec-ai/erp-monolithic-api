@@ -1,4 +1,4 @@
-import { resolveReportPeriod, validateDateRange } from './reporting.utils';
+import { resolveMonthRange, resolveReportPeriod, validateDateRange } from './reporting.utils';
 
 /**
  * Filtros dateFrom/dateTo de Reportes (reporting 0.4.0, DEC-TZ-LIMA-001, BR-REP-005).
@@ -108,6 +108,26 @@ describe('validateDateRange (BR-REP-005)', () => {
 
   it('rechaza Invalid Date con INVALID_DATE 400', () => {
     expect(() => validateDateRange(new Date(Number.NaN), new Date())).toThrow(
+      expect.objectContaining({ code: 'INVALID_DATE', httpStatus: 400 }),
+    );
+  });
+});
+
+describe('resolveMonthRange (BR-EXP-008)', () => {
+  it('convierte YYYY-MM en el mes completo calendario en Lima (UTC-5)', () => {
+    const { dateFrom, dateTo } = resolveMonthRange('2026-10');
+    expect(dateFrom.toISOString()).toBe('2026-10-01T05:00:00.000Z');
+    expect(dateTo.toISOString()).toBe('2026-11-01T04:59:59.999Z');
+  });
+
+  it('calcula correctamente el último día de febrero en año no bisiesto', () => {
+    const { dateFrom, dateTo } = resolveMonthRange('2026-02');
+    expect(dateFrom.toISOString()).toBe('2026-02-01T05:00:00.000Z');
+    expect(dateTo.toISOString()).toBe('2026-03-01T04:59:59.999Z');
+  });
+
+  it.each(['2026-13', '2026-00', 'invalido', '2026-1', '2026-10-01'])('rechaza formato o mes inválido (%s)', (bad) => {
+    expect(() => resolveMonthRange(bad)).toThrow(
       expect.objectContaining({ code: 'INVALID_DATE', httpStatus: 400 }),
     );
   });

@@ -327,6 +327,10 @@ model Company {
   employees    Employee[]
   hrAreas      HrArea[]
   companyExpenses CompanyExpense[]
+  expenseCategories ExpenseCategory[]
+  expenses     Expense[]
+  depositReviews DepositReview[]
+  depositManualDeductions DepositManualDeduction[]
   hrDocuments  HrDocument[]
   hrDocumentVersions HrDocumentVersion[]
   hrDocumentReads HrDocumentRead[]
@@ -369,6 +373,8 @@ model Branch {
   matrixVersions RolePermissionMatrixVersion[]
   vacancies    Vacancy[]
   employees    Employee[]
+  expenses     Expense[]
+  depositReviews DepositReview[]
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -563,6 +569,7 @@ model Vehicle {
   returns          RentalReturn[]
   operationalRecords VehicleOperationalRecord[]
   formatReminders    VehicleFormatReminder[]
+  expenses           Expense[]
 
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId])
@@ -1469,6 +1476,8 @@ model RentalReturn {
   incidents             Incident[]
   reminder              ReturnReminder?
   zoneMarks             ReturnZoneMark[]
+  depositReview         DepositReview?
+  depositManualDeductions DepositManualDeduction[]
 
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId, status, createdAt(sort: Desc)])
@@ -2584,4 +2593,124 @@ model HrDocumentRead {
   @@index([employeeId], map: "idx_hr_document_reads_employee")
   @@map("hr_document_reads")
 }
+
+/// Duodécima tanda (02-nov-2026 / HU-18): Categorías de gastos operativos de la empresa.
+model ExpenseCategory {
+  id                 String   @id @default(uuid())
+  organizationId     String   @map("organization_id")
+  operatingCompanyId String   @map("operating_company_id")
+  code               String   @db.VarChar(50)
+  name               String   @db.VarChar(100)
+  group              String   @db.VarChar(30)
+  requiresVehicle    Boolean  @default(false) @map("requires_vehicle")
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy          String   @map("created_by")
+  updatedAt          DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy          String   @map("updated_by")
+
+  operatingCompany Company   @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  expenses         Expense[]
+
+  @@unique([operatingCompanyId, code], map: "expense_categories_company_code_key")
+  @@unique([id, operatingCompanyId], map: "expense_categories_id_company_key")
+  @@index([operatingCompanyId, active], map: "expense_categories_company_active_idx")
+  @@index([operatingCompanyId, group], map: "expense_categories_company_group_idx")
+  @@map("expense_categories")
+}
+
+/// Duodécima tanda (02-nov-2026 / HU-18): Gastos operativos generales de la empresa.
+model Expense {
+  id                     String    @id @default(uuid())
+  organizationId         String    @map("organization_id")
+  operatingCompanyId     String    @map("operating_company_id")
+  branchId               String    @map("branch_id")
+  categoryId             String    @map("category_id")
+  expenseDate            DateTime  @map("expense_date") @db.Date
+  amount                 Decimal   @db.Decimal(10, 2)
+  currency               String    @default("PEN") @db.Char(3)
+  provider               String?   @db.VarChar(150)
+  description            String    @db.Text
+  vehicleId              String?   @map("vehicle_id")
+  voucherDocumentId      String    @map("voucher_document_id") @db.Uuid
+  voucherFileType        String?   @map("voucher_file_type") @db.VarChar(50)
+  paymentMethod          String?   @map("payment_method") @db.VarChar(20)
+  paymentOperationNumber String?   @map("payment_operation_number") @db.VarChar(60)
+  status                 String    @default("ACTIVE") @db.VarChar(20)
+  voidedAt               DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidedBy               String?   @map("voided_by") @db.VarChar(128)
+  voidReason             String?   @map("void_reason") @db.Text
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy              String    @map("created_by") @db.VarChar(128)
+  updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy              String    @map("updated_by") @db.VarChar(128)
+  version                Int       @default(1)
+
+  operatingCompany Company         @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  category         ExpenseCategory @relation(fields: [categoryId, operatingCompanyId], references: [id, operatingCompanyId], onDelete: Restrict)
+  branch           Branch          @relation(fields: [branchId, operatingCompanyId], references: [id, companyId], onDelete: Restrict)
+  vehicle          Vehicle?        @relation(fields: [vehicleId, operatingCompanyId], references: [id, operatingCompanyId], onDelete: Restrict)
+
+  @@index([operatingCompanyId, expenseDate(sort: Desc)], map: "expenses_company_expense_date_idx")
+  @@index([operatingCompanyId, categoryId], map: "expenses_company_category_idx")
+  @@index([operatingCompanyId, vehicleId], map: "expenses_company_vehicle_idx")
+  @@index([operatingCompanyId, status], map: "expenses_company_status_idx")
+  @@map("expenses")
+}
+
+/// Duodécima tanda (02-nov-2026 / HU-21 / BR-DEV-GAR-003 a 007): Revisión previa de garantía.
+model DepositReview {
+  id                 String    @id @default(uuid())
+  organizationId     String    @map("organization_id")
+  operatingCompanyId String    @map("operating_company_id")
+  branchId           String    @map("branch_id")
+  returnId           String    @unique @map("return_id")
+  receptionComplete  Boolean   @default(false) @map("reception_complete")
+  receiptsValidated  Boolean   @default(false) @map("receipts_validated")
+  evidenceComplete   Boolean   @default(false) @map("evidence_complete")
+  noOpenIncidents    Boolean   @default(false) @map("no_open_incidents")
+  damagesResolved    Boolean   @default(false) @map("damages_resolved")
+  manualAnswers      Json      @default("[]") @map("manual_answers")
+  reviewed           Boolean   @default(false)
+  reviewedAt         DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy         String?   @map("reviewed_by") @db.VarChar(128)
+  reviewerName       String?   @map("reviewer_name") @db.VarChar(150)
+  canRelease         Boolean   @default(false) @map("can_release")
+  notes              String?
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy          String    @map("created_by") @db.VarChar(128)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy          String    @map("updated_by") @db.VarChar(128)
+  version            Int       @default(1)
+
+  operatingCompany Company                   @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  branch           Branch                    @relation(fields: [branchId, operatingCompanyId], references: [id, companyId], onDelete: Restrict)
+  rentalReturn     RentalReturn              @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  deductions       DepositManualDeduction[]
+
+  @@map("deposit_reviews")
+}
+
+/// Duodécima tanda (02-nov-2026 / BR-DEV-GAR-006): Líneas de descuento manual sobre la garantía (limpieza, llanta, otros).
+model DepositManualDeduction {
+  id                 String         @id @default(uuid())
+  organizationId     String         @map("organization_id")
+  operatingCompanyId String         @map("operating_company_id")
+  returnId           String         @map("return_id")
+  reviewId           String?        @map("review_id")
+  type               String         @db.VarChar(30)
+  amount             Decimal        @db.Decimal(12, 2)
+  reason             String         @db.VarChar(500)
+  registeredAt       DateTime       @default(now()) @map("registered_at") @db.Timestamptz(6)
+  registeredBy       String         @map("registered_by") @db.VarChar(128)
+
+  operatingCompany Company        @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+  rentalReturn     RentalReturn   @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  review           DepositReview? @relation(fields: [reviewId], references: [id], onDelete: SetNull)
+
+  @@index([returnId], map: "deposit_manual_deductions_return_id_idx")
+  @@index([operatingCompanyId, type], map: "deposit_manual_deductions_company_type_idx")
+  @@map("deposit_manual_deductions")
+}
+
 

@@ -1,6 +1,6 @@
 /**
  * REP-01 — Exportación de datos del período en CSV.
- * BDD-REP-001 UC-REP-003 / BR-REP-003 / BR-REP-005.
+ * BDD-REP-001 UC-REP-003 / BR-REP-003 / BR-REP-005 / BR-EXP-006 / BR-EXP-007.
  */
 export class ExportReportQuery {
   constructor(
@@ -9,6 +9,7 @@ export class ExportReportQuery {
     public readonly branchId: string,
     public readonly dateFrom: Date,
     public readonly dateTo: Date,
-    public readonly type: 'operational' | 'financial' | 'combined',
+    public readonly type: 'operational' | 'financial' | 'combined' | 'rental_control' | 'vehicle_monthly',
+    public readonly month?: string,
   ) {}
 }

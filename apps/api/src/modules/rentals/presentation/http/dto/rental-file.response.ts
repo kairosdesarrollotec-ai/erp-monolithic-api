@@ -1,0 +1,161 @@
+/**
+ * EXP-01 - Expediente digital del alquiler. Espeja `RentalFileResponse` de packages/contracts/openapi/rentals.yaml.
+ * Es una VISTA consolidada de datos existentes (BR-EXP-001): nada de esto se persiste ni se vuelve a pedir.
+ * Los campos que el sistema no guarda salen `null` (no se inventan); el front los muestra como "No registrado".
+ */
+export type RentalFileItemStatus = 'PRESENT' | 'MISSING' | 'NOT_APPLICABLE';
+
+export interface RentalFileRequirementResponse {
+  code: string;
+  label: string;
+  status: RentalFileItemStatus;
+  documentUrl: string | null;
+  verifiedAt: string | null;
+  verifiedBy: string | null;
+}
+
+export interface RentalFileInspectionResponse {
+  performed: boolean;
+  inspectedAt: string | null;
+  inspectedBy: string | null;
+  formatCode: string | null;
+  odometerKm: number | null;
+  fuelLevelLines: number | null;
+  photoCount: number;
+  videoCount: number;
+  evidenceUrls: string[];
+}
+
+export interface RentalFileResponse {
+  id: string;
+  code: string;
+  fileCode: string;
+  status: string;
+  companyId: string;
+  branchId: string;
+  client: {
+    id: string;
+    name: string;
+    documentType: string;
+    documentNumber: string;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+    nationality: string;
+  };
+  vehicle: {
+    id: string;
+    plate: string;
+    brand: string;
+    model: string;
+    year: number | null;
+    category: string | null;
+    status: string | null;
+  };
+  plan: {
+    type: string;
+    name: string;
+    dailyRate: number;
+    includedKmPerDay: number | null;
+  };
+  dates: {
+    startAt: string;
+    scheduledReturnAt: string;
+    actualReturnAt: string | null;
+    daysCount: number;
+  };
+  costs: {
+    dailyRate: number;
+    daysCount: number;
+    rentalTotal: number;
+    depositAmount: number;
+    companyDriverDailyRate: number | null;
+    airportServiceAmount: number | null;
+    lateFee: number | null;
+    fuelPenalty: number | null;
+    manualDiscountsTotal: number | null;
+    finalTotal: number | null;
+  };
+  requirements: RentalFileRequirementResponse[];
+  verifications: {
+    reniec: { status: 'NOT_APPLICABLE'; reason: string };
+    mtc: { status: 'NOT_APPLICABLE'; reason: string };
+    notaryBiometric: {
+      verified: boolean;
+      verifiedAt: string | null;
+      verifiedBy: string | null;
+      transactionId: string | null;
+    };
+    alcoholTest: {
+      performed: boolean;
+      result: string | null;
+      testedAt: string | null;
+      testedBy: string | null;
+      photoUrl: string | null;
+      notes: string | null;
+    };
+  };
+  contract: {
+    type: string | null;
+    notaryName: string | null;
+    signedAt: string | null;
+    signedBy: string | null;
+    signatureConfirmed: boolean | null;
+    fingerprintTaken: boolean | null;
+    documentUrl: string | null;
+  };
+  payments: {
+    reservation: {
+      amount: number | null;
+      paidAt: string | null;
+      operationNumber: string | null;
+      voucherUrl: string | null;
+    };
+    rental: {
+      amount: number | null;
+      paidAt: string | null;
+      paymentMethod: string | null;
+      operationNumber: string | null;
+      voucherUrl: string | null;
+    };
+    deposit: {
+      amount: number | null;
+      depositedAmount: number | null;
+      status: string | null;
+      paymentMethod: string | null;
+      operationNumber: string | null;
+      voucherUrl: string | null;
+      returnedAmount: number | null;
+      retainedAmount: number | null;
+      settledAt: string | null;
+    };
+  };
+  deliveryInspection: RentalFileInspectionResponse;
+  returnInspection: RentalFileInspectionResponse;
+  incidents: Array<{
+    id: string;
+    type: string;
+    severity: string;
+    status: string;
+    description: string;
+    createdAt: string;
+  }>;
+  returnClosure: {
+    closed: boolean;
+    closedAt: string | null;
+    closedBy: string | null;
+    damagesTotal: number | null;
+    latenessFee: number | null;
+    fuelPenalty: number | null;
+    manualDiscountsTotal: number | null;
+    finalSettlementAmount: number | null;
+    notes: string | null;
+  } | null;
+  completeness: {
+    presentCount: number;
+    requiredCount: number;
+    percentage: number;
+    items: Array<{ key: string; label: string; status: RentalFileItemStatus; details: string | null }>;
+  };
+  signedLinksLimited?: boolean;
+}
