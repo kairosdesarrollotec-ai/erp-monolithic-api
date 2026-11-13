@@ -16,11 +16,13 @@ const GERENCIA_ONLY_OR_NOT_HR: readonly HrAdministrationAction[] = [
   'MANAGE_GEOFENCE',
   'VIEW_EMPLOYEE_SENSITIVE_DATA',
   'MANAGE_HR_DOCUMENTS',
+  'VIEW_TEAM_TASKS',
+  'MANAGE_TASKS',
 ];
 
 describe('HrAdministrationRolePolicy (Matriz ADM-02 versión 0)', () => {
-  it('define las 21 acciones canónicas de Administración de Personal', () => {
-    expect(HR_ADMINISTRATION_ACTIONS).toHaveLength(21);
+  it('define las 26 acciones canónicas de Administración de Personal', () => {
+    expect(HR_ADMINISTRATION_ACTIONS).toHaveLength(26);
     expect(HR_ADMINISTRATION_ACTIONS).toEqual([
       'VIEW_EMPLOYEES',
       'MANAGE_EMPLOYEES',
@@ -43,6 +45,11 @@ describe('HrAdministrationRolePolicy (Matriz ADM-02 versión 0)', () => {
       'VIEW_HR_DOCUMENTS',
       'CONFIRM_HR_DOCUMENT_READ',
       'MANAGE_EXPECTATION_DOCUMENT',
+      'VIEW_OWN_TASKS',
+      'CREATE_OWN_TASK',
+      'COMPLETE_OWN_TASK_STEP',
+      'VIEW_TEAM_TASKS',
+      'MANAGE_TASKS',
     ]);
   });
 
@@ -178,5 +185,24 @@ describe('HU-31 y HU-35 (23-oct-2026, Frente R6)', () => {
       expect(isHrAdministrationRoleAllowed(role, 'AUTHORIZE_LEAVE')).toBe(false);
       expect(isHrAdministrationRoleAllowed(role, 'SCHEDULE_VACATION')).toBe(false);
     }
+  });
+
+  describe('REQ-VR-17 / BR-ADP-PROP-01..09: Pendientes con checklist', () => {
+    it('permite consultar, crear y marcar tareas propias a todos los roles internos', () => {
+      for (const action of ['VIEW_OWN_TASKS', 'CREATE_OWN_TASK', 'COMPLETE_OWN_TASK_STEP'] as const) {
+        for (const role of ['GERENCIA', 'RRHH', 'ADMINISTRACION', 'AUDITORIA', 'FINANZAS', 'CAMPO', 'FRONT_OFFICE', 'MECANICO'] as const) {
+          expect(isHrAdministrationRoleAllowed(role, action)).toBe(true);
+        }
+      }
+    });
+
+    it('solo permite ver equipo y administrar pendientes a GERENCIA por defecto', () => {
+      for (const action of ['VIEW_TEAM_TASKS', 'MANAGE_TASKS'] as const) {
+        expect(isHrAdministrationRoleAllowed('GERENCIA', action)).toBe(true);
+        for (const role of ['RRHH', 'ADMINISTRACION', 'AUDITORIA', 'FINANZAS', 'CAMPO', 'FRONT_OFFICE', 'MECANICO'] as const) {
+          expect(isHrAdministrationRoleAllowed(role, action)).toBe(false);
+        }
+      }
+    });
   });
 });
