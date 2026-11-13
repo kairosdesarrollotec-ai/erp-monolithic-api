@@ -25,6 +25,12 @@ describe('AdminController - MFA reciente al guardar la matriz (ADM-02)', () => {
     expect(Reflect.getMetadata(RECENT_AUTH_SECONDS_KEY, proto.changeRole)).toBe(300);
   });
 
+  it('POST /admin/assignments/:id/reset-mfa (reiniciar autenticador de otro usuario, BR-ADM-PROP-02) usa RecentAuthGuard con ventana de 300 s', () => {
+    const guards = Reflect.getMetadata(GUARDS_METADATA, proto.resetMfa) as unknown[];
+    expect(guards).toContain(RecentAuthGuard);
+    expect(Reflect.getMetadata(RECENT_AUTH_SECONDS_KEY, proto.resetMfa)).toBe(300);
+  });
+
   it('GET /admin/permissions (lectura) no exige MFA reciente', () => {
     expect(Reflect.getMetadata(RECENT_AUTH_SECONDS_KEY, proto.permissions)).toBeUndefined();
   });

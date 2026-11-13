@@ -66,6 +66,7 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'ADMIN', action: 'MANAGE_PERMISSIONS', label: 'Administración: gestionar permisos' },
   { module: 'ADMIN', action: 'MANAGE_NOTIFICATIONS', label: 'Administración: gestionar notificaciones' },
   { module: 'ADMIN', action: 'CHANGE_USER_ROLE', label: 'Administración: cambiar el rol de un usuario' },
+  { module: 'ADMIN', action: 'RESET_USER_MFA', label: 'Administración: reiniciar el autenticador (MFA) de otro usuario' },
   // RETURN (13 acciones — return-role-policy.ts)
   { module: 'RETURN', action: 'CREATE', label: 'Devolución: crear' },
   { module: 'RETURN', action: 'READ', label: 'Devolución: leer' },

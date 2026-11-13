@@ -9,4 +9,11 @@ export class FirebaseSessionRevocationAdapter implements SessionRevocationPort {
     initFirebaseAdmin();
     await getAuth().revokeRefreshTokens(firebaseUid);
   }
+
+  async clearMfaFactors(firebaseUid: string): Promise<void> {
+    initFirebaseAdmin();
+    await getAuth().updateUser(firebaseUid, {
+      multiFactor: { enrolledFactors: null },
+    });
+  }
 }

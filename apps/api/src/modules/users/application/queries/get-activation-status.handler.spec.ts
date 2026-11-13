@@ -53,4 +53,23 @@ describe('GetActivationStatusHandler', () => {
 
     expect(result).toEqual({ requiresPasswordChange: false, requiresMfaEnrollment: false });
   });
+
+  it('SC-ADM-PROP-05: usuario con autenticador reiniciado (requiresPasswordChange: false, mfaEnrolledAt: null) requiere solo enrolar MFA sin cambiar contrasena', async () => {
+    const repository: jest.Mocked<UserProfileRepositoryPort> = {
+      findByFirebaseUid: jest.fn().mockResolvedValue({
+        id: 'p-reset',
+        organizationId: 'org-1',
+        firebaseUid: 'uid-reset',
+        requiresPasswordChange: false,
+        mfaEnrolledAt: null,
+      }),
+      createProfile: jest.fn(),
+      completeActivation: jest.fn(),
+    };
+    const handler = new GetActivationStatusHandler(repository);
+
+    const result = await handler.execute(new GetActivationStatusQuery('uid-reset'));
+
+    expect(result).toEqual({ requiresPasswordChange: false, requiresMfaEnrollment: true });
+  });
 });
