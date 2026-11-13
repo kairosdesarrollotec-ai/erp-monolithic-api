@@ -39,6 +39,20 @@ export class PrismaReturnEvidencePersistence {
     return toReturnEvidenceRecord(row);
   }
 
+  async findByObjectUrl(
+    returnId: string,
+    objectUrl: string,
+    scope: ReturnScope,
+    tx?: Prisma.TransactionClient,
+  ): Promise<ReturnEvidenceRecord | null> {
+    const client = tx ?? this.prisma;
+    const row = await client.returnEvidence.findFirst({
+      where: { ...evidenceScopeWhere(returnId, scope), objectUrl },
+      orderBy: [{ uploadedAt: 'asc' }, { id: 'asc' }],
+    });
+    return row ? toReturnEvidenceRecord(row) : null;
+  }
+
   async list(returnId: string, scope: ReturnScope): Promise<ReturnEvidenceRecord[]> {
     const rows = await this.prisma.returnEvidence.findMany({
       where: evidenceScopeWhere(returnId, scope),

@@ -8,6 +8,9 @@ import { GetOrganizationCompaniesQuery } from '../../application/queries/get-org
 import { AssignUserToCompanyHandler } from '../../application/commands/assign-user-to-company.handler';
 import { AssignUserToCompanyCommand } from '../../application/commands/assign-user-to-company.command';
 import { DeactivateAssignmentHandler } from '../../application/commands/deactivate-assignment.handler';
+import { ChangeUserRoleHandler } from '../../application/commands/change-user-role.handler';
+import { ChangeUserRoleCommand } from '../../application/commands/change-user-role.command';
+import { ChangeUserRoleDto } from './dto/change-user-role.dto';
 import { DeactivateAssignmentCommand } from '../../application/commands/deactivate-assignment.command';
 import { ListAuditEventsHandler } from '../../application/queries/list-audit-events.handler';
 import { ListAuditEventsQuery } from '../../application/queries/list-audit-events.query';
@@ -77,6 +80,7 @@ export class AdminController {
     private readonly getOrganizationCompanies: GetOrganizationCompaniesHandler,
     private readonly assignUserToCompany: AssignUserToCompanyHandler,
     private readonly deactivateAssignment: DeactivateAssignmentHandler,
+    private readonly changeUserRole: ChangeUserRoleHandler,
     private readonly listAuditEvents: ListAuditEventsHandler,
     private readonly getReservationDepositPolicy: GetReservationDepositPolicyHandler,
     private readonly updateReservationDepositPolicy: UpdateReservationDepositPolicyHandler,
@@ -140,6 +144,21 @@ export class AdminController {
   ): Promise<void> {
     await this.deactivateAssignment.execute(
       new DeactivateAssignmentCommand(req.firebaseUid!, dto.companyId, dto.branchId, id),
+    );
+  }
+
+  // Cambiar el rol de un usuario es una operacion critica: exige MFA de los ultimos 5 min, igual que guardar la matriz (SEC-F4).
+  @Post('assignments/:id/change-role')
+  @HttpCode(204)
+  @UseGuards(RecentAuthGuard)
+  @RecentAuth(CRITICAL_OPERATION_MFA_MAX_AGE_SECONDS)
+  async changeRole(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: ChangeUserRoleDto,
+  ): Promise<void> {
+    await this.changeUserRole.execute(
+      new ChangeUserRoleCommand(req.firebaseUid!, dto.companyId, dto.branchId, id, dto.roleId),
     );
   }
 

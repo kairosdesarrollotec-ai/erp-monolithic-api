@@ -45,6 +45,15 @@ import { RecordHolderNotificationHandler } from '../../application/commands/reco
 import { RecordHolderNotificationCommand } from '../../application/commands/record-holder-notification.command';
 import { GetReturnHandler } from '../../application/queries/get-return.handler';
 import { GetReturnQuery } from '../../application/queries/get-return.query';
+import { GetDepositReviewHandler } from '../../application/queries/get-deposit-review.handler';
+import { GetDepositReviewQuery } from '../../application/queries/get-deposit-review.query';
+import { CompleteDepositReviewHandler } from '../../application/commands/complete-deposit-review.handler';
+import { CompleteDepositReviewCommand } from '../../application/commands/complete-deposit-review.command';
+import { RegisterManualDeductionHandler } from '../../application/commands/register-manual-deduction.handler';
+import { RegisterManualDeductionCommand } from '../../application/commands/register-manual-deduction.command';
+import { CompleteDepositReviewDto } from './dto/complete-deposit-review.dto';
+import { RegisterManualDeductionDto } from './dto/register-manual-deduction.dto';
+import { DepositManualDeductionItemResponse, DepositReviewResponse } from './dto/deposit-review.response';
 import { GetCosmeticTariffHandler } from '../../application/queries/get-cosmetic-tariff.handler';
 import { GetCosmeticTariffQuery } from '../../application/queries/get-cosmetic-tariff.query';
 import { ListReturnsHandler } from '../../application/queries/list-returns.handler';
@@ -148,6 +157,9 @@ export class ReturnsController {
     private readonly registerReminder: RegisterReturnReminderHandler,
     private readonly listReminders: ListReturnRemindersHandler,
     private readonly listAlerts: ListReturnAlertsHandler,
+    private readonly getDepositReview: GetDepositReviewHandler,
+    private readonly completeDepositReview: CompleteDepositReviewHandler,
+    private readonly registerManualDeduction: RegisterManualDeductionHandler,
   ) {}
 
   @Post()
@@ -473,6 +485,62 @@ export class ReturnsController {
       ),
     );
     return toReturnResponse(updated);
+  }
+
+  /** Duodécima tanda (BR-DEV-GAR-003 / 007): estado de la revisión previa de garantía, calculado en el servidor. */
+  @Get(':id/deposit-review')
+  async depositReview(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ReturnScopeQueryDto,
+  ): Promise<DepositReviewResponse> {
+    return this.getDepositReview.execute(new GetDepositReviewQuery(id, req.firebaseUid!, query.companyId, query.branchId));
+  }
+
+  /** Duodécima tanda (BR-DEV-GAR-004 / 005): registro formal de la revisión previa; exige RETURN.REVIEW_DEPOSIT_RELEASE. */
+  @Post(':id/commands/complete-deposit-review')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async completeDepositReviewCommand(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CompleteDepositReviewDto,
+    @Headers('if-match') ifMatch: string,
+  ): Promise<DepositReviewResponse> {
+    return this.completeDepositReview.execute(
+      new CompleteDepositReviewCommand(
+        id,
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        parseVersionIfMatch(ifMatch),
+        dto.manualAnswers.map((a) => ({ checkKey: a.checkKey, applies: a.applies, amount: a.amount ?? null, reason: a.reason ?? null })),
+        dto.notes,
+      ),
+    );
+  }
+
+  /** Duodécima tanda (BR-DEV-GAR-006): descuento manual sobre la garantía (limpieza, llanta, otros). */
+  @Post(':id/commands/register-manual-deduction')
+  @UseInterceptors(IdempotencyInterceptor)
+  async registerManualDeductionCommand(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RegisterManualDeductionDto,
+    @Headers('if-match') ifMatch: string,
+  ): Promise<DepositManualDeductionItemResponse> {
+    return this.registerManualDeduction.execute(
+      new RegisterManualDeductionCommand(
+        id,
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        parseVersionIfMatch(ifMatch),
+        dto.type,
+        dto.amount,
+        dto.reason,
+      ),
+    );
   }
 
   /** DEC-DEV-FUEL-PENALTY-001 (BDD-04 §9.6.1): multa por combustible faltante manual / ajustada. */

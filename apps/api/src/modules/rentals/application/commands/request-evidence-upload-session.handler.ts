@@ -4,7 +4,8 @@ import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../domain/alcohol-test-result';
-import { RentalStateConflictError } from '../../domain/rental-errors';
+import { EvidenceVideoLimitReachedError, MAX_EVIDENCE_VIDEOS, RentalStateConflictError } from '../../domain/rental-errors';
+import { RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
 import { RequestEvidenceUploadSessionCommand } from './request-evidence-upload-session.command';
 
 // ALQ-09 / BR-INS-003 / BR-INS-004 - mismos limites de tamano que Fleet
@@ -21,6 +22,7 @@ export class RequestEvidenceUploadSessionHandler {
     private readonly rentals: RentalRepositoryPort,
     private readonly workContext: WorkContextAuthorizationService,
     private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly evidence: RentalEvidenceRepositoryPort,
   ) {}
 
   async execute(
@@ -55,6 +57,14 @@ export class RequestEvidenceUploadSessionHandler {
     const allowedStatus = command.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE ? 'VALIDATION' : 'PENDING_DELIVERY';
     if (rental.status !== allowedStatus) {
       throw new RentalStateConflictError('subir evidencia de entrega en', rental.status);
+    }
+
+    // BR-INS-002/003: tope de 3 videos por checklist, validado en servidor (no solo en la UI).
+    if (command.type === 'VIDEO') {
+      const counts = await this.evidence.countByType(command.rentalId, scope);
+      if (counts.videos >= MAX_EVIDENCE_VIDEOS) {
+        throw new EvidenceVideoLimitReachedError();
+      }
     }
 
     return this.storage.generateSignedUploadUrl({

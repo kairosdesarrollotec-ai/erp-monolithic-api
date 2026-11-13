@@ -13,6 +13,7 @@ import { UpdateReservationDepositPolicyDto } from './dto/update-reservation-depo
 import { SaveRolePermissionMatrixDto } from './dto/save-role-permission-matrix.dto';
 import { SaveNotificationTemplateDto } from './dto/save-notification-template.dto';
 import { DeactivateAssignmentDto } from './dto/deactivate-assignment.dto';
+import { ChangeUserRoleDto } from './dto/change-user-role.dto';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { RenameRoleDto } from './dto/rename-role.dto';
 import { DeactivateRoleDto } from './dto/deactivate-role.dto';
@@ -126,6 +127,13 @@ describe('Contrato OpenAPI admin.yaml vs backend', () => {
   it('DeactivateAssignmentDto: mismos campos que el body inline de /admin/assignments/{id}/deactivate', () => {
     const inlineBody = spec.paths['/admin/assignments/{id}/deactivate'].post.requestBody.content['application/json'].schema;
     const fields = dtoFields(DeactivateAssignmentDto as new () => unknown);
+    expect(Object.keys(inlineBody.properties).sort()).toEqual(fields.all);
+    expect([...inlineBody.required].sort()).toEqual(fields.required);
+  });
+
+  it('ChangeUserRoleDto: mismos campos que el body inline de /admin/assignments/{id}/change-role', () => {
+    const inlineBody = spec.paths['/admin/assignments/{id}/change-role'].post.requestBody.content['application/json'].schema;
+    const fields = dtoFields(ChangeUserRoleDto as new () => unknown);
     expect(Object.keys(inlineBody.properties).sort()).toEqual(fields.all);
     expect([...inlineBody.required].sort()).toEqual(fields.required);
   });

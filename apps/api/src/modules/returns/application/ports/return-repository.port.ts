@@ -11,6 +11,7 @@ import {
 } from '../../domain/return-status';
 import type { ReturnReminderStatus } from '../../domain/return-reminder';
 import type { ReturnAlerts } from '../../domain/return-alerts';
+import type { FuelPenaltyBreakdown } from '../../domain/return-fuel-breakdown';
 import type { LatenessExtensionInfo, ReturnLateness, ReturnLatenessCharge } from '../../domain/return-lateness';
 
 export interface ReturnScope {
@@ -136,6 +137,8 @@ export interface ReturnRecord {
   lateness?: ReturnLateness | null;
   /** Cargo sugerido/calculado para el retraso; solo lo pueblan las consultas. */
   latenessCharge?: ReturnLatenessCharge | null;
+  /** O-69: desglose de la multa de combustible (líneas x precio por línea); solo lo puebla GET detalle. */
+  fuelPenaltyBreakdown?: FuelPenaltyBreakdown | null;
   /** Tarifa de penalidad por combustible por línea faltante del vehículo */
   vehicleFuelPenaltyPerLine?: number | null;
   mechanicReportAccepted?: boolean | null;
@@ -298,6 +301,13 @@ export abstract class ReturnRepositoryPort {
   abstract addDamage(input: AddDamageInput, tx?: Prisma.TransactionClient): Promise<ReturnDamageRecord>;
   abstract addImmobilizationCharge(input: AddImmobilizationChargeInput, tx?: Prisma.TransactionClient): Promise<ImmobilizationChargeRecord>;
   abstract addEvidence(input: AddEvidenceInput, tx?: Prisma.TransactionClient): Promise<ReturnEvidenceRecord>;
+  /** O-67: busca una evidencia ya registrada con ese objectUrl en la devolucion (idempotencia ante reintentos del cliente). */
+  abstract findEvidenceByObjectUrl(
+    returnId: string,
+    objectUrl: string,
+    scope: ReturnScope,
+    tx?: Prisma.TransactionClient,
+  ): Promise<ReturnEvidenceRecord | null>;
   abstract listEvidences(returnId: string, scope: ReturnScope): Promise<ReturnEvidenceRecord[]>;
   /** Elimina una evidencia de la devolucion dentro del scope; devuelve false si no existia. */
   abstract deleteEvidence(returnId: string, evidenceId: string, scope: ReturnScope, tx?: Prisma.TransactionClient): Promise<boolean>;

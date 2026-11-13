@@ -122,7 +122,25 @@ export interface DemoDataset {
   rentalContracts: Prisma.RentalContractCreateManyInput[];
   rentalDeposits: Prisma.RentalDepositCreateManyInput[];
   notaryEvaluations: Prisma.NotaryEvaluationCreateManyInput[];
+  expenseCategories: Prisma.ExpenseCategoryCreateManyInput[];
+  expenses: Prisma.ExpenseCreateManyInput[];
 }
+
+/** Categorías iniciales de gasto (Duodécima tanda: Bloque G / BR-GAS-001..008 / sección 1.3). */
+export const DEMO_EXPENSE_CATEGORIES: ReadonlyArray<{
+  code: string;
+  name: string;
+  group: 'SERVICIOS_BASICOS' | 'MANTENIMIENTO_VEHICULO' | 'OTROS';
+  requiresVehicle: boolean;
+}> = [
+  { code: 'LUZ', name: 'Luz', group: 'SERVICIOS_BASICOS', requiresVehicle: false },
+  { code: 'AGUA', name: 'Agua', group: 'SERVICIOS_BASICOS', requiresVehicle: false },
+  { code: 'COMBUSTIBLE', name: 'Combustible', group: 'MANTENIMIENTO_VEHICULO', requiresVehicle: true },
+  { code: 'REPUESTOS', name: 'Repuestos', group: 'MANTENIMIENTO_VEHICULO', requiresVehicle: true },
+  { code: 'TALLER_MECANICO', name: 'Taller mecánico y mano de obra', group: 'MANTENIMIENTO_VEHICULO', requiresVehicle: true },
+  { code: 'ENVIO_REPUESTOS', name: 'Envío de repuestos', group: 'MANTENIMIENTO_VEHICULO', requiresVehicle: true },
+  { code: 'OTROS_GASTOS', name: 'Otros gastos', group: 'OTROS', requiresVehicle: false },
+];
 
 /** Catalogo H-02 de VeloxRent (mismo contenido que DEFAULT_HR_AREAS: migraciones 20261019000900 + 20261021010001). */
 export const DEMO_HR_AREAS: ReadonlyArray<{ code: string; name: string; description: string; sortOrder: number }> = [
@@ -278,5 +296,123 @@ export function buildDemoDataset(ctx: DemoContext): DemoDataset {
     { id: id('notary-contracting'), rentalId: rentContractingId, policyVersion: 1, result: 'DOUBLE_DEPOSIT', reason: 'DEMO: cliente nuevo o sin validación biométrica completa; aplica doble depósito de garantía.' },
   ];
 
-  return { hrAreas, customers, vehicles, employees, templates, inquiries, reservations, vehicleCommitments, rentals, rentalParties, rentalContracts, rentalDeposits, notaryEvaluations };
+  const expenseCategories: Prisma.ExpenseCategoryCreateManyInput[] = DEMO_EXPENSE_CATEGORIES.map((c) => ({
+    id: id(`exp-cat-${c.code.toLowerCase()}`),
+    ...scope,
+    code: c.code,
+    name: c.name,
+    group: c.group,
+    requiresVehicle: c.requiresVehicle,
+    active: true,
+    createdBy: DEMO_ACTOR,
+    updatedBy: DEMO_ACTOR,
+  }));
+
+  const expenseBase = {
+    ...scope,
+    branchId,
+    currency: 'PEN',
+    createdBy: DEMO_ACTOR,
+    updatedBy: DEMO_ACTOR,
+    version: 1,
+  };
+
+  const expenses: Prisma.ExpenseCreateManyInput[] = [
+    {
+      id: id('exp-1-luz'),
+      ...expenseBase,
+      categoryId: id('exp-cat-luz'),
+      expenseDate: limaCalendarDate(addDays(now, -5)),
+      amount: '180.50',
+      provider: 'Electrocentro S.A.',
+      description: 'DEMO Pago de recibo de luz del local central',
+      vehicleId: null,
+      voucherDocumentId: demoId(companyId, 'voucher-luz'),
+      voucherFileType: 'image/jpeg',
+      paymentMethod: 'EFECTIVO',
+      paymentOperationNumber: 'REC-00123',
+      status: 'ACTIVE',
+    },
+    {
+      id: id('exp-2-agua'),
+      ...expenseBase,
+      categoryId: id('exp-cat-agua'),
+      expenseDate: limaCalendarDate(addDays(now, -4)),
+      amount: '65.20',
+      provider: 'Sedam Huancayo',
+      description: 'DEMO Pago de servicio de agua potable sede principal',
+      vehicleId: null,
+      voucherDocumentId: demoId(companyId, 'voucher-agua'),
+      voucherFileType: 'application/pdf',
+      paymentMethod: 'TRANSFERENCIA',
+      paymentOperationNumber: 'OP-44912',
+      status: 'ACTIVE',
+    },
+    {
+      id: id('exp-3-combustible'),
+      ...expenseBase,
+      categoryId: id('exp-cat-combustible'),
+      expenseDate: limaCalendarDate(addDays(now, -3)),
+      amount: '150.00',
+      provider: 'Estación de Servicios Primax',
+      description: 'DEMO Combustible tanque lleno para entrega de camioneta Hilux',
+      vehicleId: id('veh-hilux-active'),
+      voucherDocumentId: demoId(companyId, 'voucher-combustible'),
+      voucherFileType: 'image/jpeg',
+      paymentMethod: 'YAPE',
+      paymentOperationNumber: 'YAP-9921',
+      status: 'ACTIVE',
+    },
+    {
+      id: id('exp-4-taller'),
+      ...expenseBase,
+      categoryId: id('exp-cat-taller_mecanico'),
+      expenseDate: limaCalendarDate(addDays(now, -2)),
+      amount: '420.00',
+      provider: 'Taller Mecánico San Cristóbal',
+      description: 'DEMO Mantenimiento preventivo de frenos y afinamiento Picanto',
+      vehicleId: id('veh-picanto-late'),
+      voucherDocumentId: demoId(companyId, 'voucher-taller'),
+      voucherFileType: 'application/pdf',
+      paymentMethod: 'TRANSFERENCIA',
+      paymentOperationNumber: 'OP-88210',
+      status: 'ACTIVE',
+    },
+    {
+      id: id('exp-5-otros'),
+      ...expenseBase,
+      categoryId: id('exp-cat-otros_gastos'),
+      expenseDate: limaCalendarDate(addDays(now, -1)),
+      amount: '45.00',
+      provider: 'Librería y Útiles Huancayo',
+      description: 'DEMO Compra de archivadores y papel bond para expedientes',
+      vehicleId: null,
+      voucherDocumentId: demoId(companyId, 'voucher-utiles'),
+      voucherFileType: 'image/png',
+      paymentMethod: 'EFECTIVO',
+      paymentOperationNumber: 'BV-0051',
+      status: 'ACTIVE',
+    },
+    {
+      id: id('exp-6-repuestos-voided'),
+      ...expenseBase,
+      categoryId: id('exp-cat-repuestos'),
+      expenseDate: limaCalendarDate(now),
+      amount: '250.00',
+      provider: 'Repuestos Automotrices El Inca',
+      description: 'DEMO Compra de amortiguadores delanteros Tucson',
+      vehicleId: id('veh-tucson-driver'),
+      voucherDocumentId: demoId(companyId, 'voucher-repuestos'),
+      voucherFileType: 'image/jpeg',
+      paymentMethod: 'POS',
+      paymentOperationNumber: 'POS-7712',
+      status: 'VOIDED',
+      voidReason: 'DEMO: Comprobante digitado por error; se registró con número de operación duplicado',
+      voidedBy: DEMO_ACTOR,
+      voidedAt: now,
+      version: 2,
+    },
+  ];
+
+  return { hrAreas, customers, vehicles, employees, templates, inquiries, reservations, vehicleCommitments, rentals, rentalParties, rentalContracts, rentalDeposits, notaryEvaluations, expenseCategories, expenses };
 }

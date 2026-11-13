@@ -45,6 +45,14 @@ export abstract class RentalEvidenceRepositoryPort {
     tx?: Prisma.TransactionClient,
   ): Promise<RentalEvidenceCounts>;
 
+  /** O-67: busca una evidencia ya registrada con ese objectUrl en el alquiler (idempotencia ante reintentos del cliente). */
+  abstract findByObjectUrl(
+    rentalId: string,
+    objectUrl: string,
+    scope: RentalScope,
+    tx?: Prisma.TransactionClient,
+  ): Promise<RentalEvidenceRecord | null>;
+
   abstract list(rentalId: string, scope: RentalScope): Promise<RentalEvidenceRecord[]>;
 
   /** Elimina una evidencia del alquiler dentro del scope; devuelve false si no existia. */

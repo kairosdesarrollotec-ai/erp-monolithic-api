@@ -8,15 +8,23 @@ function build() {
   const getOperationalKpis = { execute: jest.fn().mockResolvedValue({}) };
   const getFinancialKpis = { execute: jest.fn().mockResolvedValue({}) };
   const exportReport = { execute: jest.fn().mockResolvedValue({ csv: 'a', filename: 'f.csv' }) };
-  const controller = new ReportingController(getOperationalKpis as any, getFinancialKpis as any, exportReport as any);
+  const getRentalControl = { execute: jest.fn().mockResolvedValue({ totalCount: 0, items: [] }) };
+  const getVehicleMonthly = { execute: jest.fn().mockResolvedValue({ totalVehicles: 0, vehicles: [] }) };
+  const controller = new ReportingController(
+    getOperationalKpis as any,
+    getFinancialKpis as any,
+    exportReport as any,
+    getRentalControl as any,
+    getVehicleMonthly as any,
+  );
   const req = { firebaseUid: 'uid-1' } as any;
-  return { controller, req, getOperationalKpis, getFinancialKpis, exportReport };
+  return { controller, req, getOperationalKpis, getFinancialKpis, exportReport, getRentalControl, getVehicleMonthly };
 }
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
 const BRANCH = '22222222-2222-4222-8222-222222222222';
 
-describe('ReportingController — filtros de fecha', () => {
+describe('ReportingController — filtros de fecha y rutas', () => {
   it('financial: dateTo date-only incluye todo el día de Lima', async () => {
     const { controller, req, getFinancialKpis } = build();
     await controller.financial(req, { companyId: COMPANY, branchId: BRANCH, dateFrom: '2026-10-01', dateTo: '2026-10-11' });
@@ -55,5 +63,25 @@ describe('ReportingController — filtros de fecha', () => {
     expect(q.dateTo.toISOString()).toBe('2026-10-12T04:59:59.999Z');
     expect(q.type).toBe('combined');
     expect(res.setHeader).toHaveBeenCalledWith('Content-Disposition', 'attachment; filename="f.csv"');
+  });
+
+  it('rental-control: delega a GetRentalControlHandler con mes y contexto', async () => {
+    const { controller, req, getRentalControl } = build();
+    await controller.rentalControl(req, { companyId: COMPANY, branchId: BRANCH, month: '2026-10' });
+    const q = getRentalControl.execute.mock.calls[0][0];
+    expect(q.firebaseUid).toBe('uid-1');
+    expect(q.companyId).toBe(COMPANY);
+    expect(q.branchId).toBe(BRANCH);
+    expect(q.month).toBe('2026-10');
+  });
+
+  it('vehicle-monthly: delega a GetVehicleMonthlyHandler con mes y contexto', async () => {
+    const { controller, req, getVehicleMonthly } = build();
+    await controller.vehicleMonthly(req, { companyId: COMPANY, branchId: BRANCH, month: '2026-10' });
+    const q = getVehicleMonthly.execute.mock.calls[0][0];
+    expect(q.firebaseUid).toBe('uid-1');
+    expect(q.companyId).toBe(COMPANY);
+    expect(q.branchId).toBe(BRANCH);
+    expect(q.month).toBe('2026-10');
   });
 });

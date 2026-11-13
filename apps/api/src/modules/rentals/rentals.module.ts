@@ -26,6 +26,7 @@ import { AuthorizeExtensionHandler } from './application/commands/authorize-exte
 import { RejectExtensionHandler } from './application/commands/reject-extension.handler';
 import { ReportExtensionBreachHandler } from './application/commands/report-extension-breach.handler';
 import { GetRentalHandler } from './application/queries/get-rental.handler';
+import { GetRentalFileHandler } from './application/queries/get-rental-file.handler';
 import { ListRentalsHandler } from './application/queries/list-rentals.handler';
 import { GetContractTemplateHandler } from './application/queries/get-contract-template.handler';
 import { ContractTemplateResolver } from './application/services/contract-template-resolver';
@@ -92,6 +93,7 @@ import { PrismaAirportServiceRepository } from '../reservations/infrastructure/p
     RejectExtensionHandler,
     ReportExtensionBreachHandler,
     GetRentalHandler,
+    GetRentalFileHandler,
     ListRentalsHandler,
     GetContractTemplateHandler,
     ContractTemplateResolver,
