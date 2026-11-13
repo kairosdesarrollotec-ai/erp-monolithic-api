@@ -46,7 +46,7 @@ CREATE TABLE "expenses" (
     "category_id" TEXT NOT NULL,
     "expense_date" DATE NOT NULL,
     "amount" DECIMAL(10, 2) NOT NULL,
-    "currency" VARCHAR(3) NOT NULL DEFAULT 'PEN',
+    "currency" CHAR(3) NOT NULL DEFAULT 'PEN',
     "provider" VARCHAR(150),
     "description" TEXT NOT NULL,
     "vehicle_id" TEXT,
@@ -194,7 +194,7 @@ ALTER TABLE "deposit_manual_deductions"
     CHECK (char_length("reason") >= 3);
 
 ALTER TABLE "deposit_manual_deductions"
-    ADD CONSTRAINT "deposit_manual_deductions_operating_company_id_organization_id_fkey"
+    ADD CONSTRAINT "deposit_manual_deductions_operating_company_id_organizatio_fkey"
     FOREIGN KEY ("operating_company_id", "organization_id")
     REFERENCES "companies"("id", "organization_id")
     ON DELETE RESTRICT ON UPDATE CASCADE;
