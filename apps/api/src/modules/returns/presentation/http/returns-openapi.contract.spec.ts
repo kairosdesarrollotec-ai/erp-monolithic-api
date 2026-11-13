@@ -148,13 +148,13 @@ function controllerRoutes() {
 describe('Contrato OpenAPI returns.yaml vs backend', () => {
   const routes = controllerRoutes();
 
-  it('cada ruta del controller existe en OpenAPI y viceversa (27 operaciones)', () => {
+  it('cada ruta del controller existe en OpenAPI y viceversa (30 operaciones)', () => {
     const fromController = routes.map((r) => `${r.method} ${r.openApiPath}`).sort();
     const fromSpec = Object.entries(spec.paths)
       .flatMap(([p, ops]: [string, any]) => Object.keys(ops).map((m) => `${m} ${p}`))
       .sort();
     expect(fromController).toEqual(fromSpec);
-    expect(fromSpec).toHaveLength(27);
+    expect(fromSpec).toHaveLength(30);
   });
 
   it('el código de exito declarado en OpenAPI es el que devuelve NestJS', () => {
@@ -173,7 +173,7 @@ describe('Contrato OpenAPI returns.yaml vs backend', () => {
 
   it('todo comando POST (/commands/) declara If-Match obligatorio y respuestas 428 + 412', () => {
     const commandRoutes = routes.filter((r) => r.method === 'post' && r.openApiPath.includes('/commands/'));
-    expect(commandRoutes).toHaveLength(13);
+    expect(commandRoutes).toHaveLength(15);
     for (const route of commandRoutes) {
       const op: Operation = spec.paths[route.openApiPath][route.method];
       const headerParams = (op.parameters ?? []).map(deref).filter((p: any) => p.in === 'header');
@@ -247,7 +247,7 @@ describe('Contrato OpenAPI returns.yaml vs backend', () => {
   });
 
   it('1.15.0: register-alcohol-test documenta 422 ALCOHOL_TEST_PHOTO_REQUIRED y register-late-charge es 200 idempotente con If-Match', () => {
-    expect(spec.info.version).toBe('1.15.0');
+    expect(spec.info.version).toBe('1.16.0');
     const alcohol: Operation = spec.paths['/returns/{id}/commands/register-alcohol-test'].post;
     expect(JSON.stringify(alcohol.responses['422'])).toContain('ALCOHOL_TEST_PHOTO_REQUIRED');
     const op: Operation = spec.paths['/returns/{id}/commands/register-late-charge'].post;
@@ -634,7 +634,7 @@ describe('Contrato OpenAPI returns.yaml vs backend', () => {
   });
 
   it('contrato 1.14.0/1.15.0: verificación de identidad obligatoria en recepción provisional (SC-DEV-001, HU-03)', () => {
-    expect(spec.info.version).toBe('1.15.0');
+    expect(spec.info.version).toBe('1.16.0');
     const receiveProps = spec.components.schemas.ReceiveProvisionalRequest.properties;
     expect(receiveProps).toHaveProperty('identityVerified');
     expect(receiveProps).toHaveProperty('identityDocumentType');

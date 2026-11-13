@@ -55,7 +55,7 @@ export class PrismaReturnDepositSettlementPersistence implements ReturnDepositSe
         })),
       });
     }
-    await tx.rentalDeposit.update({ where: { id: deposit.id }, data: { status: input.status } });
+    await tx.rentalDeposit.update({ where: { id: deposit.id }, data: { status: input.status, closedAt: new Date() } });
     return { applied: true };
   }
 }

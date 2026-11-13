@@ -72,6 +72,10 @@ import { RecordZoneMarksHandler } from './application/commands/record-zone-marks
 import { ListZoneMarksHandler } from './application/queries/list-zone-marks.handler';
 import { ReturnZoneMarkRepositoryPort } from './application/ports/return-zone-mark-repository.port';
 import { PrismaReturnZoneMarkPersistence } from './infrastructure/persistence/prisma-return-zone-mark.persistence';
+import { DepositReviewService } from './application/services/deposit-review.service';
+import { GetDepositReviewHandler } from './application/queries/get-deposit-review.handler';
+import { CompleteDepositReviewHandler } from './application/commands/complete-deposit-review.handler';
+import { RegisterManualDeductionHandler } from './application/commands/register-manual-deduction.handler';
 import { GetResponsibilityTemplateHandler } from './application/queries/get-responsibility-template.handler';
 
 /**
@@ -110,6 +114,10 @@ import { GetResponsibilityTemplateHandler } from './application/queries/get-resp
     ListReturnsHandler,
     ListReturnEvidenceHandler,
     GetResponsibilityTemplateHandler,
+    DepositReviewService,
+    GetDepositReviewHandler,
+    CompleteDepositReviewHandler,
+    RegisterManualDeductionHandler,
     GenerateDueReturnRemindersHandler,
     RegisterReturnReminderHandler,
     ListReturnRemindersHandler,

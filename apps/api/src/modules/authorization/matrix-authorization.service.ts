@@ -76,6 +76,7 @@ export class MatrixAuthorizationService {
       else if (module === 'FLEET') entityName = 'un Vehículo';
       else if (module === 'CUSTOMER') entityName = 'un Cliente';
       else if (module === 'TEMPLATE') entityName = 'una Plantilla';
+      else if (module === 'EXPENSE') entityName = 'un Gasto';
       throw new ForbiddenException({
         code: 'ROLE_NOT_ALLOWED',
         detail: `Tu rol no tiene permiso para realizar la accion ${action} sobre ${entityName} segun la matriz de permisos vigente (version ${version}).`,

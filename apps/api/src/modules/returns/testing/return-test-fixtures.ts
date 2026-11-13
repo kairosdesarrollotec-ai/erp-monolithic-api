@@ -329,6 +329,7 @@ export function buildDeps(
     recordRecruitmentEvent: jest.fn().mockResolvedValue(undefined),
     recordHrAdministrationEvent: jest.fn().mockResolvedValue(undefined),
     recordPaymentEvent: jest.fn().mockResolvedValue(undefined),
+    recordExpenseEvent: jest.fn().mockResolvedValue(undefined),
     recordFleetEvent: jest.fn().mockResolvedValue(undefined),
     recordEvidenceDeletionEvent: jest.fn().mockResolvedValue(undefined),
   };

@@ -1,8 +1,17 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP — Reporting API
-  version: 0.4.0
+  version: 0.5.0
   description: >
+    0.5.0 — Especificación — Duodécima tanda: Bloques G y E (Reportes).
+    (1) Ampliación del informe financiero (GET /reporting/financial) con el bloque
+    `expenses` (total de gastos activos, desglose por categoría y por vehículo, y balance
+    referencial de ingresos menos gastos; BR-GAS-009/010).
+    (2) Dos endpoints de controles mensuales generados automáticamente (BR-EXP-006..009):
+    GET /reporting/rental-control (control interno del mes) y GET /reporting/vehicle-monthly
+    (resumen mensual por vehículo), con soporte para formato JSON y exportación CSV.
+    Permisos requeridos: REPORT.READ_FINANCIAL, REPORT.READ_OPERATIONAL, REPORT.EXPORT.
+
     0.3.0 — Filtros de rango de fechas `dateFrom`/`dateTo` (REP-01, BR-REP-005,
     DEC-TZ-LIMA-001). Ambos son `YYYY-MM-DD` (día de calendario de America/Lima) y el
     rango es INCLUSIVO en sus dos extremos: `dateFrom` = 00:00:00.000 Lima de ese día y
@@ -127,11 +136,11 @@ paths:
   /reporting/export:
     get:
       operationId: exportReport
-      summary: Exportar datos del período en CSV (REP-01)
+      summary: Exportar datos en CSV (REP-01, spec 1.6 y 2.6)
       description: >
         Requiere permiso REPORT.EXPORT.
-        Genera un archivo CSV con los datos operativos y financieros
-        del período. Rango máximo 90 días (BR-REP-005).
+        Genera un archivo CSV con los datos operativos, financieros (incluyendo gastos activos, categorías y vehículos, BR-GAS-009/010),
+        control interno de alquileres o resumen mensual de vehículos. Rango máximo 90 días (BR-REP-005).
         El Content-Type de la respuesta es text/csv.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -149,12 +158,17 @@ paths:
           description: >
             Fin del período, inclusivo (YYYY-MM-DD = 23:59:59.999 America/Lima: el día completo).
             Máx. 90 días calendario inclusivos desde dateFrom (dateTo - dateFrom <= 89).
+        - name: month
+          in: query
+          required: false
+          schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', example: '2026-10' }
+          description: Mes para exportación de rental_control o vehicle_monthly (YYYY-MM).
         - name: type
           in: query
           required: false
           schema:
             type: string
-            enum: [operational, financial, combined]
+            enum: [operational, financial, combined, rental_control, vehicle_monthly]
             default: combined
       responses:
         '200':
@@ -178,6 +192,72 @@ paths:
               schema: { $ref: '#/components/schemas/ReportingError' }
         '401': { description: Token ausente o inválido }
         '403': { description: Permiso REPORT.EXPORT requerido }
+        '500': { description: Error interno del servidor }
+
+  /reporting/rental-control:
+    get:
+      operationId: getRentalControlReport
+      summary: Control interno mensual de alquileres (EXP-02, BR-EXP-006, SC-EXP-002.01)
+      description: >
+        Requiere permiso REPORT.READ_OPERATIONAL.
+        Genera la lista mensual de alquileres en JSON con: código, vehículo, cliente, documento, contacto,
+        días, fecha/hora salida y retorno, costos, medio de pago, comprobantes, plan y observaciones.
+        La exportación a CSV se realiza vía /reporting/export?type=rental_control con REPORT.EXPORT.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: false, schema: { type: string, format: uuid } }
+        - name: month
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', example: '2026-10' }
+          description: Mes del reporte en formato YYYY-MM (America/Lima).
+      responses:
+        '200':
+          description: Reporte de control interno mensual
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RentalControlResponse' }
+        '400':
+          description: Parámetros inválidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportingError' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso REPORT.READ_OPERATIONAL requerido }
+        '500': { description: Error interno del servidor }
+
+  /reporting/vehicle-monthly:
+    get:
+      operationId: getVehicleMonthlyReport
+      summary: Resumen mensual por vehículo (EXP-02, BR-EXP-007, SC-EXP-002.02)
+      description: >
+        Requiere permiso REPORT.READ_OPERATIONAL.
+        Agrupa por cada vehículo de la flota sus alquileres del mes en JSON con fechas de salida y devolución,
+        cliente, plan y observaciones. Los vehículos sin alquiler aparecen en la lista con rentals vacío.
+        La exportación a CSV se realiza vía /reporting/export?type=vehicle_monthly con REPORT.EXPORT.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: false, schema: { type: string, format: uuid } }
+        - name: month
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[0-9]{4}-[0-9]{2}$', example: '2026-10' }
+          description: Mes del reporte en formato YYYY-MM (America/Lima).
+      responses:
+        '200':
+          description: Resumen mensual por vehículo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VehicleMonthlySummaryResponse' }
+        '400':
+          description: Parámetros inválidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportingError' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso REPORT.READ_OPERATIONAL requerido }
         '500': { description: Error interno del servidor }
 
 components:
@@ -266,7 +346,7 @@ components:
 
     FinancialKpisResponse:
       type: object
-      required: [companyId, dateFrom, dateTo, kpis, generatedAt]
+      required: [companyId, dateFrom, dateTo, kpis, expenses, generatedAt]
       properties:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid, nullable: true }
@@ -312,4 +392,164 @@ components:
               format: float
               description: depositsRetained + depositsPartiallyRetained
               example: 1450.00
+        expenses:
+          $ref: '#/components/schemas/FinancialExpensesBlock'
         generatedAt: { type: string, format: date-time }
+
+    FinancialExpensesBlock:
+      type: object
+      required: [totalExpenses, byCategory, byVehicle, netIncomeReferential]
+      description: Bloque de gastos operativos del período y balance referencial (BR-GAS-009/010)
+      properties:
+        totalExpenses:
+          type: number
+          format: float
+          description: Total de gastos activos en el período (excluye anulados)
+          example: 3450.50
+        byCategory:
+          type: array
+          description: >
+            Desglose de gastos activos por categoría. La categoría virtual «Trámite notarial»
+            (proveniente de company_expenses según BR-GAS-010) se incluye aquí clasificada con group OTROS.
+          items:
+            type: object
+            required: [categoryId, categoryName, group, amount, count]
+            properties:
+              categoryId: { type: string, format: uuid }
+              categoryName: { type: string, example: Combustible }
+              group: { type: string, enum: [SERVICIOS_BASICOS, MANTENIMIENTO_VEHICULO, OTROS] }
+              amount: { type: number, format: float, example: 1250.00 }
+              count: { type: integer, example: 5 }
+        byVehicle:
+          type: array
+          description: Desglose de gastos por vehículo
+          items:
+            type: object
+            required: [vehicleId, vehiclePlate, amount, count]
+            properties:
+              vehicleId: { type: string, format: uuid }
+              vehiclePlate: { type: string, example: Z7A-434 }
+              amount: { type: number, format: float, example: 850.00 }
+              count: { type: integer, example: 3 }
+        netIncomeReferential:
+          type: number
+          format: float
+          description: Ingresos por alquiler menos gastos activos del período (referencial)
+          example: 15049.50
+
+    RentalControlItem:
+      type: object
+      required:
+        - rentalId
+        - code
+        - vehicleId
+        - vehiclePlate
+        - vehicleModel
+        - customerId
+        - customerName
+        - customerDocumentNumber
+        - customerContact
+        - daysCount
+        - startAt
+        - endAt
+        - rentalAmount
+        - depositAmount
+        - totalCost
+        - paymentMethod
+        - voucherUrls
+        - planName
+      properties:
+        rentalId: { type: string, format: uuid }
+        code: { type: string, example: ALQ-1203 }
+        vehicleId: { type: string, format: uuid }
+        vehiclePlate: { type: string, example: Z7A-434 }
+        vehicleModel: { type: string, example: Chevrolet Spin }
+        customerId: { type: string, format: uuid }
+        customerName: { type: string, example: Juan Pérez }
+        customerDocumentNumber: { type: string, example: '44556677' }
+        customerContact: { type: string, example: '+51966123456' }
+        daysCount: { type: integer, example: 3 }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        rentalAmount: { type: number, format: float, example: 450.00 }
+        depositAmount: { type: number, format: float, example: 1500.00 }
+        depositedAmount:
+          type: number
+          format: float
+          nullable: true
+          description: Suma de pagos de garantía efectivamente validados del alquiler (BR-DEV-GAR-001)
+          example: 1500.00
+        totalCost: { type: number, format: float, example: 450.00 }
+        paymentMethod: { type: string, example: TRANSFERENCIA }
+        voucherUrls:
+          type: array
+          items: { type: string, format: uri }
+        planName: { type: string, example: Plan Diario Libre }
+        receiptsValidated:
+          type: boolean
+          nullable: true
+          description: true si los comprobantes de alquiler y de garantía están registrados y validados (BR-DEV-GAR-003)
+          example: true
+        evidenceComplete:
+          type: boolean
+          nullable: true
+          description: true si las evidencias del alquiler están completas
+          example: true
+        damagesResolved:
+          type: boolean
+          nullable: true
+          description: true si los daños de devolución están resueltos
+          example: true
+        observations: { type: string, nullable: true }
+
+    RentalControlResponse:
+      type: object
+      required: [companyId, month, generatedAt, totalCount, items]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid, nullable: true }
+        month: { type: string, example: '2026-10' }
+        generatedAt: { type: string, format: date-time }
+        totalCount: { type: integer, example: 25 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/RentalControlItem' }
+
+    VehicleMonthlyRentalItem:
+      type: object
+      required: [rentalId, code, customerName, startAt, endAt, planName]
+      properties:
+        rentalId: { type: string, format: uuid }
+        code: { type: string, example: ALQ-1203 }
+        customerName: { type: string, example: Juan Pérez }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        actualReturnAt: { type: string, format: date-time, nullable: true }
+        planName: { type: string, example: Plan Diario }
+        observations: { type: string, nullable: true }
+
+    VehicleMonthlyItem:
+      type: object
+      required: [vehicleId, plate, brand, model, rentalsCount, rentals]
+      properties:
+        vehicleId: { type: string, format: uuid }
+        plate: { type: string, example: Z7A-434 }
+        brand: { type: string, example: Chevrolet }
+        model: { type: string, example: Spin }
+        rentalsCount: { type: integer, example: 2 }
+        rentals:
+          type: array
+          items: { $ref: '#/components/schemas/VehicleMonthlyRentalItem' }
+
+    VehicleMonthlySummaryResponse:
+      type: object
+      required: [companyId, month, generatedAt, totalVehicles, vehicles]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid, nullable: true }
+        month: { type: string, example: '2026-10' }
+        generatedAt: { type: string, format: date-time }
+        totalVehicles: { type: integer, example: 15 }
+        vehicles:
+          type: array
+          items: { $ref: '#/components/schemas/VehicleMonthlyItem' }

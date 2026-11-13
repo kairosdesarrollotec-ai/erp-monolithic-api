@@ -13,6 +13,7 @@ import { FleetModule } from './modules/fleet/fleet.module';
 import { RentalsModule } from './modules/rentals/rentals.module';
 import { ReturnsModule } from './modules/returns/returns.module';
 import { IncidentsModule } from './modules/incidents/incidents.module';
+import { ExpensesModule } from './modules/expenses/expenses.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { RecruitmentModule } from './modules/recruitment/recruitment.module';
 import { HrAdministrationModule } from './modules/hr-administration/hr-administration.module';
@@ -51,6 +52,7 @@ import { DevStorageModule } from './common/storage/dev-storage.module';
     RentalsModule,
     ReturnsModule,
     IncidentsModule,
+    ExpensesModule,
     PaymentsModule,
     RecruitmentModule,
     HrAdministrationModule,

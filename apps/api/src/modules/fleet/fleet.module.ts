@@ -39,6 +39,6 @@ import { VehicleFormatReminderScheduler } from './application/services/vehicle-f
     { provide: FleetVehicleRepositoryPort, useClass: PrismaFleetVehicleRepository },
     { provide: VehiclePhotoStoragePort, useClass: GcsVehiclePhotoService },
   ],
-  exports: [FleetVehicleRepositoryPort, VehicleFormatReminderScheduler],
+  exports: [FleetVehicleRepositoryPort, VehiclePhotoStoragePort, VehicleFormatReminderScheduler],
 })
 export class FleetModule {}
