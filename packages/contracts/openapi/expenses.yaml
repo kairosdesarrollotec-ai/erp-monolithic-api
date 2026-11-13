@@ -1,0 +1,519 @@
+openapi: 3.1.0
+info:
+  title: KAIROS ERP — Expenses API
+  version: 0.2.1
+  description: >
+    0.2.1 — Especificación — Duodécima tanda: Bloque G (Gastos e informe financiero).
+    Permite registrar gastos operativos de la empresa con comprobante/voucher obligatorio,
+    asociación a vehículo para categorías de mantenimiento, y anulación con motivo auditado (BR-GAS-001..011).
+    Aislamiento multiempresa obligatorio por companyId y branchId del actor autenticado.
+    Incorpora endpoint POST /expenses/vouchers/upload-url para comprobantes de gastos.
+    Permisos requeridos según matriz ADM-02:
+    Los 4 permisos EXPENSE.* (EXPENSE.READ, EXPENSE.CREATE, EXPENSE.VOID, EXPENSE.MANAGE_CATEGORIES)
+    nacen denegados por defecto para todos los roles; únicamente PLATFORM_ADMIN los tiene asignados inicialmente.
+    Se activan manualmente por empresa desde el módulo de administración ADM-02.
+    - EXPENSE.READ: Ver gastos y comprobantes.
+    - EXPENSE.CREATE: Registrar gastos, subir comprobantes y editar datos menores.
+    - EXPENSE.VOID: Anular gastos con motivo auditado.
+    - EXPENSE.MANAGE_CATEGORIES: Crear, editar y desactivar categorías de gasto.
+
+paths:
+  /expenses/vouchers/upload-url:
+    post:
+      operationId: requestExpenseVoucherUploadUrl
+      summary: Solicitar URL firmada para subir comprobante de gasto (GAS-03, BR-GAS-004)
+      description: >
+        Requiere permiso EXPENSE.CREATE.
+        Genera una URL firmada de subida (PUT) a Google Cloud Storage (o almacenamiento local en desarrollo)
+        para el comprobante de gasto. Devuelve el documentId (UUID) que debe enviarse en createExpense.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+          description: Clave única para evitar duplicados en reintentos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RequestExpenseVoucherUploadUrlRequest' }
+      responses:
+        '201':
+          description: Sesión de subida iniciada exitosamente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseVoucherUploadUrlResponse' }
+        '400':
+          description: Parámetros inválidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseError' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso EXPENSE.CREATE requerido }
+        '422':
+          description: Tipo de archivo o tamaño no permitido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseError' }
+        '500': { description: Error interno del servidor }
+        '503':
+          description: Servicio de almacenamiento de comprobantes no disponible
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseError' }
+
+  /expenses:
+    get:
+      operationId: listExpenses
+      summary: Bandeja de gastos con filtros y paginación (GAS-01)
+      description: >
+        Requiere permiso EXPENSE.READ.
+        Filtra por empresa/sede, rango de fechas, categoría, vehículo y estado.
+        Devuelve el total del periodo excluyendo los anulados (BR-GAS-006).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: dateFrom, in: query, required: false, schema: { type: string, format: date, example: '2026-10-01' } }
+        - { name: dateTo, in: query, required: false, schema: { type: string, format: date, example: '2026-10-31' } }
+        - { name: categoryId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: vehicleId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/ExpenseStatus' } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: Lista de gastos paginada con resumen del periodo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseListResponse' }
+        '400':
+          description: Parámetros inválidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseError' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso EXPENSE.READ requerido }
+        '500': { description: Error interno del servidor }
+
+    post:
+      operationId: createExpense
+      summary: Registrar nuevo gasto con comprobante obligatorio (GAS-02, BR-GAS-001..005)
+      description: >
+        Requiere permiso EXPENSE.CREATE.
+        Monto > 0 en PEN (BR-GAS-002), fecha no futura (BR-GAS-003),
+        voucher obligatorio (BR-GAS-004), y vehículo obligatorio si la categoría
+        pertenece al grupo MANTENIMIENTO_VEHICULO (BR-GAS-005).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateExpenseRequest' }
+      responses:
+        '201':
+          description: Gasto registrado exitosamente en estado ACTIVE
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseResponse' }
+        '400':
+          description: Datos de entrada inválidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseError' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso EXPENSE.CREATE requerido }
+        '422':
+          description: Violación de regla de negocio (fecha futura, comprobante faltante, vehículo requerido)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseError' }
+        '500': { description: Error interno del servidor }
+        '503':
+          description: Servicio de almacenamiento no disponible para verificar comprobante
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseError' }
+
+  /expenses/{id}:
+    get:
+      operationId: getExpense
+      summary: Detalle de un gasto (GAS-03)
+      description: Requiere permiso EXPENSE.READ.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Detalle del gasto
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseResponse' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso EXPENSE.READ requerido }
+        '404': { description: Gasto no encontrado }
+        '500': { description: Error interno del servidor }
+
+    patch:
+      operationId: updateExpense
+      summary: Corregir datos menores de un gasto (BR-GAS-007)
+      description: >
+        Requiere permiso EXPENSE.CREATE.
+        Monto, fecha, categoría y vehículo NO se editan (requiere anular).
+        Solo se pueden corregir descripción, proveedor, medio de pago y número de operación.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateExpenseRequest' }
+      responses:
+        '200':
+          description: Gasto actualizado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseResponse' }
+        '400': { description: Datos inválidos }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso EXPENSE.CREATE requerido }
+        '404': { description: Gasto no encontrado }
+        '409': { description: Conflicto de versión }
+        '412': { description: Versión If-Match no coincide }
+        '428': { description: Falta header If-Match }
+        '500': { description: Error interno del servidor }
+
+  /expenses/{id}/commands/void:
+    post:
+      operationId: voidExpense
+      summary: Anular gasto con motivo (GAS-03, BR-GAS-006)
+      description: >
+        Requiere permiso EXPENSE.VOID.
+        El gasto pasa a VOIDED. No se borra; deja de sumar en totales y queda visible con motivo auditado (mínimo 5 caracteres).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VoidExpenseRequest' }
+      responses:
+        '200':
+          description: Gasto anulado exitosamente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseResponse' }
+        '400': { description: Motivo de anulación inválido }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso EXPENSE.VOID requerido }
+        '404': { description: Gasto no encontrado }
+        '409': { description: El gasto ya fue anulado }
+        '412': { description: Versión If-Match no coincide }
+        '428': { description: Falta header If-Match }
+        '500': { description: Error interno del servidor }
+
+  /expense-categories:
+    get:
+      operationId: listExpenseCategories
+      summary: Listar categorías de gasto (GAS-04)
+      description: >
+        Requiere permiso EXPENSE.READ o EXPENSE.MANAGE_CATEGORIES.
+        Permite filtrar por empresa, estado activa y grupo.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: active, in: query, required: false, schema: { type: boolean } }
+        - { name: group, in: query, required: false, schema: { $ref: '#/components/schemas/ExpenseCategoryGroup' } }
+      responses:
+        '200':
+          description: Lista de categorías
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ExpenseCategoryResponse' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso insuficiente }
+        '500': { description: Error interno del servidor }
+
+    post:
+      operationId: createExpenseCategory
+      summary: Crear nueva categoría de gasto (GAS-04, BR-GAS-008)
+      description: Requiere permiso EXPENSE.MANAGE_CATEGORIES.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateExpenseCategoryRequest' }
+      responses:
+        '201':
+          description: Categoría creada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseCategoryResponse' }
+        '400': { description: Datos inválidos }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso EXPENSE.MANAGE_CATEGORIES requerido }
+        '409': { description: Código de categoría ya existe en la empresa }
+        '500': { description: Error interno del servidor }
+
+  /expense-categories/{id}:
+    patch:
+      operationId: updateExpenseCategory
+      summary: Renombrar o activar/desactivar categoría de gasto (GAS-04, BR-GAS-008)
+      description: >
+        Requiere permiso EXPENSE.MANAGE_CATEGORIES.
+        Una categoría con gastos se desactiva, no se elimina.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateExpenseCategoryRequest' }
+      responses:
+        '200':
+          description: Categoría actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExpenseCategoryResponse' }
+        '400': { description: Datos inválidos }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso EXPENSE.MANAGE_CATEGORIES requerido }
+        '404': { description: Categoría no encontrada }
+        '500': { description: Error interno del servidor }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Firebase ID Token
+
+  schemas:
+    ExpenseStatus:
+      type: string
+      enum: [ACTIVE, VOIDED]
+      description: ACTIVE = gasto vigente computable; VOIDED = gasto anulado con motivo.
+
+    ExpenseCategoryGroup:
+      type: string
+      enum: [SERVICIOS_BASICOS, MANTENIMIENTO_VEHICULO, OTROS]
+      description: Grupo temático de la categoría de gasto.
+
+    ExpensePaymentMethod:
+      type: string
+      enum: [TRANSFERENCIA, DEPOSITO, PLIN, YAPE, EFECTIVO, POS]
+      description: Medio utilizado para efectuar el pago del gasto.
+
+    ExpenseCategoryResponse:
+      type: object
+      required: [id, companyId, code, name, group, requiresVehicle, active, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        code: { type: string, example: LUZ }
+        name: { type: string, example: Luz }
+        group: { $ref: '#/components/schemas/ExpenseCategoryGroup' }
+        requiresVehicle: { type: boolean, example: false }
+        active: { type: boolean, example: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    CreateExpenseCategoryRequest:
+      type: object
+      required: [companyId, code, name, group, requiresVehicle]
+      properties:
+        companyId: { type: string, format: uuid }
+        code: { type: string, minLength: 2, maxLength: 50, example: TALLER_MECANICO }
+        name: { type: string, minLength: 2, maxLength: 150, example: Taller mecánico y mano de obra }
+        group: { $ref: '#/components/schemas/ExpenseCategoryGroup' }
+        requiresVehicle: { type: boolean, default: false }
+
+    UpdateExpenseCategoryRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 150 }
+        requiresVehicle: { type: boolean }
+        active: { type: boolean }
+
+    ExpenseResponse:
+      type: object
+      required:
+        - id
+        - companyId
+        - branchId
+        - categoryId
+        - amount
+        - currency
+        - expenseDate
+        - description
+        - voucherDocumentId
+        - voucherUrl
+        - status
+        - version
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        id: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        categoryId: { type: string, format: uuid }
+        category:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/ExpenseCategoryResponse' }]
+        amount: { type: number, format: float, minimum: 0.01, example: 180.50 }
+        currency: { type: string, example: PEN }
+        expenseDate: { type: string, format: date, description: 'Fecha del gasto (YYYY-MM-DD, America/Lima)' }
+        description: { type: string, minLength: 5, maxLength: 500, example: Pago recibo de luz del local central }
+        provider: { type: string, nullable: true, maxLength: 150, example: Electrocentro S.A. }
+        paymentMethod:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/ExpensePaymentMethod' }]
+        operationNumber: { type: string, nullable: true, maxLength: 60, example: 'OP-998822' }
+        vehicleId: { type: string, format: uuid, nullable: true }
+        vehiclePlate: { type: string, nullable: true, example: 'Z7A-434' }
+        voucherDocumentId: { type: string, format: uuid, description: ID del documento/comprobante en el sistema de evidencias }
+        voucherUrl: { type: string, format: uri, description: URL firmada de descarga/visualización del comprobante }
+        voucherFileType: { type: string, nullable: true, example: 'image/jpeg' }
+        status: { $ref: '#/components/schemas/ExpenseStatus' }
+        voidReason: { type: string, nullable: true, minLength: 5, maxLength: 500 }
+        voidedBy: { type: string, nullable: true }
+        voidedAt: { type: string, format: date-time, nullable: true }
+        version: { type: integer, example: 1 }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedBy: { type: string, nullable: true }
+        updatedAt: { type: string, format: date-time }
+
+    CreateExpenseRequest:
+      type: object
+      required: [companyId, branchId, categoryId, amount, expenseDate, description, voucherDocumentId]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        categoryId: { type: string, format: uuid }
+        amount: { type: number, format: float, minimum: 0.01, example: 180.50 }
+        currency: { type: string, default: PEN, example: PEN }
+        expenseDate: { type: string, format: date, example: '2026-11-03' }
+        description: { type: string, minLength: 5, maxLength: 500, example: Pago recibo de luz de octubre }
+        provider: { type: string, nullable: true, maxLength: 150, example: Electrocentro S.A. }
+        paymentMethod:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/ExpensePaymentMethod' }]
+        operationNumber: { type: string, nullable: true, maxLength: 60 }
+        vehicleId: { type: string, format: uuid, nullable: true }
+        voucherDocumentId: { type: string, format: uuid, description: ID del comprobante subido previamente }
+        voucherFileType: { type: string, nullable: true, example: 'application/pdf' }
+
+    UpdateExpenseRequest:
+      type: object
+      properties:
+        description: { type: string, minLength: 5, maxLength: 500 }
+        provider: { type: string, nullable: true, maxLength: 150 }
+        paymentMethod:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/ExpensePaymentMethod' }]
+        operationNumber: { type: string, nullable: true, maxLength: 60 }
+
+    VoidExpenseRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 500, example: Monto digitado por error; se registrará de nuevo }
+
+    ExpenseListResponse:
+      type: object
+      required: [items, total, totalActiveAmount, limit, offset]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ExpenseResponse' }
+        total: { type: integer, example: 14 }
+        totalActiveAmount:
+          type: number
+          format: float
+          description: Suma total de los gastos activos del periodo (excluye VOIDED)
+          example: 4520.80
+        limit: { type: integer, example: 20 }
+        offset: { type: integer, example: 0 }
+
+    ExpenseError:
+      type: object
+      required: [statusCode, code, detail]
+      properties:
+        statusCode: { type: integer, example: 400 }
+        code:
+          type: string
+          example: EXPENSE_REQUIRED_VEHICLE_MISSING
+        detail: { type: string, example: Las categorías de mantenimiento de vehículo exigen seleccionar un vehículo. }
+
+    RequestExpenseVoucherUploadUrlRequest:
+      type: object
+      required: [companyId, branchId, contentType, fileName, sizeBytes]
+      properties:
+        companyId:
+          type: string
+          format: uuid
+          description: Empresa operadora propietaria del gasto.
+        branchId:
+          type: string
+          format: uuid
+          description: Sede donde se registra el gasto.
+        contentType:
+          type: string
+          enum: [image/jpeg, image/png, application/pdf]
+          description: Tipo MIME del comprobante permitido.
+          example: application/pdf
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Nombre original del archivo comprobante.
+          example: recibo-luz-octubre.pdf
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 12582912
+          description: Tamaño en bytes del archivo a subir (máx. 12 MB).
+          example: 1048576
+
+    ExpenseVoucherUploadUrlResponse:
+      type: object
+      required: [documentId, uploadUrl, expiresAt]
+      properties:
+        documentId:
+          type: string
+          format: uuid
+          description: UUID del documento generado por el servidor para el comprobante.
+          example: 550e8400-e29b-41d4-a716-446655440000
+        uploadUrl:
+          type: string
+          format: uri
+          description: URL firmada de subida (PUT) hacia GCS o dev-storage.
+          example: https://storage.googleapis.com/kairos-bucket/expenses/comp-1/doc-1?signed=...
+        expiresAt:
+          type: string
+          format: date-time
+          description: Fecha y hora ISO 8601 de expiración de la URL firmada (15 minutos).
+          example: '2026-11-03T21:15:00.000Z'
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Cabeceras HTTP requeridas al subir (ej. x-goog-content-length-range para limitar a 12 MB).
+          example:
+            x-goog-content-length-range: '1,12582912'

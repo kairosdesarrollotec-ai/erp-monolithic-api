@@ -111,6 +111,15 @@ export interface RecordPaymentEventInput {
   changes: Record<string, unknown>;
 }
 
+export interface RecordExpenseEventInput {
+  organizationId: string;
+  actorUserId: string;
+  entityType?: 'expense' | 'expense_category';
+  entityId: string;
+  action: string;
+  changes: Record<string, unknown>;
+}
+
 export interface RecordEvidenceDeletionEventInput {
   organizationId: string;
   /** Usuario que ejecuta el paso; null = proceso del sistema (vencimiento). */
@@ -225,6 +234,15 @@ export abstract class AuditEventRepositoryPort {
    */
   abstract recordPaymentEvent(
     input: RecordPaymentEventInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void>;
+
+  /**
+   * Bloque G (Gastos) - registro, edicion menor y anulacion de gastos y cambios en categorias.
+   * `tx` opcional para atomicidad con la mutacion.
+   */
+  abstract recordExpenseEvent(
+    input: RecordExpenseEventInput,
     tx?: Prisma.TransactionClient,
   ): Promise<void>;
 

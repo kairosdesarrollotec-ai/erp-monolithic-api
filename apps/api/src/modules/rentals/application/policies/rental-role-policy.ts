@@ -17,7 +17,8 @@ export type RentalAction =
   | 'MANAGE_CONTRACT_TEMPLATES'
   | 'REPORT_EXTENSION_BREACH'
   | 'CANCEL'
-  | 'REQUEST_AIRPORT_SERVICE';
+  | 'REQUEST_AIRPORT_SERVICE'
+  | 'VIEW_FILE';
 
 const OPERATIONAL_ROLES: ReadonlySet<WorkerRole> = new Set([
   'FRONT_OFFICE',
@@ -49,6 +50,8 @@ const RENTAL_ROLE_POLICY: Readonly<Record<RentalAction, ReadonlySet<WorkerRole>>
   // DEC-ALQ-CANCEL-001 (22-oct-2026): cancelar antes de la entrega (documentos invalidos / cliente rechaza notaria) lo hace el personal operativo.
   CANCEL: OPERATIONAL_ROLES,
   REQUEST_AIRPORT_SERVICE: new Set(['GERENCIA', 'ADMINISTRACION']),
+  // BR-EXP-004: nace denegado para todos los roles en la v0; solo PLATFORM_ADMIN lo tiene; se activa a mano en ADM-02.
+  VIEW_FILE: new Set(),
 };
 
 // ROLES DINAMICOS (fase 2): esta politica ya NO decide en runtime; solo SIEMBRA la version 0 de la matriz ADM-02

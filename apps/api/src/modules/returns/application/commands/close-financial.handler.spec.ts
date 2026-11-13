@@ -15,10 +15,12 @@ import {
   buildTechnicalDamage,
   fakeTx,
 } from '../../testing/return-test-fixtures';
-import { ReturnRecord } from '../ports/return-repository.port';
+import { ReturnEvidenceRecord, ReturnRecord } from '../ports/return-repository.port';
+import { DepositReviewService } from '../services/deposit-review.service';
+import type { RentalRecord } from '../../../rentals/application/ports/rental-repository.port';
 
 describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
-  function build(overrides: Partial<ReturnRecord> = {}, rentalDeposit = true, readings?: { deliveryLines: number | null; returnLines: number | null }) {
+  function build(overrides: Partial<ReturnRecord> = {}, rentalDeposit = true, readings?: { deliveryLines: number | null; returnLines: number | null } | null) {
     const deps = buildDeps({ role: 'FINANZAS' });
     const base = buildReturnRecord({ status: 'SIN_DANOS', custodyHolder: 'VELOXRENT', version: 9, fuelLevelAtReturn: 'FULL', ...overrides });
     deps.returns.findById.mockResolvedValue(base);
@@ -146,6 +148,26 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
     expect((error as ActiveIncidentsBlockCloseError).extra).toEqual({
       openIncidents: ['INCIDENCIA_ABIERTA(inc-via-legal-1)'],
     });
+  });
+
+  it('persiste la multa de combustible calculada al cerrar lo financiero (para que el expediente la muestre)', async () => {
+    const { deps, handler } = build({ fuelPenaltyAmount: null });
+
+    await handler.execute(cmd(0, 500));
+
+    expect(deps.returns.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'CIERRE_FINANCIERO', fuelPenaltyAmount: expect.any(Number) }),
+      fakeTx,
+    );
+  });
+
+  it('no pisa una multa de combustible ya registrada a mano', async () => {
+    const { deps, handler } = build({ fuelPenaltyAmount: 120 });
+
+    await handler.execute(cmd(0, 500));
+
+    const call = deps.returns.update.mock.calls.find(([input]) => input.status === 'CIERRE_FINANCIERO');
+    expect(call?.[0]).not.toHaveProperty('fuelPenaltyAmount');
   });
 
   it('A1 / O-20: con incidencia en VIA_LEGAL o ABIERTA, la liquidación con refundAmount = 0 (garantía retenida en custodia) PROCEDE', async () => {
@@ -456,6 +478,271 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
         code: 'FUEL_PENALTY_PER_LINE_REQUIRED',
         httpStatus: 422,
       });
+    });
+  });
+  describe('BR-DEV-GAR-004/006 - revisión previa de garantía (Duodécima tanda)', () => {
+    function buildWithReview(review: { reviewed: boolean; canRelease: boolean; deductions?: Array<{ amount: number }> }) {
+      const built = build();
+      const compute = jest.fn().mockResolvedValue({
+        response: { reviewed: review.reviewed, canRelease: review.canRelease },
+        deductions: review.deductions ?? [],
+      });
+      const handler = new CloseFinancialHandler(
+        built.deps.access,
+        built.deps.returns,
+        built.deps.rentals,
+        built.deps.settlement,
+        built.deps.transactionManager,
+        built.deps.auditRepository,
+        built.deps.outboxRepository,
+        built.deps.openIncidents,
+        { findLines: jest.fn().mockResolvedValue({ deliveryLines: null, returnLines: null }) } as never,
+        { compute } as never,
+      );
+      return { deps: built.deps, handler, compute };
+    }
+
+    it('sin revisión previa completada -> 422 DEPOSIT_REVIEW_REQUIRED y no mueve la garantía', async () => {
+      const { deps, handler } = buildWithReview({ reviewed: false, canRelease: false });
+
+      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({ code: 'DEPOSIT_REVIEW_REQUIRED' });
+      expect(deps.returns.update).not.toHaveBeenCalled();
+      expect(deps.settlement.settleDeposit).not.toHaveBeenCalled();
+    });
+
+    it('revisión completada pero con controles pendientes (canRelease = false) -> DEPOSIT_REVIEW_REQUIRED', async () => {
+      const { deps, handler } = buildWithReview({ reviewed: true, canRelease: false });
+
+      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({ code: 'DEPOSIT_REVIEW_REQUIRED' });
+      expect(deps.settlement.settleDeposit).not.toHaveBeenCalled();
+    });
+
+    it('revisión conforme sin deducciones: libera la garantía completa', async () => {
+      const { deps, handler, compute } = buildWithReview({ reviewed: true, canRelease: true });
+
+      const result = await handler.execute(cmd(500, 0));
+
+      expect(compute).toHaveBeenCalledTimes(1);
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(deps.settlement.settleDeposit).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'RETURNED', adjustments: [expect.objectContaining({ type: 'RELEASE', amount: 500 })] }),
+        fakeTx,
+      );
+    });
+
+    it('con deducciones manuales: lo retenido debe cubrirlas, si no -> InvalidFinancialSettlementError', async () => {
+      const { deps, handler } = buildWithReview({ reviewed: true, canRelease: true, deductions: [{ amount: 60 }, { amount: 40 }] });
+
+      await expect(handler.execute(cmd(450, 50))).rejects.toThrow(InvalidFinancialSettlementError);
+      expect(deps.settlement.settleDeposit).not.toHaveBeenCalled();
+    });
+
+    it('con deducciones manuales cubiertas: reembolso + retenido = garantía y deja la suma de deducciones en auditoría', async () => {
+      const { deps, handler } = buildWithReview({ reviewed: true, canRelease: true, deductions: [{ amount: 60 }, { amount: 40 }] });
+
+      const result = await handler.execute(cmd(400, 100));
+
+      expect(result.finalSettlementAmount).toBe(100);
+      expect(deps.settlement.settleDeposit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'PARTIALLY_RETAINED',
+          adjustments: [expect.objectContaining({ type: 'RELEASE', amount: 400 }), expect.objectContaining({ type: 'DISCOUNT', amount: 100 })],
+        }),
+        fakeTx,
+      );
+      expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ changes: expect.objectContaining({ manualDeductionsTotal: 100, refundAmount: 400, retainedAmount: 100 }) }),
+        fakeTx,
+      );
+    });
+
+    it('reembolso mayor al tope (reembolso + retenido distinto a la garantía) -> rechaza aun con revisión conforme', async () => {
+      const { handler } = buildWithReview({ reviewed: true, canRelease: true });
+      await expect(handler.execute(cmd(600, 0))).rejects.toThrow(InvalidFinancialSettlementError);
+    });
+
+    it('garantía ya liquidada: no exige la revisión previa (no hay nada que liberar)', async () => {
+      const { deps, handler, compute } = buildWithReview({ reviewed: false, canRelease: false });
+      const rental = buildRentalRecord({ status: 'RETURN_IN_PROGRESS' });
+      deps.rentals.findById.mockResolvedValue({ ...rental, deposit: { ...rental.deposit!, status: 'RETAINED' } });
+
+      const result = await handler.execute(cmd(0, 500));
+
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(compute).not.toHaveBeenCalled();
+    });
+
+    it('alquiler sin garantía requerida: no exige la revisión previa', async () => {
+      const { deps, handler, compute } = buildWithReview({ reviewed: false, canRelease: false });
+      deps.rentals.findById.mockResolvedValue(buildRentalRecord({ status: 'RETURN_IN_PROGRESS', deposit: null }));
+
+      const result = await handler.execute(cmd(0, 0));
+
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(compute).not.toHaveBeenCalled();
+    });
+  });
+  describe('O-2 (Paso 2B bis) - la liquidación parte de la garantía depositada (BR-DEV-GAR-001/002/008)', () => {
+    const REVIEW_ANSWERS = ['FUEL', 'LATE_RETURN', 'CLEANING', 'TIRE', 'OTHER'].map((checkKey) => ({ checkKey, applies: false }));
+    const evidence = (type: 'PHOTO' | 'VIDEO', n: number): ReturnEvidenceRecord => ({
+      id: `ev-${type}-${n}`,
+      organizationId: 'org-1',
+      operatingCompanyId: 'comp-1',
+      returnId: 'ret-1',
+      type,
+      zone: 'ZONA',
+      objectUrl: `gs://bucket/${type}-${n}`,
+      uploadedBy: 'uid-1',
+      uploadedAt: new Date('2026-10-05T12:00:00.000Z'),
+    });
+    const completeReception: Partial<ReturnRecord> = {
+      receivedAt: new Date('2026-10-05T10:00:00.000Z'),
+      mileageAtReturn: 12000,
+      fuelLevelAtReturn: 'FULL',
+      alcoholTestResult: 'FAVORABLE',
+      returnIdentityVerified: true,
+      evidences: [
+        ...Array.from({ length: 35 }, (_, i) => evidence('PHOTO', i)),
+        ...Array.from({ length: 3 }, (_, i) => evidence('VIDEO', i)),
+      ],
+    };
+    const payment = (amount: string, voucher: string | null = 'doc-1') => ({
+      amount,
+      method: 'EFECTIVO',
+      operationNumber: null,
+      payerName: 'Juan Perez',
+      payerDocumentNumber: null,
+      payerIsExternalAgent: false,
+      externalAgentVerifiedBy: null,
+      voucherDocumentId: voucher,
+      registeredBy: 'uid-1',
+    });
+    const rentalWith = (deposit: Record<string, unknown>): RentalRecord => {
+      const base = buildRentalRecord({ status: 'RETURN_IN_PROGRESS' });
+      return { ...base, deposit: { ...base.deposit!, ...deposit } } as RentalRecord;
+    };
+
+    /** Handler con la revisión previa REAL (DepositReviewService) sobre los mismos puertos simulados. */
+    function buildWithRealReview(rental: RentalRecord, options: { overrides?: Partial<ReturnRecord>; reviewed?: boolean; deductions?: number[] } = {}) {
+      const built = build({ ...completeReception, ...(options.overrides ?? {}) });
+      built.deps.rentals.findById.mockResolvedValue(rental);
+      const db = {
+        depositReview: {
+          findUnique: jest.fn().mockResolvedValue(
+            options.reviewed === false ? null : { reviewed: true, reviewedAt: new Date(), reviewedBy: 'uid-9', reviewerName: 'Finanzas', manualAnswers: REVIEW_ANSWERS },
+          ),
+        },
+        depositManualDeduction: {
+          findMany: jest.fn().mockResolvedValue(
+            (options.deductions ?? []).map((amount, i) => ({
+              id: `d${i}`,
+              returnId: 'ret-1',
+              type: 'LIMPIEZA',
+              amount,
+              reason: 'motivo',
+              registeredAt: new Date(),
+              registeredBy: 'uid-1',
+            })),
+          ),
+        },
+      };
+      built.deps.transactionManager.run.mockImplementation(((work: (t: unknown) => Promise<unknown>) => work(db)) as never);
+      const review = new DepositReviewService(db as never, built.deps.returns, built.deps.rentals, built.deps.openIncidents);
+      const handler = new CloseFinancialHandler(
+        built.deps.access,
+        built.deps.returns,
+        built.deps.rentals,
+        built.deps.settlement,
+        built.deps.transactionManager,
+        built.deps.auditRepository,
+        built.deps.outboxRepository,
+        built.deps.openIncidents,
+        { findLines: jest.fn().mockResolvedValue({ deliveryLines: null, returnLines: null }) } as never,
+        review,
+      );
+      return { deps: built.deps, handler };
+    }
+
+    it('(c) cobro registrado: reembolso + retenido = garantía depositada y se liquida', async () => {
+      const { deps, handler } = buildWithRealReview(rentalWith({ payment: payment('500.00') }));
+
+      const result = await handler.execute(cmd(500, 0));
+
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(deps.settlement.settleDeposit).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'RETURNED', adjustments: [expect.objectContaining({ type: 'RELEASE', amount: 500 })] }),
+        expect.anything(),
+      );
+    });
+
+    it('(c) reembolso + retenido distinto a lo depositado se rechaza (nunca devuelve más de lo depositado)', async () => {
+      const { deps, handler } = buildWithRealReview(rentalWith({ payment: payment('500.00') }));
+
+      await expect(handler.execute(cmd(600, 0))).rejects.toThrow(InvalidFinancialSettlementError);
+      await expect(handler.execute(cmd(450, 100))).rejects.toThrow(InvalidFinancialSettlementError);
+      expect(deps.settlement.settleDeposit).not.toHaveBeenCalled();
+      expect(deps.returns.update).not.toHaveBeenCalled();
+    });
+
+    it('(a) reserva parcial con cobro de la diferencia: la base es crédito + pago, no el monto pactado', async () => {
+      const { deps, handler } = buildWithRealReview(rentalWith({ originalAmount: '500.00', reservationCreditAmount: '200.00', payment: payment('250.00') }));
+
+      await expect(handler.execute(cmd(500, 0))).rejects.toThrow(InvalidFinancialSettlementError);
+      const result = await handler.execute(cmd(450, 0));
+
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(deps.settlement.settleDeposit).toHaveBeenCalledWith(
+        expect.objectContaining({ adjustments: [expect.objectContaining({ type: 'RELEASE', amount: 450 })] }),
+        expect.anything(),
+      );
+    });
+
+    it('(a) reserva parcial sin cobro de la diferencia: base = crédito de reserva (200), tope de reembolso 200', async () => {
+      const { deps, handler } = buildWithRealReview(rentalWith({ originalAmount: '500.00', reservationCreditAmount: '200.00', payment: null }));
+
+      await expect(handler.execute(cmd(500, 0))).rejects.toThrow(InvalidFinancialSettlementError);
+      const result = await handler.execute(cmd(200, 0));
+
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(deps.settlement.settleDeposit).toHaveBeenCalledWith(
+        expect.objectContaining({ adjustments: [expect.objectContaining({ type: 'RELEASE', amount: 200 })] }),
+        expect.anything(),
+      );
+    });
+
+    it('(b) alquiler directo sin cobro registrado: NO se liquida contra el monto pactado (DEPOSIT_REVIEW_REQUIRED)', async () => {
+      const { deps, handler } = buildWithRealReview(rentalWith({ originalAmount: '500.00', reservationCreditAmount: '0.00', payment: null }));
+
+      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({ code: 'DEPOSIT_REVIEW_REQUIRED', httpStatus: 422 });
+      expect(deps.returns.update).not.toHaveBeenCalled();
+      expect(deps.settlement.settleDeposit).not.toHaveBeenCalled();
+    });
+
+    it('(b) cobro sin comprobante (voucher) tampoco habilita la liquidación', async () => {
+      const { deps, handler } = buildWithRealReview(rentalWith({ payment: payment('500.00', null) }));
+
+      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({ code: 'DEPOSIT_REVIEW_REQUIRED' });
+      expect(deps.settlement.settleDeposit).not.toHaveBeenCalled();
+    });
+
+    it('sin revisión previa registrada no se liquida aunque la garantía esté cobrada', async () => {
+      const { deps, handler } = buildWithRealReview(rentalWith({ payment: payment('500.00') }), { reviewed: false });
+
+      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({ code: 'DEPOSIT_REVIEW_REQUIRED' });
+      expect(deps.settlement.settleDeposit).not.toHaveBeenCalled();
+    });
+
+    it('con descuentos manuales: lo retenido debe cubrirlos y reembolso + retenido = depositado', async () => {
+      const { deps, handler } = buildWithRealReview(rentalWith({ payment: payment('500.00') }), { deductions: [60, 40] });
+
+      await expect(handler.execute(cmd(450, 50))).rejects.toThrow(InvalidFinancialSettlementError);
+      const result = await handler.execute(cmd(400, 100));
+
+      expect(result.finalSettlementAmount).toBe(100);
+      expect(deps.settlement.settleDeposit).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'PARTIALLY_RETAINED' }),
+        expect.anything(),
+      );
     });
   });
 });

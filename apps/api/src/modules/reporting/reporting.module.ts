@@ -5,9 +5,12 @@ import { ReportingController } from './presentation/http/reporting.controller';
 import { GetOperationalKpisHandler } from './application/queries/get-operational-kpis.handler';
 import { GetFinancialKpisHandler } from './application/queries/get-financial-kpis.handler';
 import { ExportReportHandler } from './application/queries/export-report.handler';
+import { GetRentalControlHandler } from './application/queries/get-rental-control.handler';
+import { GetVehicleMonthlyHandler } from './application/queries/get-vehicle-monthly.handler';
+import { FinancialExpensesAggregatorService } from './application/services/financial-expenses-aggregator.service';
 
 /**
- * Reportes (REP-01) — módulo de solo lectura.
+ * Reportes (REP-01, EXP-02) — módulo de solo lectura.
  *
  * Sin entidades propias, sin migraciones (TDD-REP-001 §2.2).
  * Queries sobre tablas existentes: rentals, rental_deposits, rental_deposit_adjustments,
@@ -21,9 +24,13 @@ import { ExportReportHandler } from './application/queries/export-report.handler
   imports: [UsersModule, AuthorizationModule],
   controllers: [ReportingController],
   providers: [
+    FinancialExpensesAggregatorService,
     GetOperationalKpisHandler,
     GetFinancialKpisHandler,
     ExportReportHandler,
+    GetRentalControlHandler,
+    GetVehicleMonthlyHandler,
   ],
+  exports: [FinancialExpensesAggregatorService],
 })
 export class ReportingModule {}

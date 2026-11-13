@@ -92,6 +92,8 @@ async function main(): Promise<void> {
       counts.rentalContracts = (await tx.rentalContract.createMany({ data: data.rentalContracts, ...opts })).count;
       counts.rentalDeposits = (await tx.rentalDeposit.createMany({ data: data.rentalDeposits, ...opts })).count;
       counts.notaryEvaluations = (await tx.notaryEvaluation.createMany({ data: data.notaryEvaluations, ...opts })).count;
+      counts.expenseCategories = (await tx.expenseCategory.createMany({ data: data.expenseCategories, ...opts })).count;
+      counts.expenses = (await tx.expense.createMany({ data: data.expenses, ...opts })).count;
       return counts;
     });
 

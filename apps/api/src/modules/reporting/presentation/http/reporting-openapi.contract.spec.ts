@@ -53,8 +53,8 @@ const OPERATIONS: Array<{ path: string; opId: string; dto: new () => unknown; da
 ];
 
 describe('reporting.yaml vs ReportingController', () => {
-  it('declara la versión 0.4.0 e inclusividad de dateFrom/dateTo en Lima', () => {
-    expect(spec.info.version).toBe('0.4.0');
+  it('declara la versión 0.5.0 e inclusividad de dateFrom/dateTo en Lima', () => {
+    expect(spec.info.version).toBe('0.5.0');
     expect(spec.info.description).toContain('INCLUSIVO');
     expect(spec.info.description).toContain('America/Lima');
   });

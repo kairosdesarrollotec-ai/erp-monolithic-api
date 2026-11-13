@@ -177,6 +177,14 @@ export class MissingReturnEvidenceError extends DomainUnprocessableError {
   }
 }
 
+export class ReturnVideoLimitReachedError extends DomainUnprocessableError {
+  readonly code = 'EVIDENCE_VIDEO_LIMIT_REACHED';
+
+  constructor(max: number) {
+    super(`El checklist de retorno ya tiene los ${max} videos permitidos (BR-INS-002/003). Elimina uno antes de subir otro.`, { max });
+  }
+}
+
 export class MissingResponsibilityDocumentError extends DomainUnprocessableError {
   readonly code = 'MISSING_RESPONSIBILITY_DOCUMENT';
 
@@ -359,3 +367,48 @@ export class FuelPenaltyPerLineRequiredError extends DomainUnprocessableError {
   }
 }
 
+
+/** BR-DEV-GAR-004: faltan respuestas de puntos manuales al completar la revisión previa de garantía. */
+export class DepositReviewIncompleteError extends DomainUnprocessableError {
+  readonly code = 'DEPOSIT_REVIEW_INCOMPLETE';
+
+  constructor(missing: string[]) {
+    super(`Faltan responder puntos manuales de la revisión de garantía: ${missing.join(', ')}.`, { missing });
+  }
+}
+
+/** BR-DEV-GAR-003: algún punto automático no está conforme (no se puede completar la revisión). */
+export class DepositReviewAutomaticChecksFailedError extends DomainUnprocessableError {
+  readonly code = 'DEPOSIT_REVIEW_AUTOMATIC_CHECKS_FAILED';
+
+  constructor(failed: string[]) {
+    super(`Hay puntos automáticos sin cumplir: ${failed.join(', ')}.`, { failed });
+  }
+}
+
+/** BR-DEV-GAR-006: un punto manual marcado "Aplica" no tiene su deducción registrada. */
+export class ManualDeductionRequiredError extends DomainUnprocessableError {
+  readonly code = 'MANUAL_DEDUCTION_REQUIRED';
+
+  constructor(checks: string[]) {
+    super(`Registra la deducción de los puntos marcados como aplicables: ${checks.join(', ')}.`, { checks });
+  }
+}
+
+/** BR-DEV-GAR-006: la deducción manual es inválida o supera la garantía depositada restante. */
+export class InvalidManualDeductionError extends DomainUnprocessableError {
+  readonly code = 'INVALID_MANUAL_DEDUCTION';
+
+  constructor(detail: string) {
+    super(detail);
+  }
+}
+
+/** BR-DEV-GAR-004: el cierre financiero exige la revisión previa de garantía completada y conforme. */
+export class DepositReviewRequiredError extends DomainUnprocessableError {
+  readonly code = 'DEPOSIT_REVIEW_REQUIRED';
+
+  constructor() {
+    super('Antes del cierre financiero se debe completar la revisión previa de la garantía.');
+  }
+}

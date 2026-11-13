@@ -4,7 +4,7 @@ import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../domain/alcohol-test-result';
-import { RentalStateConflictError } from '../../domain/rental-errors';
+import { EvidenceVideoLimitReachedError, MAX_EVIDENCE_VIDEOS, RentalStateConflictError } from '../../domain/rental-errors';
 import { RecordEvidenceCommand } from './record-evidence.command';
 import { isTrustedObjectUrl } from '../../../../common/storage/local-dev-storage';
 
@@ -53,6 +53,20 @@ export class RecordEvidenceHandler {
     const allowedStatus = command.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE ? 'VALIDATION' : 'PENDING_DELIVERY';
     if (rental.status !== allowedStatus) {
       throw new RentalStateConflictError('registrar evidencia de entrega en', rental.status);
+    }
+
+    // O-67: idempotencia por objectUrl (lo emite el servidor en upload-url y es unico por subida). Un reintento del
+    // cliente devuelve el registro existente en vez de duplicarlo; va ANTES del conteo para no chocar con el tope de videos.
+    const existing = await this.evidence.findByObjectUrl(command.rentalId, command.objectUrl, scope);
+    if (existing) {
+      return existing;
+    }
+
+    if (command.type === 'VIDEO') {
+      const counts = await this.evidence.countByType(command.rentalId, scope);
+      if (counts.videos >= MAX_EVIDENCE_VIDEOS) {
+        throw new EvidenceVideoLimitReachedError();
+      }
     }
 
     return this.evidence.record({

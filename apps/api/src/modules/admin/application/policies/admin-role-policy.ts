@@ -14,7 +14,13 @@ import type { WorkerRole } from '../../../users/domain/worker-role';
  * ADM-02 (la matriz real, todavia no construida) - es la politica minima
  * mientras tanto.
  */
-export type AdminAction = 'MANAGE_USERS' | 'VIEW_AUDIT' | 'MANAGE_PARAMETERS' | 'MANAGE_PERMISSIONS' | 'MANAGE_NOTIFICATIONS';
+export type AdminAction =
+  | 'MANAGE_USERS'
+  | 'VIEW_AUDIT'
+  | 'MANAGE_PARAMETERS'
+  | 'MANAGE_PERMISSIONS'
+  | 'MANAGE_NOTIFICATIONS'
+  | 'CHANGE_USER_ROLE';
 
 const ADMIN_ROLE_POLICY: Readonly<Record<AdminAction, ReadonlySet<WorkerRole>>> = {
   MANAGE_USERS: new Set(['ADMINISTRACION']),
@@ -22,6 +28,8 @@ const ADMIN_ROLE_POLICY: Readonly<Record<AdminAction, ReadonlySet<WorkerRole>>> 
   MANAGE_PARAMETERS: new Set(['ADMINISTRACION']),
   MANAGE_PERMISSIONS: new Set(['ADMINISTRACION']),
   MANAGE_NOTIFICATIONS: new Set(['ADMINISTRACION']),
+  // Cambio de rol de usuario (11-nov-2026): solo Gerencia (ademas de PLATFORM_ADMIN, que lo tiene todo sembrado).
+  CHANGE_USER_ROLE: new Set(['GERENCIA']),
 };
 
 // ROLES DINAMICOS (fase 2): esta politica ya NO decide en runtime; solo SIEMBRA la version 0 de la matriz ADM-02
