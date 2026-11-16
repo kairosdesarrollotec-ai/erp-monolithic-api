@@ -255,7 +255,10 @@ describe('Roles dinamicos y matriz con ambito (Postgres real)', () => {
     const service = prisma as unknown as PrismaService;
     const userRoleChange = new PrismaUserRoleChangeRepository(service);
     const profiles = new PrismaUserProfileRepository(service);
-    const getStatus = new GetActivationStatusHandler(profiles);
+    let firebaseHasTotp = true;
+    const getStatus = new GetActivationStatusHandler(profiles, {
+      hasTotpFactor: async () => firebaseHasTotp,
+    });
 
     const uid = `it-mfa-reset-${randomUUID()}`;
     await profiles.createProfile({ firebaseUid: uid, organizationId: org, requiresPasswordChange: true });
@@ -266,7 +269,14 @@ describe('Roles dinamicos y matriz con ambito (Postgres real)', () => {
       requiresMfaEnrollment: false,
     });
 
-    // Reinicio del autenticador
+    // Estado intermedio: Firebase sin factor pero BD aun con mfa_enrolled_at != null -> requiresMfaEnrollment = true
+    firebaseHasTotp = false;
+    expect(await getStatus.execute(new GetActivationStatusQuery(uid))).toEqual({
+      requiresPasswordChange: false,
+      requiresMfaEnrollment: true,
+    });
+
+    // Reinicio del autenticador en BD
     await userRoleChange.clearMfaEnrollment({ firebaseUid: uid, organizationId: org });
     expect(await getStatus.execute(new GetActivationStatusQuery(uid))).toEqual({
       requiresPasswordChange: false,

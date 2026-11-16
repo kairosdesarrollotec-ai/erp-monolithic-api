@@ -300,7 +300,7 @@ describe('ResetUserMfaHandler - reiniciar autenticador (MFA) de otro usuario (RE
     expect(audit.recordAdminEvent).toHaveBeenCalledTimes(2);
   });
 
-  it('estado intermedio «Firebase ya limpio y base aun con mfa_enrolled_at»: mientras persiste el fallo, GetActivationStatus sigue marcando mfaEnrolledAt != null y el reintento del administrador lo repara a requiresMfaEnrollment = true', async () => {
+  it('estado intermedio «Firebase ya limpio y base aun con mfa_enrolled_at»: GetActivationStatusHandler usa Firebase como fuente de verdad y devuelve requiresMfaEnrollment = true desde el primer fallo, y el reintento del administrador deja la base consistente', async () => {
     let profileState = {
       firebaseUid: 'uid-target',
       organizationId: 'org-1',
@@ -317,21 +317,26 @@ describe('ResetUserMfaHandler - reiniciar autenticador (MFA) de otro usuario (RE
       profileState = { ...profileState, mfaEnrolledAt: null };
     });
 
-    const getActivationStatus = new GetActivationStatusHandler({
-      findByFirebaseUid: jest.fn(async () => profileState),
-    } as any);
+    const getActivationStatus = new GetActivationStatusHandler(
+      {
+        findByFirebaseUid: jest.fn(async () => profileState),
+      } as any,
+      {
+        hasTotpFactor: jest.fn(async () => Array.isArray(firebaseEnrolledFactors) && firebaseEnrolledFactors.includes('totp')),
+      },
+    );
 
     // 1) Intento 1: Firebase queda limpio (sin segundo factor), pero la base falla con 503 MFA_RESET_PERSISTENCE_FAILED.
     await expect(built.handler.execute(cmd())).rejects.toBeInstanceOf(MfaResetPersistenceFailedError);
     expect(firebaseEnrolledFactors).toBeNull();
     expect(profileState.mfaEnrolledAt).not.toBeNull();
-    // En este estado intermedio, la consulta de activación aún devuelve requiresMfaEnrollment = false porque mfa_enrolled_at sigue poblado.
+    // Con Firebase como fuente de verdad, aunque mfa_enrolled_at siga poblado, GetActivationStatusHandler exige enrolar MFA.
     await expect(getActivationStatus.execute(new GetActivationStatusQuery('uid-target'))).resolves.toEqual({
       requiresPasswordChange: false,
-      requiresMfaEnrollment: false,
+      requiresMfaEnrollment: true,
     });
 
-    // 2) Reintento del administrador: repara la base de datos de forma idempotente y activa requiresMfaEnrollment = true.
+    // 2) Reintento del administrador: repara la base de datos de forma idempotente y mantiene requiresMfaEnrollment = true.
     await expect(built.handler.execute(cmd())).resolves.toBeUndefined();
     expect(firebaseEnrolledFactors).toBeNull();
     expect(profileState.mfaEnrolledAt).toBeNull();
