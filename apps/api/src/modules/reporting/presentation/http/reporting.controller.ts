@@ -7,13 +7,21 @@ import { GetFinancialKpisHandler } from '../../application/queries/get-financial
 import { GetFinancialKpisQuery } from '../../application/queries/get-financial-kpis.query';
 import { ExportReportHandler } from '../../application/queries/export-report.handler';
 import { ExportReportQuery } from '../../application/queries/export-report.query';
+import { GetRentalControlHandler } from '../../application/queries/get-rental-control.handler';
+import { GetRentalControlQuery } from '../../application/queries/get-rental-control.query';
+import { GetVehicleMonthlyHandler } from '../../application/queries/get-vehicle-monthly.handler';
+import { GetVehicleMonthlyQuery } from '../../application/queries/get-vehicle-monthly.query';
 import { OperationalKpisQueryDto, FinancialKpisQueryDto, ExportQueryDto } from './dto/reporting-query.dto';
+import { RentalControlQueryDto } from './dto/rental-control-query.dto';
+import type { RentalControlResponse } from './dto/rental-control.response';
+import { VehicleMonthlyQueryDto } from './dto/vehicle-monthly-query.dto';
+import type { VehicleMonthlySummaryResponse } from './dto/vehicle-monthly.response';
 import type { OperationalKpisResult } from './dto/operational-kpis.response';
 import type { FinancialKpisResult } from './dto/financial-kpis.response';
 import { resolveReportPeriod } from '../../application/queries/reporting.utils';
 
 /**
- * Reportes (REP-01) — módulo de solo lectura.
+ * Reportes (REP-01, EXP-02) — módulo de solo lectura.
  * Contrato: packages/contracts/openapi/reporting.yaml.
  *
  * Todos los endpoints requieren autenticación Firebase (guard global registrado en AppModule).
@@ -30,6 +38,8 @@ export class ReportingController {
     private readonly getOperationalKpis: GetOperationalKpisHandler,
     private readonly getFinancialKpis: GetFinancialKpisHandler,
     private readonly exportReport: ExportReportHandler,
+    private readonly getRentalControl: GetRentalControlHandler,
+    private readonly getVehicleMonthly: GetVehicleMonthlyHandler,
   ) {}
 
   /**
@@ -78,6 +88,44 @@ export class ReportingController {
   }
 
   /**
+   * GET /reporting/rental-control
+   * EXP-02 / BR-EXP-006 / SC-EXP-002.01: requiere REPORT.READ_OPERATIONAL.
+   */
+  @Get('rental-control')
+  async rentalControl(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: RentalControlQueryDto,
+  ): Promise<RentalControlResponse> {
+    return this.getRentalControl.execute(
+      new GetRentalControlQuery(
+        req.firebaseUid!,
+        query.companyId,
+        query.branchId,
+        query.month,
+      ),
+    );
+  }
+
+  /**
+   * GET /reporting/vehicle-monthly
+   * EXP-02 / BR-EXP-007 / SC-EXP-002.02: requiere REPORT.READ_OPERATIONAL.
+   */
+  @Get('vehicle-monthly')
+  async vehicleMonthly(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: VehicleMonthlyQueryDto,
+  ): Promise<VehicleMonthlySummaryResponse> {
+    return this.getVehicleMonthly.execute(
+      new GetVehicleMonthlyQuery(
+        req.firebaseUid!,
+        query.companyId,
+        query.branchId,
+        query.month,
+      ),
+    );
+  }
+
+  /**
    * GET /reporting/export
    * BR-REP-003: requiere REPORT.EXPORT.
    * BR-REP-005: rango máximo 90 días.
@@ -89,7 +137,7 @@ export class ReportingController {
     @Query() query: ExportQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    const exportType: 'operational' | 'financial' | 'combined' = query.type ?? 'combined';
+    const exportType = query.type ?? 'combined';
 
     const { dateFrom, dateTo } = resolveReportPeriod(query);
     const result = await this.exportReport.execute(
@@ -100,6 +148,7 @@ export class ReportingController {
         dateFrom,
         dateTo,
         exportType,
+        query.month,
       ),
     );
 

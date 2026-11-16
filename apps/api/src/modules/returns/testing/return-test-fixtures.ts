@@ -261,9 +261,10 @@ export function buildDeps(
     addDamage: jest.fn(),
     addImmobilizationCharge: jest.fn(),
     addEvidence: jest.fn(),
+    findEvidenceByObjectUrl: jest.fn().mockResolvedValue(null),
     listEvidences: jest.fn(),
     deleteEvidence: jest.fn(),
-    countEvidenceByType: jest.fn(),
+    countEvidenceByType: jest.fn().mockResolvedValue({ photos: 0, videos: 0 }),
   };
 
   const rentals = {
@@ -328,6 +329,7 @@ export function buildDeps(
     recordRecruitmentEvent: jest.fn().mockResolvedValue(undefined),
     recordHrAdministrationEvent: jest.fn().mockResolvedValue(undefined),
     recordPaymentEvent: jest.fn().mockResolvedValue(undefined),
+    recordExpenseEvent: jest.fn().mockResolvedValue(undefined),
     recordFleetEvent: jest.fn().mockResolvedValue(undefined),
     recordEvidenceDeletionEvent: jest.fn().mockResolvedValue(undefined),
   };

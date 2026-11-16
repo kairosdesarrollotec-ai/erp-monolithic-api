@@ -51,6 +51,10 @@ import { CancelRentalCommand } from '../../application/commands/cancel-rental.co
 import { CancelRentalDto } from './dto/cancel-rental.dto';
 import { GetRentalHandler } from '../../application/queries/get-rental.handler';
 import { GetRentalQuery } from '../../application/queries/get-rental.query';
+import { GetRentalFileHandler } from '../../application/queries/get-rental-file.handler';
+import { GetRentalFileQuery } from '../../application/queries/get-rental-file.query';
+import { GetRentalFileQueryDto } from './dto/get-rental-file-query.dto';
+import { RentalFileResponse } from './dto/rental-file.response';
 import { GetContractTemplateHandler } from '../../application/queries/get-contract-template.handler';
 import { GetContractTemplateQuery } from '../../application/queries/get-contract-template.query';
 import { ListRentalsHandler } from '../../application/queries/list-rentals.handler';
@@ -96,6 +100,7 @@ export class RentalsController {
     private readonly completeDelivery: CompleteDeliveryHandler,
     private readonly cancelRental: CancelRentalHandler,
     private readonly getRental: GetRentalHandler,
+    private readonly getRentalFile: GetRentalFileHandler,
     private readonly listRentals: ListRentalsHandler,
     private readonly getContractTemplate: GetContractTemplateHandler,
     private readonly requestAirportService: RequestRentalAirportServiceHandler,
@@ -191,6 +196,20 @@ export class RentalsController {
   }
 
   /**
+   * EXP-01 / BR-EXP-001..005: Expediente digital consolidado del alquiler.
+   */
+  @Get(':id/file')
+  async getFile(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: GetRentalFileQueryDto,
+  ): Promise<RentalFileResponse> {
+    return this.getRentalFile.execute(
+      new GetRentalFileQuery(id, query.companyId, query.branchId, req.firebaseUid!),
+    );
+  }
+
+  /**
    * BR-DOC-002/003 (ENTREGA-03): plantilla de contrato vigente que corresponde
    * a la combinacion titular natural/juridica x con/sin conductor.
    */
@@ -251,6 +270,9 @@ export class RentalsController {
           foreignerCardValid: dto.foreignerCardValid ?? false,
           driverLicenseValid: dto.driverLicenseValid ?? false,
           addressOrStayProofValid: dto.addressOrStayProofValid ?? false,
+          rucSheetValid: dto.rucSheetValid ?? false,
+          driverIdentityValid: dto.driverIdentityValid ?? false,
+          addendumValid: dto.addendumValid ?? false,
           notes: dto.notes,
         },
       ),

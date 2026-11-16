@@ -5,7 +5,7 @@
  * incident-role-policy.ts, admin-role-policy.ts). No se inventan acciones nuevas: la matriz de
  * ADM-02 solo puede administrar lo que el sistema ya sabe distinguir.
  */
-export const PERMISSION_MODULES = ['RESERVATION', 'INQUIRY', 'ADMIN', 'RENTAL', 'INCIDENT', 'RETURN', 'FLEET', 'CUSTOMER', 'RECRUITMENT', 'TEMPLATE', 'HR_ADMINISTRATION', 'PAYMENT', 'REPORT', 'NOTIFICATIONS', 'EVIDENCE', 'SYNC'] as const;
+export const PERMISSION_MODULES = ['RESERVATION', 'INQUIRY', 'ADMIN', 'RENTAL', 'INCIDENT', 'RETURN', 'FLEET', 'CUSTOMER', 'RECRUITMENT', 'TEMPLATE', 'HR_ADMINISTRATION', 'PAYMENT', 'REPORT', 'NOTIFICATIONS', 'EVIDENCE', 'SYNC', 'EXPENSE'] as const;
 
 /** Modulos cuyas acciones administra la matriz ADM-02 (unica definicion; antes estaba repetida en ~6 sitios). */
 export type PermissionModule = (typeof PERMISSION_MODULES)[number];
@@ -53,6 +53,7 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'RENTAL', action: 'REPORT_EXTENSION_BREACH', label: 'Alquiler: registrar falta grave de ampliacion' },
   { module: 'RENTAL', action: 'CANCEL', label: 'Alquiler: cancelar antes de la entrega (documentos invalidos / cliente rechaza notaria)' },
   { module: 'RENTAL', action: 'REQUEST_AIRPORT_SERVICE', label: 'Alquiler: solicitar servicio de aeropuerto (Administración y Gerencia)' },
+  { module: 'RENTAL', action: 'VIEW_FILE', label: 'Alquiler: ver expediente consolidado (EXP-01, BR-EXP-004)' },
   { module: 'INCIDENT', action: 'VIEW', label: 'Incidencia: ver bandeja y detalle' },
   { module: 'INCIDENT', action: 'CREATE', label: 'Incidencia: registrar' },
   { module: 'INCIDENT', action: 'ADD_ACTION', label: 'Incidencia: agregar acción al historial' },
@@ -64,7 +65,8 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'ADMIN', action: 'MANAGE_PARAMETERS', label: 'Administración: gestionar parámetros' },
   { module: 'ADMIN', action: 'MANAGE_PERMISSIONS', label: 'Administración: gestionar permisos' },
   { module: 'ADMIN', action: 'MANAGE_NOTIFICATIONS', label: 'Administración: gestionar notificaciones' },
-  // RETURN (12 acciones — return-role-policy.ts)
+  { module: 'ADMIN', action: 'CHANGE_USER_ROLE', label: 'Administración: cambiar el rol de un usuario' },
+  // RETURN (13 acciones — return-role-policy.ts)
   { module: 'RETURN', action: 'CREATE', label: 'Devolución: crear' },
   { module: 'RETURN', action: 'READ', label: 'Devolución: leer' },
   { module: 'RETURN', action: 'RECEIVE_PROVISIONAL', label: 'Devolución: recepción provisional' },
@@ -75,6 +77,7 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'RETURN', action: 'ASSESS_DAMAGE', label: 'Devolución: valorar daño' },
   { module: 'RETURN', action: 'CHARGE_IMMOBILIZATION', label: 'Devolución: cobrar inmovilización' },
   { module: 'RETURN', action: 'CLOSE_FINANCIAL', label: 'Devolución: cierre financiero' },
+  { module: 'RETURN', action: 'REVIEW_DEPOSIT_RELEASE', label: 'Devolución: revisar y liberar garantía (BR-DEV-GAR-004/005)' },
   { module: 'RETURN', action: 'CLOSE', label: 'Devolución: cerrar devolución' },
   { module: 'RETURN', action: 'UPLOAD_EVIDENCE', label: 'Devolución: subir evidencia' },
   // FLEET (3 acciones — fleet-role.policy.ts)
@@ -129,6 +132,12 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'HR_ADMINISTRATION', action: 'CONFIRM_HR_DOCUMENT_READ', label: 'Personal: registrar la confirmación de lectura de documentos de Talento Humano' },
   // REC-P13 / BDD-05 / BDD-00 (Documento de expectativas a los 2 días de ingreso)
   { module: 'HR_ADMINISTRATION', action: 'MANAGE_EXPECTATION_DOCUMENT', label: 'Personal: gestionar documento de expectativas del colaborador (por defecto RRHH y Gerencia)' },
+  // REQ-VR-17 / BR-ADP-PROP-01..09 (Pendientes con checklist de personal)
+  { module: 'HR_ADMINISTRATION', action: 'VIEW_OWN_TASKS', label: 'Personal: consultar pendientes propios y avance del checklist' },
+  { module: 'HR_ADMINISTRATION', action: 'CREATE_OWN_TASK', label: 'Personal: crear pendientes propios con pasos de checklist' },
+  { module: 'HR_ADMINISTRATION', action: 'COMPLETE_OWN_TASK_STEP', label: 'Personal: marcar pasos del checklist en los propios pendientes' },
+  { module: 'HR_ADMINISTRATION', action: 'VIEW_TEAM_TASKS', label: 'Personal: consultar pendientes del equipo y avance general (solo Gerencia)' },
+  { module: 'HR_ADMINISTRATION', action: 'MANAGE_TASKS', label: 'Personal: asignar pendientes, fijar fecha límite, editar y borrar (solo Gerencia)' },
   // PAYMENT (5 acciones — BDD-PAG-001 / SDD-PAG-001 / TDD-PAG-001)
   { module: 'PAYMENT', action: 'READ_LIST', label: 'Pagos: listar garantías de alquiler' },
   { module: 'PAYMENT', action: 'READ_DETAIL', label: 'Pagos: ver detalle de garantía y ajustes' },
@@ -150,6 +159,11 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'EVIDENCE', action: 'DELETE_DIRECT', label: 'Evidencia: eliminar directo sin doble aprobación (DEPRECADO, solo administrador de plataforma)' },
   // SYNC (1 accion — Respuesta de negocio 2026-10-22: supervisor de sincronizacion = Administracion + Gerencia)
   { module: 'SYNC', action: 'SUPERVISE_CONFLICTS', label: 'Sincronización: resolver conflictos de checklists offline (supervisor: Administración y Gerencia)' },
+  // EXPENSE (4 acciones — Bloque G, Duodécima tanda)
+  { module: 'EXPENSE', action: 'READ', label: 'Gastos: ver gastos y comprobantes' },
+  { module: 'EXPENSE', action: 'CREATE', label: 'Gastos: registrar gastos y editar datos menores' },
+  { module: 'EXPENSE', action: 'VOID', label: 'Gastos: anular gastos con motivo' },
+  { module: 'EXPENSE', action: 'MANAGE_CATEGORIES', label: 'Gastos: crear, renombrar y desactivar categorías' },
 ];
 
 /**

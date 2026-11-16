@@ -61,6 +61,9 @@ export class ExportQueryDto {
   dateTo!: string;
 
   @IsOptional()
-  @IsIn(['operational', 'financial', 'combined'])
-  type?: 'operational' | 'financial' | 'combined';
+  @IsIn(['operational', 'financial', 'combined', 'rental_control', 'vehicle_monthly'])
+  type?: 'operational' | 'financial' | 'combined' | 'rental_control' | 'vehicle_monthly';
+
+  @IsOptional()
+  month?: string;
 }

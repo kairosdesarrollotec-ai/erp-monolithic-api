@@ -173,7 +173,9 @@ export class QuoteHandler {
         interaction: {
           channel: existing.channel,
           outcome: 'COTIZADA',
-          note: `Cotizacion ${amount} PEN (${plan}) por ${command.estimatedDays} dia(s), vehiculo ${eligibility.vehicleId}.`,
+          // O-70: la nota es texto para personas; no incluye el UUID del vehiculo
+          // (el detalle de la cotizacion ya se muestra aparte en el historial).
+          note: `Cotización registrada: S/ ${amount} (plan ${plan}) por ${command.estimatedDays} día(s).`,
         },
       },
       ['REGISTRADA', 'COTIZADA'],

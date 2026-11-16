@@ -92,4 +92,12 @@ describe('buildDepositSettlementPlan (BR-DEV-001 / BR-DEV-011)', () => {
     });
     expect(plan.status).toBe('RETURNED');
   });
+
+  it('BR-DEV-GAR-006: lo retenido debe cubrir también los descuentos manuales de la revisión previa', () => {
+    expect(() =>
+      buildDepositSettlementPlan({ originalAmount: 500, refundAmount: 450, retainedAmount: 50, immobilizationTotal: 0, manualDeductionsAmount: 80 }),
+    ).toThrow(/descuentos manuales/);
+    const plan = buildDepositSettlementPlan({ originalAmount: 500, refundAmount: 420, retainedAmount: 80, immobilizationTotal: 0, manualDeductionsAmount: 80 });
+    expect(plan.status).toBe('PARTIALLY_RETAINED');
+  });
 });

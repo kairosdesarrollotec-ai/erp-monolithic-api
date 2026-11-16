@@ -96,7 +96,8 @@ export interface RecordHrAdministrationEventInput {
     | 'hr_area'
     | 'branch_geofence'
     | 'hr_document'
-    | 'hr_document_read';
+    | 'hr_document_read'
+    | 'employee_task';
   entityId: string;
   action: string;
   changes: Record<string, unknown>;
@@ -106,6 +107,15 @@ export interface RecordPaymentEventInput {
   organizationId: string;
   actorUserId: string;
   depositId: string;
+  action: string;
+  changes: Record<string, unknown>;
+}
+
+export interface RecordExpenseEventInput {
+  organizationId: string;
+  actorUserId: string;
+  entityType?: 'expense' | 'expense_category';
+  entityId: string;
   action: string;
   changes: Record<string, unknown>;
 }
@@ -224,6 +234,15 @@ export abstract class AuditEventRepositoryPort {
    */
   abstract recordPaymentEvent(
     input: RecordPaymentEventInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void>;
+
+  /**
+   * Bloque G (Gastos) - registro, edicion menor y anulacion de gastos y cambios en categorias.
+   * `tx` opcional para atomicidad con la mutacion.
+   */
+  abstract recordExpenseEvent(
+    input: RecordExpenseEventInput,
     tx?: Prisma.TransactionClient,
   ): Promise<void>;
 

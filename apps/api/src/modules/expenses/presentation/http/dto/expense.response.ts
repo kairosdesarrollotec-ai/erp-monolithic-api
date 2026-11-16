@@ -1,0 +1,34 @@
+import {
+  ExpensePaymentMethod,
+  ExpenseStatus,
+} from '../../../domain/expense.types';
+import { ExpenseCategoryResponse } from './expense-category.response';
+
+export interface ExpenseResponse {
+  id: string;
+  companyId: string;
+  branchId: string;
+  categoryId: string;
+  category: ExpenseCategoryResponse | null;
+  amount: number;
+  currency: string;
+  expenseDate: string; // YYYY-MM-DD (America/Lima)
+  description: string;
+  provider: string | null;
+  paymentMethod: ExpensePaymentMethod | null;
+  operationNumber: string | null;
+  vehicleId: string | null;
+  vehiclePlate: string | null;
+  voucherDocumentId: string;
+  voucherUrl: string;
+  voucherFileType: string | null;
+  status: ExpenseStatus;
+  voidReason: string | null;
+  voidedBy: string | null;
+  voidedAt: string | null;
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string | null;
+  updatedAt: string;
+}

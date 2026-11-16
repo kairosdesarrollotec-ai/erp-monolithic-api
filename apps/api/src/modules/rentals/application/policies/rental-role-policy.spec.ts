@@ -85,4 +85,10 @@ describe('assertRentalRoleAllowed', () => {
   it('PLATFORM_ADMIN ya no tiene pase irrestricto: se rige por la matriz (sembrada en true)', () => {
     expect(() => assertRentalRoleAllowed('PLATFORM_ADMIN', 'CREATE')).toThrow(ForbiddenException);
   });
+
+  it('VIEW_FILE (BR-EXP-004) nace denegado en la v0 para todos los roles operativos en assertRentalRoleAllowed', () => {
+    for (const role of WORKER_ROLES) {
+      expect(() => assertRentalRoleAllowed(role, 'VIEW_FILE')).toThrow(ForbiddenException);
+    }
+  });
 });

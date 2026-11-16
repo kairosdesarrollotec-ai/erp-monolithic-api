@@ -27,6 +27,8 @@ export function buildDepositSettlementPlan(params: {
   immobilizationTotal: number;
   lateChargeAmount?: number | null;
   fuelPenaltyAmount?: number | null;
+  /** BR-DEV-GAR-006: suma de descuentos manuales (limpieza, llanta, otros) registrados en la revisión previa. */
+  manualDeductionsAmount?: number | null;
 }): DepositSettlementPlan {
   const original = roundMoney(params.originalAmount);
   const refund = roundMoney(params.refundAmount);
@@ -34,11 +36,17 @@ export function buildDepositSettlementPlan(params: {
   const immobilization = roundMoney(params.immobilizationTotal);
   const lateCharge = roundMoney(params.lateChargeAmount ?? 0);
   const fuelPenalty = roundMoney(params.fuelPenaltyAmount ?? 0);
-  const priorCharges = roundMoney(immobilization + lateCharge + fuelPenalty);
+  const manualDeductions = roundMoney(params.manualDeductionsAmount ?? 0);
+  const priorCharges = roundMoney(immobilization + lateCharge + fuelPenalty + manualDeductions);
 
   if (roundMoney(refund + retained) !== original) {
     throw new InvalidFinancialSettlementError(
       `El reembolso (${refund.toFixed(2)}) más lo retenido (${retained.toFixed(2)}) debe ser igual a la garantía constituida (${original.toFixed(2)}).`,
+    );
+  }
+  if (retained < priorCharges && manualDeductions > 0) {
+    throw new InvalidFinancialSettlementError(
+      `Lo retenido (${retained.toFixed(2)}) no cubre los cargos ya imputados y los descuentos manuales de garantía (${manualDeductions.toFixed(2)}) (total: ${priorCharges.toFixed(2)}).`,
     );
   }
   if (retained < priorCharges) {
