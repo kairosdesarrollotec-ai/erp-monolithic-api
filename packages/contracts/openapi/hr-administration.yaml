@@ -1414,6 +1414,174 @@ paths:
         '403': { description: Rol sin permiso HR_ADMINISTRATION.CONFIRM_HR_DOCUMENT_READ }
         '404': { description: Documento no encontrado o no está vigente }
 
+  /employees/{id}/tasks:
+    post:
+      operationId: createEmployeeTask
+      summary: Crear pendiente con checklist para un colaborador (propios o Gerencia para cualquiera)
+      tags: [Human Resources Administration]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEmployeeTaskRequest' }
+      responses:
+        '201':
+          description: Pendiente creado exitosamente
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmployeeTaskResponse' }
+        '400': { description: 'Título, pasos o fecha límite inválidos (TASK_TITLE_REQUIRED, TASK_STEPS_REQUIRED, TASK_STEP_TEXT_REQUIRED, TASK_DUE_DATE_INVALID)' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Solo Gerencia puede fijar fecha límite (TASK_DUE_DATE_GERENCIA_ONLY) o asignar a otro colaborador }
+        '404': { description: Colaborador no encontrado (EMPLOYEE_NOT_FOUND) }
+
+    get:
+      operationId: listEmployeeTasks
+      summary: Listar pendientes de un colaborador (propios o vista de Gerencia)
+      tags: [Human Resources Administration]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/EmployeeTaskStatus' } }
+        - { name: overdue, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: Lista de pendientes del colaborador
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EmployeeTaskResponse' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Sin permiso para consultar pendientes de otro colaborador (TASK_CANNOT_ACCESS_OTHERS) }
+
+  /tasks:
+    get:
+      operationId: listTeamTasks
+      summary: Listar pendientes del equipo con avance y filtros (ADP-PROP-01, solo Gerencia)
+      tags: [Human Resources Administration]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: employeeId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/EmployeeTaskStatus' } }
+        - { name: overdue, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: Bandeja de pendientes del equipo
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EmployeeTaskResponse' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Requiere permiso HR_ADMINISTRATION.VIEW_TEAM_TASKS }
+
+  /tasks/{id}:
+    get:
+      operationId: getEmployeeTask
+      summary: Obtener detalle y checklist de un pendiente
+      tags: [Human Resources Administration]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Detalle del pendiente
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmployeeTaskResponse' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Sin permiso para ver este pendiente (TASK_CANNOT_ACCESS_OTHERS) }
+        '404': { description: Pendiente no encontrado (TASK_NOT_FOUND) }
+
+    patch:
+      operationId: updateEmployeeTask
+      summary: Editar un pendiente (solo Gerencia)
+      tags: [Human Resources Administration]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEmployeeTaskRequest' }
+      responses:
+        '200':
+          description: Pendiente actualizado exitosamente
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmployeeTaskResponse' }
+        '400': { description: 'Datos inválidos (TASK_TITLE_REQUIRED, TASK_STEPS_REQUIRED, TASK_STEP_TEXT_REQUIRED, TASK_DUE_DATE_INVALID)' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Requiere permiso HR_ADMINISTRATION.MANAGE_TASKS (TASK_CANNOT_EDIT_OR_DELETE) }
+        '404': { description: Pendiente no encontrado (TASK_NOT_FOUND) }
+        '409': { description: Conflicto de versión (TASK_VERSION_CONFLICT) }
+
+    delete:
+      operationId: deleteEmployeeTask
+      summary: Borrar un pendiente sin dejar rastro en la lista del colaborador (solo Gerencia)
+      tags: [Human Resources Administration]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      responses:
+        '204':
+          description: Pendiente eliminado exitosamente
+        '401': { description: Token ausente o inválido }
+        '403': { description: Requiere permiso HR_ADMINISTRATION.MANAGE_TASKS }
+        '404': { description: Pendiente no encontrado (TASK_NOT_FOUND) }
+        '409': { description: Conflicto de versión (TASK_VERSION_CONFLICT) }
+
+  /tasks/{id}/steps/{stepId}/commands/complete:
+    post:
+      operationId: completeTaskStep
+      summary: Marcar o desmarcar un paso del checklist (desmarcar solo Gerencia)
+      tags: [Human Resources Administration]
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: stepId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+        - { name: If-Match, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteTaskStepRequest' }
+      responses:
+        '200':
+          description: Paso marcado o desmarcado con avance actualizado
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmployeeTaskResponse' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Solo Gerencia puede desmarcar un paso (TASK_UNCOMPLETE_STEP_GERENCIA_ONLY) }
+        '404': { description: Pendiente o paso no encontrado (TASK_NOT_FOUND, TASK_STEP_NOT_FOUND) }
+        '409': { description: Conflicto de versión (TASK_VERSION_CONFLICT) }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2287,4 +2455,92 @@ components:
         notes: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+
+    EmployeeTaskStatus:
+      type: string
+      enum: [PENDIENTE, HECHO]
+
+    EmployeeTaskStepResponse:
+      type: object
+      required: [id, taskId, text, position, isDone, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        taskId: { type: string, format: uuid }
+        text: { type: string }
+        position: { type: integer }
+        isDone: { type: boolean }
+        doneAt: { type: string, format: date-time, nullable: true }
+        doneBy: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    EmployeeTaskResponse:
+      type: object
+      required: [id, companyId, branchId, employeeId, title, status, progress, totalSteps, completedSteps, createdBy, version, createdAt, updatedAt, steps]
+      properties:
+        id: { type: string, format: uuid }
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        employeeId: { type: string, format: uuid }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/EmployeeTaskStatus' }
+        dueDateLima: { type: string, format: date, nullable: true }
+        isOverdue: { type: boolean }
+        overdueNotifiedAt: { type: string, format: date-time, nullable: true }
+        closedAt: { type: string, format: date-time, nullable: true }
+        progress: { type: string, example: '3 de 4' }
+        totalSteps: { type: integer }
+        completedSteps: { type: integer }
+        createdBy: { type: string }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        steps:
+          type: array
+          items: { $ref: '#/components/schemas/EmployeeTaskStepResponse' }
+
+    CreateEmployeeTaskRequest:
+      type: object
+      required: [companyId, branchId, title, steps]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        dueDateLima: { type: string, format: date, nullable: true }
+        steps:
+          type: array
+          minItems: 1
+          items: { type: string, minLength: 1, maxLength: 500 }
+
+    UpdateEmployeeTaskRequest:
+      type: object
+      required: [companyId, branchId]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 300 }
+        dueDateLima: { type: string, format: date, nullable: true }
+        stepsToAdd:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 500 }
+        stepsToRemove:
+          type: array
+          items: { type: string, format: uuid }
+        stepsToUpdate:
+          type: array
+          items:
+            type: object
+            required: [id]
+            properties:
+              id: { type: string, format: uuid }
+              text: { type: string }
+              position: { type: integer }
+              isDone: { type: boolean }
+
+    CompleteTaskStepRequest:
+      type: object
+      required: [companyId, branchId]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        done: { type: boolean, default: true }
 

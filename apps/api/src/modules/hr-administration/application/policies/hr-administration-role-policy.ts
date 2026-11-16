@@ -42,6 +42,12 @@ export const HR_ADMINISTRATION_ACTIONS = [
   'VIEW_HR_DOCUMENTS',
   'CONFIRM_HR_DOCUMENT_READ',
   'MANAGE_EXPECTATION_DOCUMENT',
+  // REQ-VR-17 / BR-ADP-PROP-01..09: Pendientes con checklist
+  'VIEW_OWN_TASKS',
+  'CREATE_OWN_TASK',
+  'COMPLETE_OWN_TASK_STEP',
+  'VIEW_TEAM_TASKS',
+  'MANAGE_TASKS',
 ] as const;
 
 export type HrAdministrationAction = (typeof HR_ADMINISTRATION_ACTIONS)[number];
@@ -83,6 +89,12 @@ const HR_ADMINISTRATION_ROLE_POLICY: Readonly<Record<HrAdministrationAction, Rea
   CONFIRM_HR_DOCUMENT_READ: ALL_STAFF_ROLES,
   // REC-P13 / BDD-05 / BDD-00: Documento de expectativas por defecto a RRHH y GERENCIA
   MANAGE_EXPECTATION_DOCUMENT: LEADERSHIP_ROLES,
+  // REQ-VR-17 / BR-ADP-PROP-01..09: Pendientes con checklist (propios a todo el personal; equipo y gestión solo Gerencia)
+  VIEW_OWN_TASKS: ALL_STAFF_ROLES,
+  CREATE_OWN_TASK: ALL_STAFF_ROLES,
+  COMPLETE_OWN_TASK_STEP: ALL_STAFF_ROLES,
+  VIEW_TEAM_TASKS: new Set(['GERENCIA']),
+  MANAGE_TASKS: new Set(['GERENCIA']),
 };
 
 export function isHrAdministrationRoleAllowed(role: WorkerRole, action: HrAdministrationAction): boolean {

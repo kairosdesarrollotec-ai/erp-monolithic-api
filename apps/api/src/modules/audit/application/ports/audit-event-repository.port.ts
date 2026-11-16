@@ -96,7 +96,8 @@ export interface RecordHrAdministrationEventInput {
     | 'hr_area'
     | 'branch_geofence'
     | 'hr_document'
-    | 'hr_document_read';
+    | 'hr_document_read'
+    | 'employee_task';
   entityId: string;
   action: string;
   changes: Record<string, unknown>;

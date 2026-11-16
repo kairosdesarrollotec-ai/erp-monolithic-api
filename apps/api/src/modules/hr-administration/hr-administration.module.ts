@@ -98,6 +98,19 @@ import { TrainingsController } from './presentation/http/trainings.controller';
 import { HrDocumentsController } from './presentation/http/hr-documents.controller';
 import { HrDocumentRepositoryPort } from './application/ports/hr-document-repository.port';
 import { PrismaHrDocumentRepository } from './infrastructure/persistence/prisma-hr-document.repository';
+import { TasksController } from './presentation/http/tasks.controller';
+import { TaskRepositoryPort } from './application/ports/task-repository.port';
+import { PrismaTaskRepository } from './infrastructure/persistence/prisma-task.repository';
+import { TaskNotificationPort } from './application/ports/task-notification.port';
+import { PrismaTaskNotificationAdapter } from './infrastructure/persistence/prisma-task-notification.adapter';
+import { CreateTaskHandler } from './application/commands/create-task.handler';
+import { CompleteTaskStepHandler } from './application/commands/complete-task-step.handler';
+import { EditTaskHandler } from './application/commands/edit-task.handler';
+import { DeleteTaskHandler } from './application/commands/delete-task.handler';
+import { NotifyOverdueTasksHandler } from './application/commands/notify-overdue-tasks.handler';
+import { ListTasksHandler } from './application/queries/list-tasks.handler';
+import { GetTaskHandler } from './application/queries/get-task.handler';
+import { TaskOverdueScheduler } from './infrastructure/scheduling/task-overdue.scheduler';
 import { HrDocumentStoragePort } from './application/ports/hr-document-storage.port';
 import { LocalHrDocumentStorageService } from './infrastructure/storage/local-hr-document-storage.service';
 import { PublishHrDocumentHandler } from './application/commands/publish-hr-document.handler';
@@ -126,6 +139,7 @@ import { GetExpectationDocumentHandler } from './application/queries/get-expecta
     TrainingsController,
     HrAreasController,
     HrDocumentsController,
+    TasksController,
   ],
   providers: [
     HrAdministrationAccessService,
@@ -206,6 +220,16 @@ import { GetExpectationDocumentHandler } from './application/queries/get-expecta
     { provide: ExpectationDocumentRepositoryPort, useClass: PrismaExpectationDocumentRepository },
     RecordExpectationDocumentHandler,
     GetExpectationDocumentHandler,
+    { provide: TaskRepositoryPort, useClass: PrismaTaskRepository },
+    { provide: TaskNotificationPort, useClass: PrismaTaskNotificationAdapter },
+    CreateTaskHandler,
+    CompleteTaskStepHandler,
+    EditTaskHandler,
+    DeleteTaskHandler,
+    NotifyOverdueTasksHandler,
+    ListTasksHandler,
+    GetTaskHandler,
+    TaskOverdueScheduler,
   ],
   exports: [HrAdministrationAccessService],
 })
