@@ -32,6 +32,7 @@ describe('hr-administration.yaml contract specification', () => {
     expect(enumOf('LeaveStatus')).toEqual(prismaEnum($Enums.LeaveStatus));
     expect(enumOf('VacationStatus')).toEqual(prismaEnum($Enums.VacationStatus));
     expect(enumOf('FieldTripStatus')).toEqual(prismaEnum($Enums.FieldTripStatus));
+    expect(enumOf('EmployeeTaskStatus')).toEqual(prismaEnum($Enums.EmployeeTaskStatus));
   });
 
   it('define todas las rutas REST previstas para ADP-01..ADP-10', () => {
@@ -52,6 +53,7 @@ describe('hr-administration.yaml contract specification', () => {
       '/employees/{id}/leaves',
       '/employees/{id}/link-account',
       '/employees/{id}/memos',
+      '/employees/{id}/tasks',
       '/employees/{id}/terminate',
       '/employees/{id}/trainings',
       '/employees/{id}/vacations',
@@ -74,6 +76,9 @@ describe('hr-administration.yaml contract specification', () => {
       '/me/employee',
       '/me/leaves',
       '/me/vacations',
+      '/tasks',
+      '/tasks/{id}',
+      '/tasks/{id}/steps/{stepId}/commands/complete',
       '/trainings',
       '/vacations/calendar',
       '/vacations/{id}/cancel',
@@ -82,7 +87,7 @@ describe('hr-administration.yaml contract specification', () => {
     ]);
   });
 
-  it('expone exactamente las 56 operaciones esperadas', () => {
+  it('expone exactamente las 63 operaciones esperadas', () => {
     const ops: string[] = [];
     for (const item of Object.values<any>(spec.paths)) {
       for (const op of Object.values<any>(item)) {
@@ -93,43 +98,45 @@ describe('hr-administration.yaml contract specification', () => {
       [
         'advanceFieldTripTimeout',
         'applyMonthDeductions',
+        'authorizeFieldTrip',
         'cancelVacation',
         'clearBranchGeofence',
+        'completeTaskStep',
         'confirmHrDocumentRead',
-        'getBranchGeofence',
-        'getMyAttendance',
-        'listAttendancePendingReview',
-        'logMyAttendance',
-        'reviewAttendance',
-        'rescheduleVacation',
-        'resolveVacation',
-        'setBranchGeofence',
-        'authorizeFieldTrip',
         'createEmployee',
+        'createEmployeeTask',
         'createHrArea',
         'deactivateHrArea',
+        'deleteEmployeeTask',
         'evaluateFieldTripReturn',
         'getAttendanceSummary',
+        'getBranchGeofence',
         'getEmployee',
         'getEmployeeAttendance',
         'getEmployeeLeaves',
         'getEmployeeMemos',
+        'getEmployeeTask',
         'getEmployeeTrainings',
         'getEmployeeVacations',
         'getExpectationDocument',
         'getFieldTrip',
+        'getMyAttendance',
         'getMyEmployee',
         'getVacationsCalendar',
+        'linkEmployeeAccount',
         'listActiveHrDocuments',
+        'listAttendancePendingReview',
+        'listEmployeeTasks',
         'listEmployees',
         'listFieldTrips',
         'listHrAreas',
         'listLeaveEvidence',
         'listMyLeaves',
         'listMyVacations',
-        'linkEmployeeAccount',
+        'listTeamTasks',
         'listTrainings',
         'logAttendance',
+        'logMyAttendance',
         'publishHrDocument',
         'reactivateHrArea',
         'reclassifyAttendance',
@@ -143,10 +150,15 @@ describe('hr-administration.yaml contract specification', () => {
         'requestLeaveEvidenceUploadUrl',
         'requestMyLeave',
         'requestMyVacation',
+        'rescheduleVacation',
         'resolveLeave',
+        'resolveVacation',
+        'reviewAttendance',
         'scheduleVacation',
+        'setBranchGeofence',
         'terminateEmployment',
         'updateEmployee',
+        'updateEmployeeTask',
       ].sort(),
     );
   });
@@ -349,5 +361,32 @@ describe('hr-administration.yaml 0.13.0 (Frente R4: autoservicio y resolución d
     expect(spec.paths['/vacations/{id}/resolve'].patch.operationId).toBe('resolveVacation');
     expect(spec.components.schemas.ResolveVacationRequest.properties.grantedDays).toBeDefined();
     expect(spec.components.schemas.VacationRequestResponse.properties.grantedDays).toBeDefined();
+  });
+});
+
+describe('hr-administration.yaml REQ-VR-17 (Pendientes con checklist de personal)', () => {
+  it('las 5 acciones de pendientes existen en el catalogo de permisos ADM-02', () => {
+    const actions = PERMISSION_ACTION_CATALOG.filter((d) => d.module === 'HR_ADMINISTRATION').map((d) => d.action);
+    for (const a of ['VIEW_OWN_TASKS', 'CREATE_OWN_TASK', 'COMPLETE_OWN_TASK_STEP', 'VIEW_TEAM_TASKS', 'MANAGE_TASKS']) {
+      expect(actions).toContain(a);
+    }
+  });
+
+  it('los codigos de error de tareas existen en el contrato y en el dominio', () => {
+    const raw = fs.readFileSync(SPEC_PATH, 'utf8');
+    const errors = fs.readFileSync(path.resolve(__dirname, '../../domain/task-errors.ts'), 'utf8');
+    for (const code of [
+      'TASK_NOT_FOUND',
+      'TASK_STEP_NOT_FOUND',
+      'TASK_TITLE_REQUIRED',
+      'TASK_STEPS_REQUIRED',
+      'TASK_STEP_TEXT_REQUIRED',
+      'TASK_DUE_DATE_GERENCIA_ONLY',
+      'TASK_VERSION_CONFLICT',
+      'TASK_UNCOMPLETE_STEP_GERENCIA_ONLY',
+    ]) {
+      expect(raw).toContain(code);
+      expect(errors).toContain(`'${code}'`);
+    }
   });
 });

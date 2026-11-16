@@ -2043,6 +2043,7 @@ model Employee {
   trainings        TrainingAttendee[]
   documentReads    HrDocumentRead[]
   expectationDocument ExpectationDocument?
+  tasks            EmployeeTask[]
 
   @@unique([operatingCompanyId, documentNumber], map: "employees_company_document_key")
   @@unique([operatingCompanyId, firebaseUid], map: "employees_company_firebase_uid_key")
@@ -2592,6 +2593,52 @@ model HrDocumentRead {
   @@unique([documentVersionId, employeeId], map: "uq_hr_document_reads_ver_emp")
   @@index([employeeId], map: "idx_hr_document_reads_employee")
   @@map("hr_document_reads")
+}
+
+/// REQ-VR-17 / BR-ADP-PROP-01..09 - Seguimiento de indicaciones: pendientes con checklist de personal.
+enum EmployeeTaskStatus {
+  PENDIENTE
+  HECHO
+}
+
+model EmployeeTask {
+  id                 String             @id @default(uuid())
+  organizationId     String             @map("organization_id")
+  operatingCompanyId String             @map("operating_company_id")
+  branchId           String             @map("branch_id")
+  employeeId         String             @map("employee_id")
+  title              String             @db.VarChar(300)
+  status             EmployeeTaskStatus @default(PENDIENTE)
+  dueDateLima        DateTime?          @map("due_date_lima") @db.Date
+  overdueNotifiedAt  DateTime?          @map("overdue_notified_at")
+  closedAt           DateTime?          @map("closed_at")
+  createdBy          String             @map("created_by") @db.VarChar(128)
+  version            Int                @default(1)
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  employee           Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  steps              EmployeeTaskStep[]
+
+  @@index([employeeId, status], map: "employee_tasks_employee_status_idx")
+  @@index([organizationId, operatingCompanyId, branchId, status], map: "employee_tasks_scope_status_idx")
+  @@index([status, dueDateLima], map: "employee_tasks_status_due_date_idx")
+  @@map("employee_tasks")
+}
+
+model EmployeeTaskStep {
+  id        String       @id @default(uuid())
+  taskId    String       @map("task_id")
+  text      String       @db.VarChar(500)
+  doneAt    DateTime?    @map("done_at")
+  doneBy    String?      @map("done_by") @db.VarChar(128)
+  position  Int
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  task      EmployeeTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, position], map: "employee_task_steps_task_pos_idx")
+  @@map("employee_task_steps")
 }
 
 /// Duodécima tanda (02-nov-2026 / HU-18): Categorías de gastos operativos de la empresa.
