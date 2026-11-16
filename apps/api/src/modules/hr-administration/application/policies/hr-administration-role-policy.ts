@@ -42,6 +42,7 @@ export const HR_ADMINISTRATION_ACTIONS = [
   'VIEW_HR_DOCUMENTS',
   'CONFIRM_HR_DOCUMENT_READ',
   'MANAGE_EXPECTATION_DOCUMENT',
+  'MANAGE_AREA_FUNCTIONS',
 ] as const;
 
 export type HrAdministrationAction = (typeof HR_ADMINISTRATION_ACTIONS)[number];
@@ -83,6 +84,8 @@ const HR_ADMINISTRATION_ROLE_POLICY: Readonly<Record<HrAdministrationAction, Rea
   CONFIRM_HR_DOCUMENT_READ: ALL_STAFF_ROLES,
   // REC-P13 / BDD-05 / BDD-00: Documento de expectativas por defecto a RRHH y GERENCIA
   MANAGE_EXPECTATION_DOCUMENT: LEADERSHIP_ROLES,
+  // REQ-VR-14 (BR-REC-PROP-03): Editar las funciones permanentes de cada área (solo Gerencia por defecto, editable en ADM-02)
+  MANAGE_AREA_FUNCTIONS: new Set(['GERENCIA']),
 };
 
 export function isHrAdministrationRoleAllowed(role: WorkerRole, action: HrAdministrationAction): boolean {

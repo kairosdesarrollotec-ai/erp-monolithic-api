@@ -11,6 +11,7 @@ const GERENCIA_ONLY_OR_NOT_HR: readonly HrAdministrationAction[] = [
   'AUTHORIZE_LEAVE',
   'SCHEDULE_VACATION',
   'MANAGE_AREAS',
+  'MANAGE_AREA_FUNCTIONS',
   'MANAGE_SALARY',
   'REVIEW_ATTENDANCE',
   'MANAGE_GEOFENCE',
@@ -19,8 +20,8 @@ const GERENCIA_ONLY_OR_NOT_HR: readonly HrAdministrationAction[] = [
 ];
 
 describe('HrAdministrationRolePolicy (Matriz ADM-02 versión 0)', () => {
-  it('define las 21 acciones canónicas de Administración de Personal', () => {
-    expect(HR_ADMINISTRATION_ACTIONS).toHaveLength(21);
+  it('define las 22 acciones canónicas de Administración de Personal', () => {
+    expect(HR_ADMINISTRATION_ACTIONS).toHaveLength(22);
     expect(HR_ADMINISTRATION_ACTIONS).toEqual([
       'VIEW_EMPLOYEES',
       'MANAGE_EMPLOYEES',
@@ -43,6 +44,7 @@ describe('HrAdministrationRolePolicy (Matriz ADM-02 versión 0)', () => {
       'VIEW_HR_DOCUMENTS',
       'CONFIRM_HR_DOCUMENT_READ',
       'MANAGE_EXPECTATION_DOCUMENT',
+      'MANAGE_AREA_FUNCTIONS',
     ]);
   });
 
@@ -113,8 +115,8 @@ describe('REGISTER_TRAINING (ADP-10)', () => {
   });
 });
 
-describe('MANAGE_AREAS y MANAGE_SALARY (Respuestas 2026-10-20 #17 y #19)', () => {
-  it.each(['MANAGE_AREAS', 'MANAGE_SALARY'] as const)('%s solo lo permite GERENCIA', (action) => {
+describe('MANAGE_AREAS, MANAGE_AREA_FUNCTIONS y MANAGE_SALARY (Respuestas 2026-10-20 #17, #19 y REQ-VR-14)', () => {
+  it.each(['MANAGE_AREAS', 'MANAGE_AREA_FUNCTIONS', 'MANAGE_SALARY'] as const)('%s solo lo permite GERENCIA', (action) => {
     expect(isHrAdministrationRoleAllowed('GERENCIA', action)).toBe(true);
     for (const role of ['RRHH', 'ADMINISTRACION', 'AUDITORIA', 'FINANZAS', 'CAMPO', 'FRONT_OFFICE'] as const) {
       expect(isHrAdministrationRoleAllowed(role, action)).toBe(false);

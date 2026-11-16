@@ -132,6 +132,8 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'HR_ADMINISTRATION', action: 'CONFIRM_HR_DOCUMENT_READ', label: 'Personal: registrar la confirmación de lectura de documentos de Talento Humano' },
   // REC-P13 / BDD-05 / BDD-00 (Documento de expectativas a los 2 días de ingreso)
   { module: 'HR_ADMINISTRATION', action: 'MANAGE_EXPECTATION_DOCUMENT', label: 'Personal: gestionar documento de expectativas del colaborador (por defecto RRHH y Gerencia)' },
+  // REQ-VR-14 (Funciones permanentes por área en Reclutamiento y Personal)
+  { module: 'HR_ADMINISTRATION', action: 'MANAGE_AREA_FUNCTIONS', label: 'Personal: editar funciones permanentes de cada área (solo Gerencia por defecto)' },
   // PAYMENT (5 acciones — BDD-PAG-001 / SDD-PAG-001 / TDD-PAG-001)
   { module: 'PAYMENT', action: 'READ_LIST', label: 'Pagos: listar garantías de alquiler' },
   { module: 'PAYMENT', action: 'READ_DETAIL', label: 'Pagos: ver detalle de garantía y ajustes' },
