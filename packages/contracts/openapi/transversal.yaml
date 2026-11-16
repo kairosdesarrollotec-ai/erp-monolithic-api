@@ -1,8 +1,16 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Transversal API
-  version: 0.2.0
+  version: 0.3.0
   description: >
+    0.3.0 (16-nov-2026, H-SEC-01):
+    - FirebaseAuthGuard exige el claim `firebase.sign_in_second_factor` en todos los endpoints autenticados
+      para los usuarios sujetos a MFA obligatorio (con fila en `user_profiles`, NFR-SEC-001), rechazando con
+      `403 MFA_REQUIRED` (ver respuesta común `#/components/responses/MfaRequired` y `bearerAuth`) cualquier
+      token de primer factor fuera de las dos rutas exentas del flujo de activación (`GET /users/me/activation-status`
+      y `POST /users/me/complete-activation`). Si la verificación del perfil falla, responde `503 MFA_PROFILE_CHECK_UNAVAILABLE`
+      (fail-closed).
+
     Contrato del modulo Transversal. Primer endpoint: registro de intentos
     de login (TR-01), auditoria reutilizando la tabla audit_events
     (TDD-KAIROS-TRANSVERSAL.md 7.3). El login en si lo resuelve Firebase
@@ -84,6 +92,8 @@ paths:
                 $ref: '#/components/schemas/WorkContextAssignmentsResponse'
         '401':
           description: Token de Firebase ausente o invalido
+        '403':
+          $ref: '#/components/responses/MfaRequired'
   /users/me/work-context:
     post:
       operationId: selectWorkContext
@@ -226,13 +236,43 @@ paths:
                 $ref: '#/components/schemas/UserProfileResponse'
         '401':
           description: Token de Firebase ausente o invalido
+        '403':
+          $ref: '#/components/responses/MfaRequired'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      description: ID token de Firebase Authentication, enviado como "Authorization Bearer <idToken>"
+      description: >
+        ID token de Firebase Authentication, enviado como "Authorization: Bearer <idToken>".
+        H-SEC-01 (NFR-SEC-001): Para todo usuario interno con perfil de seguridad (UserProfile),
+        el guard general exige que el token incluya el claim `firebase.sign_in_second_factor`
+        (autenticación de segundo factor completada); de lo contrario responde `403 MFA_REQUIRED`
+        (salvo en `GET /users/me/activation-status` y `POST /users/me/complete-activation`, que
+        aceptan token de primer factor durante el flujo de activación TR-02).
+  responses:
+    MfaRequired:
+      description: >
+        El token de Firebase no incluye segundo factor (`firebase.sign_in_second_factor`) y el usuario
+        tiene MFA obligatorio (NFR-SEC-001).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MfaRequiredErrorResponse'
   schemas:
+    MfaRequiredErrorResponse:
+      type: object
+      required: [statusCode, code, detail]
+      properties:
+        statusCode:
+          type: integer
+          example: 403
+        code:
+          type: string
+          enum: [MFA_REQUIRED]
+        detail:
+          type: string
+          example: Se requiere autenticación de segundo factor (MFA) para acceder a este recurso.
     RecordLoginAttemptRequest:
       type: object
       required: [email, outcome]
