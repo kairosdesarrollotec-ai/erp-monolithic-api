@@ -187,13 +187,19 @@ export class FinancialRevenueAggregatorService {
       totalAirportService = roundMoney(totalAirportService + airportAmount);
 
       // Garantía retenida del alquiler (aparte de la tarifa del alquiler)
+      // Alineado con el total global: ajustes DISCOUNT creados en el período [dateFrom, dateTo]
       let retainedForRental = 0;
       if (r.deposit?.status === 'RETAINED') {
         retainedForRental = Number(r.deposit.originalAmount);
       } else if (r.deposit?.status === 'PARTIALLY_RETAINED') {
         retainedForRental =
           r.deposit.adjustments
-            ?.filter((a) => a.type === 'DISCOUNT')
+            ?.filter(
+              (a) =>
+                a.type === 'DISCOUNT' &&
+                a.createdAt >= dateFrom &&
+                a.createdAt <= dateTo,
+            )
             .reduce((sum, a) => sum + Number(a.amount), 0) ?? 0;
       }
       retainedForRental = roundMoney(retainedForRental);
@@ -240,8 +246,8 @@ export class FinancialRevenueAggregatorService {
       closedRentalsWithoutCloseDateCount,
     };
 
-    // 5. Garantías en custodia (HELD), devueltas (RELEASE), y retenidas globales del período
-    const rentalCompanyFilter = { rental: { operatingCompanyId } };
+    // 5. Garantías en custodia (HELD), devueltas (RELEASE), y retenidas globales del período (acotadas a sede si aplica)
+    const rentalCompanyFilter = { rental: { operatingCompanyId, ...branchFilter } };
 
     const [heldAgg, returnedAgg, retainedAgg, partialRetainedAgg] = await Promise.all([
       this.prisma.rentalDeposit.aggregate({
