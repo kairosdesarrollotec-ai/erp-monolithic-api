@@ -8,9 +8,11 @@ import { WorkContextAuthorizationService } from './application/services/work-con
 import { GetDashboardHandler } from './application/queries/get-dashboard.handler';
 import { GetMyProfileHandler } from './application/queries/get-my-profile.handler';
 import { UserProfileRepositoryPort } from './application/ports/user-profile-repository.port';
+import { MfaEnrollmentStatusPort } from './application/ports/mfa-enrollment-status.port';
 import { WorkContextRepositoryPort } from './application/ports/work-context-repository.port';
 import { PrismaUserProfileRepository } from './infrastructure/persistence/prisma-user-profile.repository';
 import { PrismaWorkContextRepository } from './infrastructure/persistence/prisma-work-context.repository';
+import { FirebaseMfaEnrollmentStatusAdapter } from './infrastructure/auth/firebase-mfa-enrollment-status.adapter';
 import { AuditModule } from '../audit/audit.module';
 import { DashboardProjectionsModule } from '../dashboard-projections/dashboard-projections.module';
 
@@ -26,6 +28,7 @@ import { DashboardProjectionsModule } from '../dashboard-projections/dashboard-p
     GetDashboardHandler,
     GetMyProfileHandler,
     { provide: UserProfileRepositoryPort, useClass: PrismaUserProfileRepository },
+    { provide: MfaEnrollmentStatusPort, useClass: FirebaseMfaEnrollmentStatusAdapter },
     { provide: WorkContextRepositoryPort, useClass: PrismaWorkContextRepository },
   ],
   // WorkContextAuthorizationService se exporta para que otros modulos
@@ -34,6 +37,6 @@ import { DashboardProjectionsModule } from '../dashboard-projections/dashboard-p
   // "no usa el servicio central") lo reutilicen importando UsersModule,
   // en vez de reimplementar su propia version de esta politica o llamar
   // directamente a WorkContextRepositoryPort.
-  exports: [WorkContextAuthorizationService, UserProfileRepositoryPort],
+  exports: [WorkContextAuthorizationService, UserProfileRepositoryPort, MfaEnrollmentStatusPort],
 })
 export class UsersModule {}

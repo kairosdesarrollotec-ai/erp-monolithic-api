@@ -6,6 +6,7 @@ import { GetOrganizationCompaniesHandler } from './application/queries/get-organ
 import { AssignUserToCompanyHandler } from './application/commands/assign-user-to-company.handler';
 import { DeactivateAssignmentHandler } from './application/commands/deactivate-assignment.handler';
 import { ChangeUserRoleHandler } from './application/commands/change-user-role.handler';
+import { ResetUserMfaHandler } from './application/commands/reset-user-mfa.handler';
 import { UserRoleChangeRepositoryPort } from './application/ports/user-role-change-repository.port';
 import { PrismaUserRoleChangeRepository } from './infrastructure/persistence/prisma-user-role-change.repository';
 import { SessionRevocationPort } from './application/ports/session-revocation.port';
@@ -59,6 +60,7 @@ import { ResendEmailAdapter } from './infrastructure/email/resend-email.adapter'
     AssignUserToCompanyHandler,
     DeactivateAssignmentHandler,
     ChangeUserRoleHandler,
+    ResetUserMfaHandler,
     ListAuditEventsHandler,
     GetReservationDepositPolicyHandler,
     UpdateReservationDepositPolicyHandler,

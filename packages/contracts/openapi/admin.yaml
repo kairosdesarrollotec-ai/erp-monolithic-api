@@ -1,8 +1,12 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Administracion API
-  version: 0.12.1
+  version: 0.13.0
   description: >
+    0.13.0 (13-nov-2026, ADITIVO, REQ-VR-03): nueva operacion POST /admin/assignments/{id}/reset-mfa (reiniciar el autenticador MFA de otro
+    usuario) y nueva accion de permiso ADMIN.RESET_USER_MFA (BR-ADM-PROP-01 a 06). Nace permitida para Administracion, Gerencia y PLATFORM_ADMIN;
+    denegada para cualquier otro rol; editable en ADM-02 y sembrada al arrancar en matrices guardadas. Exige MFA reciente (5 min), limpia el segundo
+    factor y revoca tokens en Firebase, pone mfa_enrolled_at = null y audita USER_MFA_RESET (sin guardar ningun secreto anterior).
     0.12.1 (11-nov-2026, ADITIVO): change-role exige MFA reciente (maximo 5 min, MFA_RECENT_REQUIRED, igual que guardar la matriz) y Gerencia
     cambia roles en TODAS las empresas/sedes donde tiene una asignacion vigente (antes solo la del contexto de trabajo).
     0.12.0 (11-nov-2026, ADITIVO): nueva operacion POST /admin/assignments/{id}/change-role (cambiar el rol de un usuario) y nueva accion de
@@ -202,6 +206,45 @@ paths:
           description: >
             ROLE_UNCHANGED; ASSIGNMENT_INACTIVE; LAST_PLATFORM_ADMIN (ultimo PLATFORM_ADMIN de la organizacion);
             LAST_ADMINISTRATOR_ROLE (dejaria a la organizacion sin administrador por permisos)
+  /admin/assignments/{id}/reset-mfa:
+    post:
+      operationId: resetUserMfa
+      summary: ADM-01 / REQ-VR-03 - Reiniciar el autenticador (MFA) de un usuario y cerrar su sesion abierta
+      description: >
+        Requiere el permiso ADMIN.RESET_USER_MFA (por defecto Administracion, Gerencia y PLATFORM_ADMIN) y MFA reciente (maximo 5 min).
+        Primero elimina los segundos factores enrolados en Firebase Authentication y revoca los tokens de refresco; solo si eso tiene exito,
+        pone mfa_enrolled_at = null en user_profiles y registra el evento de auditoria USER_MFA_RESET en una transaccion. Operacion idempotente.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [companyId, branchId]
+              properties:
+                companyId: { type: string, format: uuid, description: Empresa del contexto de trabajo del administrador }
+                branchId: { type: string, format: uuid, description: Sede del contexto de trabajo del administrador }
+      responses:
+        '204':
+          description: Autenticador reiniciado; la sesion del usuario afectado queda cerrada y debera enrolar uno nuevo en su proximo ingreso
+        '401':
+          description: Token invalido, expirado o revocado
+        '403':
+          description: >
+            MFA_RECENT_REQUIRED - el token no trae segundo factor o su `auth_time` supera 5 minutos (SEC-F4); el cliente debe reautenticar con MFA
+            y reintentar (cuerpo `{statusCode, code, detail, maxAgeSeconds}`). Tambien: sin contexto vigente o sin ADMIN.RESET_USER_MFA;
+            CANNOT_RESET_OWN_MFA (BR-ADM-PROP-05); MFA_RESET_OUT_OF_SCOPE (fuera de las sedes con asignacion vigente del administrador)
+        '404':
+          description: ASSIGNMENT_NOT_FOUND - la asignacion no existe o no pertenece a la organizacion (IDOR)
+        '409':
+          description: ASSIGNMENT_INACTIVE - la asignacion esta dada de baja
+        '503':
+          description: >
+            MFA_RESET_IDENTITY_PROVIDER_FAILED (fallo Firebase antes de tocar la base) o MFA_RESET_PERSISTENCE_FAILED (Firebase tuvo exito pero
+            fallo el registro en base; el administrador puede reintentar porque el reinicio es idempotente)
   /admin/audit-events:
     get:
       operationId: listAuditEvents

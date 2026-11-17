@@ -37,4 +37,14 @@ export abstract class UserRoleChangeRepositoryPort {
     input: { id: string; organizationId: string; roleId: string },
     tx?: Prisma.TransactionClient,
   ): Promise<void>;
+
+  /**
+   * Reinicia el enrolamiento MFA del usuario en la base (`mfa_enrolled_at = null`) preservando
+   * `requires_password_change` (o creando el perfil con `requiresPasswordChange: false, mfaEnrolledAt: null`
+   * si no existia). Idempotente.
+   */
+  abstract clearMfaEnrollment(
+    input: { firebaseUid: string; organizationId: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<void>;
 }

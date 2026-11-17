@@ -5,4 +5,10 @@
  */
 export abstract class SessionRevocationPort {
   abstract revokeSessions(firebaseUid: string): Promise<void>;
+
+  /**
+   * Elimina todos los segundos factores (MFA/TOTP) enrolados del usuario en Firebase Authentication
+   * (`multiFactor: { enrolledFactors: null }`). Idempotente si el usuario ya no tiene factores.
+   */
+  abstract clearMfaFactors(firebaseUid: string): Promise<void>;
 }

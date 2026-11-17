@@ -158,6 +158,15 @@ describe('buildDefaultRolePermissionMatrix (version 0 implicita)', () => {
     }
   });
 
+  it('ADMIN.RESET_USER_MFA (BR-ADM-PROP-01): nace permitido solo para PLATFORM_ADMIN, Gerencia y Administracion, y denegado para todos los demas roles', () => {
+    expect(allowed('PLATFORM_ADMIN', 'ADMIN', 'RESET_USER_MFA')).toBe(true);
+    expect(allowed('GERENCIA', 'ADMIN', 'RESET_USER_MFA')).toBe(true);
+    expect(allowed('ADMINISTRACION', 'ADMIN', 'RESET_USER_MFA')).toBe(true);
+    for (const role of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN' && r !== 'GERENCIA' && r !== 'ADMINISTRACION')) {
+      expect(allowed(role, 'ADMIN', 'RESET_USER_MFA')).toBe(false);
+    }
+  });
+
   it('RENTAL.VIEW_FILE: nace permitido solo para PLATFORM_ADMIN y denegado para todos los demas roles', () => {
     expect(allowed('PLATFORM_ADMIN', 'RENTAL', 'VIEW_FILE')).toBe(true);
     for (const role of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN')) {
