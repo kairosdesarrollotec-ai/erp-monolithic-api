@@ -144,6 +144,7 @@ describe('HR-Administration — aislamiento multiempresa (Postgres real)', () =>
       await prisma.employeeTask.deleteMany({ where: { organizationId: { in: orgIds } } });
       await prisma.employee.deleteMany({ where: { organizationId: { in: orgIds } } });
       await prisma.branch.deleteMany({ where: { companyId: { in: compIds } } });
+      await prisma.hrArea.deleteMany({ where: { operatingCompanyId: { in: compIds } } });
       await prisma.company.deleteMany({ where: { id: { in: compIds } } });
       await prisma.role.deleteMany({ where: { organizationId: { in: orgIds } } });
     }
