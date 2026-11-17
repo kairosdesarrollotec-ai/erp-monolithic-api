@@ -262,6 +262,59 @@ paths:
         '403': { description: Permiso REPORT.READ_OPERATIONAL requerido }
         '500': { description: Error interno del servidor }
 
+  /reporting/role-indicators:
+    get:
+      operationId: getRoleIndicatorsReport
+      summary: Indicadores de desempeño por rol (atención al cliente, administrativo, operativo) (Fase 2 Ítem D)
+      description: >
+        Devuelve métricas operativas y de rendimiento agrupadas por rol para el período consultado.
+        Requiere permiso REPORT.READ_OWN_INDICATORS (para ver sus propios indicadores) o REPORT.READ_TEAM_INDICATORS
+        (para ver indicadores agregados de equipo/sede).
+        Rango máximo 90 días (BR-REP-005).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: false, schema: { type: string, format: uuid } }
+        - name: dateFrom
+          in: query
+          required: true
+          schema: { type: string, format: date, example: '2026-10-01' }
+          description: Inicio del período, inclusivo (YYYY-MM-DD = 00:00 America/Lima).
+        - name: dateTo
+          in: query
+          required: true
+          schema: { type: string, format: date, example: '2026-10-31' }
+          description: >
+            Fin del período, inclusivo (YYYY-MM-DD = 23:59:59.999 America/Lima: el día completo).
+            Máx. 90 días calendario inclusivos desde dateFrom (dateTo - dateFrom <= 89).
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [CUSTOMER_SERVICE, ADMINISTRATIVE, OPERATIONAL, ALL]
+            default: ALL
+          description: Filtrar por categoría de rol específica o consultar todas las categorías.
+        - name: targetUserId
+          in: query
+          required: false
+          schema: { type: string }
+          description: Usuario específico cuyos indicadores se desean consultar (solo permitido con REPORT.READ_TEAM_INDICATORS si es distinto al actor autenticado).
+      responses:
+        '200':
+          description: Indicadores de desempeño por rol
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleIndicatorsResponse' }
+        '400':
+          description: Parámetros inválidos o rango mayor a 90 días
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportingError' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso REPORT.READ_OWN_INDICATORS o REPORT.READ_TEAM_INDICATORS requerido }
+        '500': { description: Error interno del servidor }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -344,6 +397,147 @@ components:
                   eventType: { type: string, example: AlquilerIniciado }
                   entityCode: { type: string, example: ALQ-1203 }
                   occurredAt: { type: string, format: date-time }
+        generatedAt: { type: string, format: date-time }
+
+    RoleIndicatorsCustomerService:
+      type: object
+      required:
+        - reservationsCreated
+        - convertedInquiries
+        - totalInquiries
+        - conversionRate
+      properties:
+        reservationsCreated:
+          type: integer
+          description: Total de reservas creadas en el período
+          example: 15
+        convertedInquiries:
+          type: integer
+          description: Total de cotizaciones o consultas convertidas a reserva o alquiler
+          example: 8
+        totalInquiries:
+          type: integer
+          description: Total de consultas atendidas en el período
+          example: 20
+        conversionRate:
+          type: number
+          format: float
+          description: Tasa de conversión de consultas a reservas/alquileres (0 a 1)
+          example: 0.4
+        averageResponseTimeMinutes:
+          type: number
+          format: float
+          nullable: true
+          description: Tiempo promedio de respuesta inicial a consultas en minutos (null si no hubo respuestas)
+          example: 24.5
+
+    RoleIndicatorsAdministrative:
+      type: object
+      required:
+        - contractsFormalized
+        - refundsApprovedOnTime
+        - totalRefundsProcessed
+        - onTimeRefundRate
+        - incidentsProcessed
+      properties:
+        contractsFormalized:
+          type: integer
+          description: Total de contratos de alquiler formalizados (SIGNED) en el período
+          example: 12
+        refundsApprovedOnTime:
+          type: integer
+          description: Reembolsos de garantía aprobados dentro del plazo normativo de 24 horas (BR-DEV-001 / BR-PAG-004)
+          example: 5
+        totalRefundsProcessed:
+          type: integer
+          description: Total de reembolsos de garantía procesados en el período
+          example: 6
+        onTimeRefundRate:
+          type: number
+          format: float
+          description: Tasa de reembolsos aprobados en plazo (0 a 1)
+          example: 0.8333
+        incidentsProcessed:
+          type: integer
+          description: Total de incidencias resueltas o cerradas en el período
+          example: 4
+
+    RoleIndicatorsOperational:
+      type: object
+      required:
+        - onTimeDeliveries
+        - totalDeliveries
+        - onTimeDeliveryRate
+        - returnsWithCompleteChecklist
+        - totalReturns
+        - completeChecklistRate
+        - incidentsReported
+      properties:
+        onTimeDeliveries:
+          type: integer
+          description: Entregas de vehículos realizadas a tiempo
+          example: 10
+        totalDeliveries:
+          type: integer
+          description: Total de entregas de vehículos realizadas en el período
+          example: 11
+        onTimeDeliveryRate:
+          type: number
+          format: float
+          description: Tasa de entregas a tiempo (0 a 1)
+          example: 0.9091
+        returnsWithCompleteChecklist:
+          type: integer
+          description: Devoluciones recibidas con inspección y checklist completo
+          example: 9
+        totalReturns:
+          type: integer
+          description: Total de devoluciones recibidas en el período
+          example: 9
+        completeChecklistRate:
+          type: number
+          format: float
+          description: Tasa de devoluciones con checklist completo (0 a 1)
+          example: 1.0
+        incidentsReported:
+          type: integer
+          description: Total de incidencias reportadas en el período
+          example: 3
+
+    RoleIndicatorsGroup:
+      type: object
+      properties:
+        customerService:
+          $ref: '#/components/schemas/RoleIndicatorsCustomerService'
+        administrative:
+          $ref: '#/components/schemas/RoleIndicatorsAdministrative'
+        operational:
+          $ref: '#/components/schemas/RoleIndicatorsOperational'
+
+    RoleIndicatorsResponse:
+      type: object
+      required:
+        - companyId
+        - dateFrom
+        - dateTo
+        - scope
+        - indicators
+        - generatedAt
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid, nullable: true }
+        dateFrom: { type: string, format: date, example: '2026-10-01' }
+        dateTo: { type: string, format: date, example: '2026-10-31' }
+        scope:
+          type: string
+          enum: [OWN, TEAM]
+          description: Ámbito de los indicadores devueltos (OWN = métricas individuales del usuario; TEAM = métricas agregadas de sede/empresa)
+        targetUserId:
+          type: string
+          nullable: true
+          description: ID del usuario consultado (si se filtró individualmente)
+        indicators:
+          $ref: '#/components/schemas/RoleIndicatorsGroup'
         generatedAt: { type: string, format: date-time }
 
     FinancialRevenueBreakdown:

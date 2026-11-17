@@ -11,7 +11,11 @@ import { GetRentalControlHandler } from '../../application/queries/get-rental-co
 import { GetRentalControlQuery } from '../../application/queries/get-rental-control.query';
 import { GetVehicleMonthlyHandler } from '../../application/queries/get-vehicle-monthly.handler';
 import { GetVehicleMonthlyQuery } from '../../application/queries/get-vehicle-monthly.query';
+import { GetRoleIndicatorsHandler } from '../../application/queries/get-role-indicators.handler';
+import { GetRoleIndicatorsQuery } from '../../application/queries/get-role-indicators.query';
 import { OperationalKpisQueryDto, FinancialKpisQueryDto, ExportQueryDto } from './dto/reporting-query.dto';
+import { RoleIndicatorsQueryDto } from './dto/role-indicators-query.dto';
+import type { RoleIndicatorsResponse } from './dto/role-indicators.response';
 import { RentalControlQueryDto } from './dto/rental-control-query.dto';
 import type { RentalControlResponse } from './dto/rental-control.response';
 import { VehicleMonthlyQueryDto } from './dto/vehicle-monthly-query.dto';
@@ -40,6 +44,7 @@ export class ReportingController {
     private readonly exportReport: ExportReportHandler,
     private readonly getRentalControl: GetRentalControlHandler,
     private readonly getVehicleMonthly: GetVehicleMonthlyHandler,
+    private readonly getRoleIndicators: GetRoleIndicatorsHandler,
   ) {}
 
   /**
@@ -121,6 +126,30 @@ export class ReportingController {
         query.companyId,
         query.branchId,
         query.month,
+      ),
+    );
+  }
+
+  /**
+   * GET /reporting/role-indicators
+   * Fase 2 Ítem D: requiere REPORT.READ_OWN_INDICATORS o REPORT.READ_TEAM_INDICATORS.
+   * BR-REP-005: rango máximo 90 días.
+   */
+  @Get('role-indicators')
+  async roleIndicators(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: RoleIndicatorsQueryDto,
+  ): Promise<RoleIndicatorsResponse> {
+    const { dateFrom, dateTo } = resolveReportPeriod(query);
+    return this.getRoleIndicators.execute(
+      new GetRoleIndicatorsQuery(
+        req.firebaseUid!,
+        query.companyId,
+        query.branchId,
+        dateFrom,
+        dateTo,
+        query.role,
+        query.targetUserId,
       ),
     );
   }

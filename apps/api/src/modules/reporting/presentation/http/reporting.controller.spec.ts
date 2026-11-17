@@ -10,15 +10,26 @@ function build() {
   const exportReport = { execute: jest.fn().mockResolvedValue({ csv: 'a', filename: 'f.csv' }) };
   const getRentalControl = { execute: jest.fn().mockResolvedValue({ totalCount: 0, items: [] }) };
   const getVehicleMonthly = { execute: jest.fn().mockResolvedValue({ totalVehicles: 0, vehicles: [] }) };
+  const getRoleIndicators = { execute: jest.fn().mockResolvedValue({}) };
   const controller = new ReportingController(
     getOperationalKpis as any,
     getFinancialKpis as any,
     exportReport as any,
     getRentalControl as any,
     getVehicleMonthly as any,
+    getRoleIndicators as any,
   );
   const req = { firebaseUid: 'uid-1' } as any;
-  return { controller, req, getOperationalKpis, getFinancialKpis, exportReport, getRentalControl, getVehicleMonthly };
+  return {
+    controller,
+    req,
+    getOperationalKpis,
+    getFinancialKpis,
+    exportReport,
+    getRentalControl,
+    getVehicleMonthly,
+    getRoleIndicators,
+  };
 }
 
 const COMPANY = '11111111-1111-4111-8111-111111111111';
@@ -75,13 +86,21 @@ describe('ReportingController — filtros de fecha y rutas', () => {
     expect(q.month).toBe('2026-10');
   });
 
-  it('vehicle-monthly: delega a GetVehicleMonthlyHandler con mes y contexto', async () => {
-    const { controller, req, getVehicleMonthly } = build();
-    await controller.vehicleMonthly(req, { companyId: COMPANY, branchId: BRANCH, month: '2026-10' });
-    const q = getVehicleMonthly.execute.mock.calls[0][0];
+  it('role-indicators: delega a GetRoleIndicatorsHandler con filtros de fecha y rol', async () => {
+    const { controller, req, getRoleIndicators } = build();
+    await controller.roleIndicators(req, {
+      companyId: COMPANY,
+      branchId: BRANCH,
+      dateFrom: '2026-10-01',
+      dateTo: '2026-10-11',
+      role: 'CUSTOMER_SERVICE',
+    });
+    const q = getRoleIndicators.execute.mock.calls[0][0];
     expect(q.firebaseUid).toBe('uid-1');
     expect(q.companyId).toBe(COMPANY);
     expect(q.branchId).toBe(BRANCH);
-    expect(q.month).toBe('2026-10');
+    expect(q.dateFrom.toISOString()).toBe('2026-10-01T05:00:00.000Z');
+    expect(q.dateTo.toISOString()).toBe('2026-10-12T04:59:59.999Z');
+    expect(q.roleCategory).toBe('CUSTOMER_SERVICE');
   });
 });

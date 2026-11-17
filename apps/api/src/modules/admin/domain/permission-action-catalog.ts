@@ -147,10 +147,12 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'PAYMENT', action: 'REGISTER_ADJUSTMENT', label: 'Pagos: registrar ajuste de garantía' },
   { module: 'PAYMENT', action: 'APPROVE_REFUND', label: 'Pagos: aprobar devolución de garantía' },
   { module: 'PAYMENT', action: 'CLOSE_FINANCIAL', label: 'Pagos: cerrar expediente financiero' },
-  // REPORT (3 acciones — BDD-REP-001 / SDD-REP-001 / TDD-REP-001)
+  // REPORT (5 acciones — BDD-REP-001 / Fase 2 Ítem D)
   { module: 'REPORT', action: 'READ_OPERATIONAL', label: 'Reportes: ver KPIs operativos' },
   { module: 'REPORT', action: 'READ_FINANCIAL', label: 'Reportes: ver KPIs financieros' },
   { module: 'REPORT', action: 'EXPORT', label: 'Reportes: exportar datos (CSV)' },
+  { module: 'REPORT', action: 'READ_OWN_INDICATORS', label: 'Reportes: ver indicadores propios por rol' },
+  { module: 'REPORT', action: 'READ_TEAM_INDICATORS', label: 'Reportes: ver indicadores de equipo/sede por rol' },
   // NOTIFICATIONS (1 accion — Respuestas 2026-10-20 #8: alertas de devolucion a quien tenga permiso de notificacion, no solo Finanzas)
   { module: 'NOTIFICATIONS', action: 'RECEIVE_RETURN_ALERTS', label: 'Notificaciones: recibir alertas de devolución en el tablero (garantía 24 h, cargo por retraso, inmovilización)' },
   // Respuestas 2026-10-22 #4: la cascada de salidas a campo y las terminaciones/vacantes las recibe Gerencia General (editable en ADM-02)
