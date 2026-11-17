@@ -8,6 +8,10 @@ import type { AuditEventRepositoryPort } from '../../src/modules/audit/applicati
 import { PrismaEmployeeRepository } from '../../src/modules/hr-administration/infrastructure/persistence/prisma-employee.repository';
 import { PrismaTaskRepository } from '../../src/modules/hr-administration/infrastructure/persistence/prisma-task.repository';
 import { PrismaTaskNotificationAdapter } from '../../src/modules/hr-administration/infrastructure/persistence/prisma-task-notification.adapter';
+import { PrismaHrAreaRepository } from '../../src/modules/hr-administration/infrastructure/persistence/prisma-hr-area.repository';
+import { ensureHrAreasForCompany } from '../../src/modules/hr-administration/infrastructure/persistence/hr-areas-seeder';
+import { UpdateHrAreaFunctionsHandler } from '../../src/modules/hr-administration/application/commands/update-hr-area-functions.handler';
+import { UpdateHrAreaFunctionsCommand } from '../../src/modules/hr-administration/application/commands/update-hr-area-functions.command';
 import { WorkContextAuthorizationService } from '../../src/modules/users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../src/modules/authorization/matrix-authorization.service';
 import { HrAdministrationAccessService } from '../../src/modules/hr-administration/application/services/hr-administration-access.service';
@@ -622,4 +626,36 @@ describe('HR-Administration — aislamiento multiempresa (Postgres real)', () =>
       expect(stepsAfterDelete).toBe(0);
     }, 60000);
   });
+  it('REQ-VR-14: actualiza permanentFunctions en hr_areas para Empresa A sin alterar Empresa B y registra auditoría', async () => {
+    const ps = buildPrismaService();
+    await ensureHrAreasForCompany(prisma, org, companyA);
+    await ensureHrAreasForCompany(prisma, org, companyB);
+
+    const areaRepo = new PrismaHrAreaRepository(ps);
+    const txManager = new PrismaTransactionManager(ps);
+    const auditEvents: Array<Record<string, unknown>> = [];
+    const audit = {
+      recordHrAdministrationEvent: async (evt: Record<string, unknown>) => {
+        auditEvents.push(evt);
+      },
+    } as never;
+
+    const handlerA = new UpdateHrAreaFunctionsHandler(buildHrAccess(companyA, branchA), areaRepo, txManager, audit);
+    const updated = await handlerA.execute(
+      new UpdateHrAreaFunctionsCommand(UID_A, companyA, branchA, 'OPERACIONES', 'Supervisar entregas y flota de la sede.'),
+    );
+    expect(updated.code).toBe('OPERACIONES');
+    expect(updated.permanentFunctions).toBe('Supervisar entregas y flota de la sede.');
+    expect(auditEvents).toHaveLength(1);
+    expect(auditEvents[0]).toMatchObject({
+      action: 'HR_AREA_FUNCTIONS_UPDATED',
+      entityType: 'hr_area',
+      entityId: `${companyA}:OPERACIONES`,
+    });
+
+    const areasA = await areaRepo.listActive(companyA);
+    const areasB = await areaRepo.listActive(companyB);
+    expect(areasA.find((a) => a.code === 'OPERACIONES')?.permanentFunctions).toBe('Supervisar entregas y flota de la sede.');
+    expect(areasB.find((a) => a.code === 'OPERACIONES')?.permanentFunctions).toBeNull();
+  }, 60000);
 });

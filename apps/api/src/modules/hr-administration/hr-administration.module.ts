@@ -15,6 +15,7 @@ import { HrAreaResolverService } from './application/services/hr-area-resolver.s
 import { PrismaHrAreaRepository } from './infrastructure/persistence/prisma-hr-area.repository';
 import { CreateHrAreaHandler } from './application/commands/create-hr-area.handler';
 import { SetHrAreaActiveHandler } from './application/commands/set-hr-area-active.handler';
+import { UpdateHrAreaFunctionsHandler } from './application/commands/update-hr-area-functions.handler';
 import { ListHrAreasHandler } from './application/queries/list-hr-areas.handler';
 import { HrAreasController } from './presentation/http/hr-areas.controller';
 import { AttendanceRepositoryPort } from './application/ports/attendance-repository.port';
@@ -155,6 +156,7 @@ import { GetExpectationDocumentHandler } from './application/queries/get-expecta
     ListHrAreasHandler,
     CreateHrAreaHandler,
     SetHrAreaActiveHandler,
+    UpdateHrAreaFunctionsHandler,
     { provide: AttendanceRepositoryPort, useClass: PrismaAttendanceRepository },
     { provide: BranchGeofenceRepositoryPort, useClass: PrismaBranchGeofenceRepository },
     { provide: LeaveRepositoryPort, useClass: PrismaLeaveRepository },

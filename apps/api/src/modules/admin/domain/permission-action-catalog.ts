@@ -139,6 +139,8 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'HR_ADMINISTRATION', action: 'COMPLETE_OWN_TASK_STEP', label: 'Personal: marcar pasos del checklist en los propios pendientes' },
   { module: 'HR_ADMINISTRATION', action: 'VIEW_TEAM_TASKS', label: 'Personal: consultar pendientes del equipo y avance general (solo Gerencia)' },
   { module: 'HR_ADMINISTRATION', action: 'MANAGE_TASKS', label: 'Personal: asignar pendientes, fijar fecha límite, editar y borrar (solo Gerencia)' },
+  // REQ-VR-14 (Funciones permanentes por área en Reclutamiento y Personal)
+  { module: 'HR_ADMINISTRATION', action: 'MANAGE_AREA_FUNCTIONS', label: 'Personal: editar funciones permanentes de cada área (solo Gerencia por defecto)' },
   // PAYMENT (5 acciones — BDD-PAG-001 / SDD-PAG-001 / TDD-PAG-001)
   { module: 'PAYMENT', action: 'READ_LIST', label: 'Pagos: listar garantías de alquiler' },
   { module: 'PAYMENT', action: 'READ_DETAIL', label: 'Pagos: ver detalle de garantía y ajustes' },

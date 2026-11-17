@@ -48,6 +48,7 @@ export const HR_ADMINISTRATION_ACTIONS = [
   'COMPLETE_OWN_TASK_STEP',
   'VIEW_TEAM_TASKS',
   'MANAGE_TASKS',
+  'MANAGE_AREA_FUNCTIONS',
 ] as const;
 
 export type HrAdministrationAction = (typeof HR_ADMINISTRATION_ACTIONS)[number];
@@ -95,6 +96,8 @@ const HR_ADMINISTRATION_ROLE_POLICY: Readonly<Record<HrAdministrationAction, Rea
   COMPLETE_OWN_TASK_STEP: ALL_STAFF_ROLES,
   VIEW_TEAM_TASKS: new Set(['GERENCIA']),
   MANAGE_TASKS: new Set(['GERENCIA']),
+  // REQ-VR-14 (BR-REC-PROP-03): Editar las funciones permanentes de cada área (solo Gerencia por defecto, editable en ADM-02)
+  MANAGE_AREA_FUNCTIONS: new Set(['GERENCIA']),
 };
 
 export function isHrAdministrationRoleAllowed(role: WorkerRole, action: HrAdministrationAction): boolean {

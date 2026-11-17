@@ -604,3 +604,11 @@ export class AttendanceDateInvalidError extends DomainUnprocessableError {
     super(detail);
   }
 }
+
+export class HrAreaFunctionsTooLongError extends DomainUnprocessableError {
+  readonly code = 'HR_AREA_FUNCTIONS_TOO_LONG';
+
+  constructor() {
+    super('Las funciones permanentes del área no pueden superar los 2000 caracteres.');
+  }
+}
