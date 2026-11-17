@@ -79,6 +79,7 @@ export class PrismaRentalNotaryContractPersistence {
         fingerprintTaken: input.fingerprintTaken ?? false,
         fingerprintMarkedBy: input.fingerprintMarkedBy ?? null,
         fingerprintMarkedAt: input.fingerprintMarkedAt ?? null,
+        formalizedBy: input.updatedBy ?? null,
         // Sin garantia el credito de reserva no tiene a que aplicarse: se guarda aqui como saldo a favor.
         reservationCreditExcess: new Prisma.Decimal(input.depositRequired ? '0' : input.reservationCreditExcess),
       },
@@ -93,6 +94,7 @@ export class PrismaRentalNotaryContractPersistence {
         fingerprintTaken: input.fingerprintTaken ?? false,
         fingerprintMarkedBy: input.fingerprintMarkedBy ?? null,
         fingerprintMarkedAt: input.fingerprintMarkedAt ?? null,
+        formalizedBy: input.updatedBy ?? null,
         // Sin garantia el credito de reserva no tiene a que aplicarse: se guarda aqui como saldo a favor.
         reservationCreditExcess: new Prisma.Decimal(input.depositRequired ? '0' : input.reservationCreditExcess),
       },

@@ -7,6 +7,7 @@ function mocks() {
   const prisma = {
     reservation: {
       count: jest.fn().mockResolvedValue(0),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     inquiry: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -17,8 +18,12 @@ function mocks() {
     rentalDeposit: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    reservationResolution: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     incident: {
       count: jest.fn().mockResolvedValue(0),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     rental: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -64,7 +69,6 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
 
   it('SC-REP-ROL-02: con READ_OWN_INDICATORS resuelve scope OWN y fuerza targetUserId al actor; bloquea consultar a otro usuario', async () => {
     const { prisma, workContext, matrixAuth } = mocks();
-    // canTeam = false, canOwn = true
     matrixAuth.isAllowed.mockImplementation((_org, _r, _mod, action) => {
       if (action === 'READ_TEAM_INDICATORS') return Promise.resolve(false);
       if (action === 'READ_OWN_INDICATORS') return Promise.resolve(true);
@@ -112,10 +116,9 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
     expect(targetedResult.targetUserId).toBe('uid-agent');
   });
 
-  it('SC-REP-ROL-04: calcula métricas de Atención al Cliente (reservas, cotizaciones convertidas y tiempo de respuesta)', async () => {
+  it('SC-REP-ROL-04: Atención al Cliente: calcula consultas atendidas, convertidas y abiertas sin seguimiento', async () => {
     const { prisma, workContext, matrixAuth } = mocks();
     matrixAuth.isAllowed.mockResolvedValue(true);
-    prisma.reservation.count.mockResolvedValue(10);
     prisma.inquiry.findMany.mockResolvedValue([
       {
         id: 'inq-1',
@@ -123,17 +126,15 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
         status: 'REGISTRADA',
         reservations: [{ id: 'res-1' }],
         rentals: [],
-        quotations: [{ createdAt: new Date('2026-10-02T10:30:00Z') }], // 30 min
-        interactions: [],
+        interactions: [{ id: 'int-1' }],
       },
       {
         id: 'inq-2',
         createdAt: new Date('2026-10-03T14:00:00Z'),
-        status: 'REGISTRADA',
+        status: 'COTIZADA',
         reservations: [],
         rentals: [],
-        quotations: [],
-        interactions: [{ occurredAt: new Date('2026-10-03T14:10:00Z') }], // 10 min
+        interactions: [], // abierta sin seguimiento
       },
       {
         id: 'inq-3',
@@ -141,8 +142,15 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
         status: 'REGISTRADA',
         reservations: [],
         rentals: [],
-        quotations: [],
-        interactions: [],
+        interactions: [], // abierta sin seguimiento
+      },
+      {
+        id: 'inq-4',
+        createdAt: new Date('2026-10-05T09:00:00Z'),
+        status: 'CONVERTIDA',
+        reservations: [],
+        rentals: [{ id: 'rent-1' }],
+        interactions: [{ id: 'int-2' }],
       },
     ]);
 
@@ -153,47 +161,75 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
     );
 
     expect(res.indicators.customerService).toBeDefined();
-    expect(res.indicators.administrative).toBeUndefined();
-    expect(res.indicators.operational).toBeUndefined();
-
     const cs = res.indicators.customerService!;
-    expect(cs.reservationsCreated).toBe(10);
-    expect(cs.totalInquiries).toBe(3);
-    expect(cs.convertedInquiries).toBe(1);
-    expect(cs.conversionRate).toBe(0.3333);
-    // Promedio de respuestas: (30 + 10) / 2 = 20.0
-    expect(cs.averageResponseTimeMinutes).toBe(20.0);
+    expect(cs.inquiriesAttended).toBe(4);
+    expect(cs.convertedInquiries).toBe(2); // inq-1 y inq-4
+    expect(cs.unfollowedOpenInquiries).toBe(2); // inq-2 y inq-3
+    expect(cs.conversionRate).toBe(0.5);
   });
 
-  it('SC-REP-ROL-05: calcula métricas Administrativas (contratos formalizados, reembolsos en plazo e incidencias tramitadas)', async () => {
+  it('SC-REP-ROL-05: Administrativo: formalizados por persona (formalizedBy) y equipo, expedientes completos 100%, devoluciones 24h y pagos pendientes', async () => {
     const { prisma, workContext, matrixAuth } = mocks();
     matrixAuth.isAllowed.mockResolvedValue(true);
-    prisma.rentalContract.count.mockResolvedValue(8);
-    prisma.incident.count.mockResolvedValue(4);
-    prisma.rentalDeposit.findMany.mockResolvedValue([
-      // 1 Reembolso dentro de plazo: retorno recibido el 2026-10-03 10:00, aprobado el 2026-10-04 08:00 (22h <= 24h)
+    prisma.rentalContract.count.mockResolvedValue(6);
+
+    // 1 alquiler cerrado con expediente 100% completo, 1 alquiler cerrado incompleto
+    prisma.rental.findMany.mockResolvedValue([
       {
-        id: 'dep-1',
-        status: 'RETURNED',
-        closedAt: new Date('2026-10-04T08:00:00Z'),
-        rental: {
-          rentalReturn: {
-            receivedAt: new Date('2026-10-03T10:00:00Z'),
-          },
+        id: 'rent-complete',
+        status: 'CLOSED',
+        alcoholTestResult: 'NEGATIVO',
+        reservationId: 'res-1',
+        notaryEvaluation: null,
+        contract: { status: 'SIGNED', depositRequired: true },
+        deposit: { paymentAmount: 1000, paymentVoucherDocumentId: 'doc-voucher', status: 'RETURNED' },
+        documents: [{ documentType: 'LICENSE', objectUrl: 'url-license' }],
+        evidence: [{ type: 'PHOTO' }, { type: 'PHOTO' }, { type: 'PHOTO' }, { type: 'PHOTO' }],
+        rentalReturn: {
+          status: 'CERRADA',
+          inspectedAt: new Date('2026-10-03T11:00:00Z'),
+          closedAt: new Date('2026-10-03T12:00:00Z'),
+          evidences: [{ type: 'PHOTO' }, { type: 'PHOTO' }, { type: 'PHOTO' }, { type: 'PHOTO' }],
         },
+        incidents: [],
       },
-      // 1 Reembolso fuera de plazo: retorno recibido el 2026-10-01 10:00, aprobado el 2026-10-03 12:00 (50h > 24h)
       {
-        id: 'dep-2',
-        status: 'RETURNED',
-        closedAt: new Date('2026-10-03T12:00:00Z'),
-        rental: {
-          rentalReturn: {
-            receivedAt: new Date('2026-10-01T10:00:00Z'),
-          },
-        },
+        id: 'rent-incomplete',
+        status: 'CLOSED',
+        alcoholTestResult: null, // falta
+        reservationId: null,
+        notaryEvaluation: null,
+        contract: { status: 'SIGNED', depositRequired: true },
+        deposit: null,
+        documents: [],
+        evidence: [],
+        rentalReturn: null,
+        incidents: [{ status: 'ABIERTA' }],
       },
     ]);
+
+    // Devoluciones en 24h: 1 dentro de 24h, 1 fuera de 24h, 1 sin fecha de referencia
+    prisma.rentalReturn.findMany.mockResolvedValue([
+      {
+        receivedAt: new Date('2026-10-03T10:00:00Z'),
+        closedAt: new Date('2026-10-03T20:00:00Z'), // 10h <= 24h
+      },
+      {
+        receivedAt: new Date('2026-10-01T10:00:00Z'),
+        closedAt: new Date('2026-10-03T12:00:00Z'), // 50h > 24h
+      },
+      {
+        receivedAt: null, // sin fecha de referencia -> excluida
+        closedAt: new Date('2026-10-04T12:00:00Z'),
+      },
+    ]);
+
+    // Pagos pendientes
+    const past2Days = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+    const past5Days = new Date(Date.now() - 5 * 24 * 3600 * 1000);
+    prisma.reservation.findMany.mockResolvedValue([{ createdAt: past2Days }]);
+    prisma.rentalDeposit.findMany.mockResolvedValue([{ createdAt: past5Days, rental: { rentalReturn: { receivedAt: past5Days } } }]);
+    prisma.reservationResolution.findMany.mockResolvedValue([]);
 
     const handler = new GetRoleIndicatorsHandler(workContext as any, matrixAuth as any, prisma as any);
     const { dateFrom, dateTo } = resolveReportPeriod({ dateFrom: '2026-10-01', dateTo: '2026-10-10' });
@@ -202,34 +238,36 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
     );
 
     const adm = res.indicators.administrative!;
-    expect(adm.contractsFormalized).toBe(8);
-    expect(adm.totalRefundsProcessed).toBe(2);
-    expect(adm.refundsApprovedOnTime).toBe(1);
-    expect(adm.onTimeRefundRate).toBe(0.5);
-    expect(adm.incidentsProcessed).toBe(4);
+    expect(adm.formalizedRentals).toBe(6);
+    expect(adm.totalClosedRentals).toBe(2);
+    expect(adm.closedFilesCompleteness100).toBe(1);
+    expect(adm.closedFilesCompletenessRate).toBe(0.5);
+
+    // Devoluciones 24h
+    expect(adm.returnsEvaluated).toBe(2);
+    expect(adm.returnsClosedWithin24h).toBe(1);
+    expect(adm.returnsWithoutReferenceDate).toBe(1);
+    expect(adm.returnsClosedWithin24hRate).toBe(0.5);
+
+    // Pagos pendientes
+    expect(adm.pendingPayments.unvalidatedReservations.count).toBe(1);
+    expect(adm.pendingPayments.unsettledDeposits.count).toBe(1);
+    expect(adm.pendingPayments.pendingSaleRefunds.count).toBe(0);
   });
 
-  it('SC-REP-ROL-06: calcula métricas Operativas (entregas a tiempo, devoluciones con checklist e incidencias reportadas)', async () => {
+  it('SC-REP-ROL-06: Operativo: incidencias abiertas (ABIERTA y VIA_LEGAL) y tiempo promedio de cierre', async () => {
     const { prisma, workContext, matrixAuth } = mocks();
     matrixAuth.isAllowed.mockResolvedValue(true);
-    prisma.incident.count.mockResolvedValue(3);
-    // 2 Entregas: una directa (a tiempo) y una con reserva retrasada
-    prisma.rental.findMany.mockResolvedValue([
+    prisma.incident.count.mockResolvedValue(5);
+    prisma.incident.findMany.mockResolvedValue([
       {
-        id: 'r-1',
-        startAt: new Date('2026-10-02T10:00:00Z'),
-        reservation: null, // directa -> a tiempo
+        reportedAt: new Date('2026-10-02T10:00:00Z'),
+        resolvedAt: new Date('2026-10-03T10:00:00Z'), // 24 horas
       },
       {
-        id: 'r-2',
-        startAt: new Date('2026-10-03T12:00:00Z'),
-        reservation: { startAt: new Date('2026-10-03T10:00:00Z') }, // 2h tarde > 30 min -> tarde
+        reportedAt: new Date('2026-10-04T08:00:00Z'),
+        resolvedAt: new Date('2026-10-04T20:00:00Z'), // 12 horas
       },
-    ]);
-    // 2 Devoluciones: una inspeccionada y una sin inspeccionar
-    prisma.rentalReturn.findMany.mockResolvedValue([
-      { inspectedAt: new Date('2026-10-02T11:00:00Z') },
-      { inspectedAt: null },
     ]);
 
     const handler = new GetRoleIndicatorsHandler(workContext as any, matrixAuth as any, prisma as any);
@@ -239,12 +277,16 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
     );
 
     const op = res.indicators.operational!;
-    expect(op.totalDeliveries).toBe(2);
-    expect(op.onTimeDeliveries).toBe(1);
-    expect(op.onTimeDeliveryRate).toBe(0.5);
-    expect(op.totalReturns).toBe(2);
-    expect(op.returnsWithCompleteChecklist).toBe(1);
-    expect(op.completeChecklistRate).toBe(0.5);
-    expect(op.incidentsReported).toBe(3);
+    expect(op.openIncidents).toBe(5);
+    // Promedio: (24 + 12) / 2 = 18.0 horas
+    expect(op.averageIncidentResolutionHours).toBe(18.0);
+
+    expect(prisma.incident.count).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: { in: ['ABIERTA', 'VIA_LEGAL'] },
+        }),
+      }),
+    );
   });
 });

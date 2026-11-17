@@ -402,107 +402,131 @@ components:
     RoleIndicatorsCustomerService:
       type: object
       required:
-        - reservationsCreated
+        - inquiriesAttended
         - convertedInquiries
-        - totalInquiries
+        - unfollowedOpenInquiries
         - conversionRate
       properties:
-        reservationsCreated:
+        inquiriesAttended:
           type: integer
-          description: Total de reservas creadas en el período
-          example: 15
+          description: Total de consultas del período
+          example: 25
         convertedInquiries:
           type: integer
-          description: Total de cotizaciones o consultas convertidas a reserva o alquiler
-          example: 8
-        totalInquiries:
+          description: Contacto efectivo (consultas que llegaron a reserva o alquiler)
+          example: 10
+        unfollowedOpenInquiries:
           type: integer
-          description: Total de consultas atendidas en el período
-          example: 20
+          description: Consultas abiertas (REGISTRADA o COTIZADA) sin ninguna interacción de seguimiento
+          example: 4
         conversionRate:
           type: number
           format: float
           description: Tasa de conversión de consultas a reservas/alquileres (0 a 1)
           example: 0.4
-        averageResponseTimeMinutes:
+
+    PendingPaymentItem:
+      type: object
+      required:
+        - count
+        - averageAgeDays
+        - oldestAgeDays
+      properties:
+        count:
+          type: integer
+          description: Cantidad de ítems pendientes
+          example: 3
+        averageAgeDays:
           type: number
           format: float
-          nullable: true
-          description: Tiempo promedio de respuesta inicial a consultas en minutos (null si no hubo respuestas)
-          example: 24.5
+          description: Antigüedad promedio en días
+          example: 5.2
+        oldestAgeDays:
+          type: number
+          format: float
+          description: Antigüedad del ítem más antiguo en días
+          example: 12.0
+
+    PendingPaymentsSummary:
+      type: object
+      description: Pagos pendientes a nivel de equipo (no atribuibles a una persona individual)
+      required:
+        - unvalidatedReservations
+        - unsettledDeposits
+        - pendingSaleRefunds
+      properties:
+        unvalidatedReservations:
+          $ref: '#/components/schemas/PendingPaymentItem'
+        unsettledDeposits:
+          $ref: '#/components/schemas/PendingPaymentItem'
+        pendingSaleRefunds:
+          $ref: '#/components/schemas/PendingPaymentItem'
 
     RoleIndicatorsAdministrative:
       type: object
       required:
-        - contractsFormalized
-        - refundsApprovedOnTime
-        - totalRefundsProcessed
-        - onTimeRefundRate
-        - incidentsProcessed
+        - formalizedRentals
+        - closedFilesCompleteness100
+        - totalClosedRentals
+        - closedFilesCompletenessRate
+        - returnsClosedWithin24h
+        - returnsEvaluated
+        - returnsWithoutReferenceDate
+        - returnsClosedWithin24hRate
+        - pendingPayments
       properties:
-        contractsFormalized:
+        formalizedRentals:
           type: integer
-          description: Total de contratos de alquiler formalizados (SIGNED) en el período
-          example: 12
-        refundsApprovedOnTime:
+          description: Alquileres formalizados (en ámbito individual solo cuenta formalized_by del usuario)
+          example: 8
+        closedFilesCompleteness100:
           type: integer
-          description: Reembolsos de garantía aprobados dentro del plazo normativo de 24 horas (BR-DEV-001 / BR-PAG-004)
-          example: 5
-        totalRefundsProcessed:
-          type: integer
-          description: Total de reembolsos de garantía procesados en el período
+          description: Expedientes completos al cierre (alquileres CLOSED con completitud 100% de rental-file-rules)
           example: 6
-        onTimeRefundRate:
+        totalClosedRentals:
+          type: integer
+          description: Total de alquileres CLOSED en el período
+          example: 7
+        closedFilesCompletenessRate:
           type: number
           format: float
-          description: Tasa de reembolsos aprobados en plazo (0 a 1)
-          example: 0.8333
-        incidentsProcessed:
+          description: Tasa de expedientes completos al 100%
+          example: 0.8571
+        returnsClosedWithin24h:
           type: integer
-          description: Total de incidencias resueltas o cerradas en el período
-          example: 4
+          description: Devoluciones cerradas dentro de 24 h de la garantía
+          example: 5
+        returnsEvaluated:
+          type: integer
+          description: Total de devoluciones evaluadas con fecha de referencia válida
+          example: 6
+        returnsWithoutReferenceDate:
+          type: integer
+          description: Devoluciones sin fecha de referencia (excluidas del total y reportadas aparte)
+          example: 1
+        returnsClosedWithin24hRate:
+          type: number
+          format: float
+          description: Tasa de devoluciones cerradas en 24h sobre las evaluadas
+          example: 0.8333
+        pendingPayments:
+          $ref: '#/components/schemas/PendingPaymentsSummary'
 
     RoleIndicatorsOperational:
       type: object
       required:
-        - onTimeDeliveries
-        - totalDeliveries
-        - onTimeDeliveryRate
-        - returnsWithCompleteChecklist
-        - totalReturns
-        - completeChecklistRate
-        - incidentsReported
+        - openIncidents
       properties:
-        onTimeDeliveries:
+        openIncidents:
           type: integer
-          description: Entregas de vehículos realizadas a tiempo
-          example: 10
-        totalDeliveries:
-          type: integer
-          description: Total de entregas de vehículos realizadas en el período
-          example: 11
-        onTimeDeliveryRate:
-          type: number
-          format: float
-          description: Tasa de entregas a tiempo (0 a 1)
-          example: 0.9091
-        returnsWithCompleteChecklist:
-          type: integer
-          description: Devoluciones recibidas con inspección y checklist completo
-          example: 9
-        totalReturns:
-          type: integer
-          description: Total de devoluciones recibidas en el período
-          example: 9
-        completeChecklistRate:
-          type: number
-          format: float
-          description: Tasa de devoluciones con checklist completo (0 a 1)
-          example: 1.0
-        incidentsReported:
-          type: integer
-          description: Total de incidencias reportadas en el período
+          description: Incidencias abiertas (ABIERTA y VIA_LEGAL)
           example: 3
+        averageIncidentResolutionHours:
+          type: number
+          format: float
+          nullable: true
+          description: Tiempo de cierre promedio de incidencias (resolved_at menos reported_at en horas)
+          example: 18.5
 
     RoleIndicatorsGroup:
       type: object

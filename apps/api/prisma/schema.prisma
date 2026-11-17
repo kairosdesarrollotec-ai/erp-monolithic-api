@@ -1192,6 +1192,7 @@ model RentalContract {
   fingerprintTaken    Boolean   @default(false) @map("fingerprint_taken")
   fingerprintMarkedBy String?   @map("fingerprint_marked_by")
   fingerprintMarkedAt DateTime? @map("fingerprint_marked_at")
+  formalizedBy        String?   @map("formalized_by")
   createdAt     DateTime  @default(now()) @map("created_at")
 
   rental      Rental    @relation(fields: [rentalId], references: [id], onDelete: Cascade)

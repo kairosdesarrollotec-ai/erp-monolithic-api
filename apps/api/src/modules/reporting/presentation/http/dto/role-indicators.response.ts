@@ -1,44 +1,58 @@
 export interface RoleIndicatorsCustomerService {
-  /** Total de reservas creadas en el período. */
-  reservationsCreated: number;
-  /** Total de cotizaciones o consultas convertidas a reserva o alquiler. */
-  convertedInquiries: number;
   /** Total de consultas atendidas en el período. */
-  totalInquiries: number;
-  /** Tasa de conversión de consultas a reservas/alquileres (0 a 1). */
+  inquiriesAttended: number;
+  /** Total de consultas que llegaron a reserva o alquiler (contacto efectivo). */
+  convertedInquiries: number;
+  /** Consultas abiertas (REGISTRADA o COTIZADA) sin ninguna interacción de seguimiento. */
+  unfollowedOpenInquiries: number;
+  /** Tasa de conversión (0 a 1). */
   conversionRate: number;
-  /** Tiempo promedio de respuesta inicial a consultas en minutos (null si no hubo respuestas). */
-  averageResponseTimeMinutes: number | null;
+}
+
+export interface PendingPaymentItem {
+  /** Cantidad de pagos pendientes de este tipo. */
+  count: number;
+  /** Antigüedad promedio en días. */
+  averageAgeDays: number;
+  /** Antigüedad del elemento más antiguo en días. */
+  oldestAgeDays: number;
+}
+
+export interface PendingPaymentsSummary {
+  /** Reservas sin pago validado. */
+  unvalidatedReservations: PendingPaymentItem;
+  /** Garantías sin liquidar. */
+  unsettledDeposits: PendingPaymentItem;
+  /** Reembolsos por venta pendientes. */
+  pendingSaleRefunds: PendingPaymentItem;
 }
 
 export interface RoleIndicatorsAdministrative {
-  /** Total de contratos de alquiler formalizados (SIGNED) en el período. */
-  contractsFormalized: number;
-  /** Reembolsos de garantía aprobados dentro del plazo normativo de 24 horas. */
-  refundsApprovedOnTime: number;
-  /** Total de reembolsos de garantía procesados en el período. */
-  totalRefundsProcessed: number;
-  /** Tasa de reembolsos aprobados en plazo (0 a 1). */
-  onTimeRefundRate: number;
-  /** Total de incidencias resueltas o cerradas en el período. */
-  incidentsProcessed: number;
+  /** Alquileres formalizados en el período (en ámbito individual solo cuenta formalized_by del usuario). */
+  formalizedRentals: number;
+  /** Expedientes completos al cierre (alquileres CLOSED con completitud 100% de rental-file-rules). */
+  closedFilesCompleteness100: number;
+  /** Total de alquileres CLOSED en el período. */
+  totalClosedRentals: number;
+  /** Tasa de expedientes completos al 100% al cierre (0 a 1). */
+  closedFilesCompletenessRate: number;
+  /** Devoluciones cerradas dentro de 24 h de la garantía. */
+  returnsClosedWithin24h: number;
+  /** Total de devoluciones evaluadas con fecha de referencia válida. */
+  returnsEvaluated: number;
+  /** Devoluciones sin fecha de referencia válida (excluidas del total evaluado y reportadas aparte). */
+  returnsWithoutReferenceDate: number;
+  /** Tasa de devoluciones cerradas en 24h sobre las evaluadas. */
+  returnsClosedWithin24hRate: number;
+  /** Pagos pendientes con antigüedad a nivel de equipo (no atribuibles a una persona). */
+  pendingPayments: PendingPaymentsSummary;
 }
 
 export interface RoleIndicatorsOperational {
-  /** Entregas de vehículos realizadas a tiempo. */
-  onTimeDeliveries: number;
-  /** Total de entregas de vehículos realizadas en el período. */
-  totalDeliveries: number;
-  /** Tasa de entregas a tiempo (0 a 1). */
-  onTimeDeliveryRate: number;
-  /** Devoluciones recibidas con inspección y checklist completo. */
-  returnsWithCompleteChecklist: number;
-  /** Total de devoluciones recibidas en el período. */
-  totalReturns: number;
-  /** Tasa de devoluciones con checklist completo (0 a 1). */
-  completeChecklistRate: number;
-  /** Total de incidencias reportadas en el período. */
-  incidentsReported: number;
+  /** Incidencias abiertas (ABIERTA y VIA_LEGAL). */
+  openIncidents: number;
+  /** Tiempo promedio de resolución de incidencias resueltas en el período (en horas). */
+  averageIncidentResolutionHours: number | null;
 }
 
 export interface RoleIndicatorsGroup {

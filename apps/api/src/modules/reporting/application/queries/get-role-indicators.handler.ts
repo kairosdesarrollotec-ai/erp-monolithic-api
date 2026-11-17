@@ -2,25 +2,33 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
-import { GetRoleIndicatorsQuery } from './get-role-indicators.query';
-import { validateDateRange } from './reporting.utils';
 import { toLimaDateString } from '../../../../common/time/lima-time';
-import type {
+import { validateDateRange } from './reporting.utils';
+import { GetRoleIndicatorsQuery } from './get-role-indicators.query';
+import {
+  PendingPaymentItem,
+  PendingPaymentsSummary,
   RoleIndicatorsAdministrative,
   RoleIndicatorsCustomerService,
   RoleIndicatorsOperational,
   RoleIndicatorsResponse,
 } from '../../presentation/http/dto/role-indicators.response';
+import {
+  buildCompletenessItems,
+  summarizeCompleteness,
+} from '../../../rentals/domain/rental-file-rules';
 
-/**
- * Fase 2 Ítem D — Indicadores de desempeño por rol (Atención al cliente, Administrativo, Operativo).
- *
- * Permisos:
- * - REPORT.READ_TEAM_INDICATORS: Permite ver métricas agregadas de sede/empresa o de cualquier usuario.
- * - REPORT.READ_OWN_INDICATORS: Permite ver únicamente las métricas individuales propias (targetUserId forzado al actor).
- * Falla cerrado si el actor no tiene ninguno de los dos permisos.
- * Rango máximo 90 días (BR-REP-005).
- */
+function computeAgeSummary(items: { createdAt: Date }[], now: Date): PendingPaymentItem {
+  if (items.length === 0) {
+    return { count: 0, averageAgeDays: 0, oldestAgeDays: 0 };
+  }
+  const ages = items.map((i) => Math.max(0, (now.getTime() - i.createdAt.getTime()) / (1000 * 3600 * 24)));
+  const count = items.length;
+  const oldestAgeDays = Number(Math.max(...ages).toFixed(1));
+  const averageAgeDays = Number((ages.reduce((a, b) => a + b, 0) / count).toFixed(1));
+  return { count, averageAgeDays, oldestAgeDays };
+}
+
 @Injectable()
 export class GetRoleIndicatorsHandler {
   constructor(
@@ -86,7 +94,6 @@ export class GetRoleIndicatorsHandler {
 
     const operatingCompanyId = ctx.companyId;
     const branchFilter = query.branchId ? { branchId: query.branchId } : {};
-    const userFilter = effectiveTargetUserId ? { createdBy: effectiveTargetUserId } : {};
 
     const cat = query.roleCategory ?? 'ALL';
     const computeCustomerService = cat === 'ALL' || cat === 'CUSTOMER_SERVICE';
@@ -97,220 +104,314 @@ export class GetRoleIndicatorsHandler {
     let administrative: RoleIndicatorsAdministrative | undefined = undefined;
     let operational: RoleIndicatorsOperational | undefined = undefined;
 
-    // 1. ATENCIÓN AL CLIENTE: reservas creadas, cotizaciones convertidas, tiempo de respuesta a consultas
+    // 1. ATENCIÓN AL CLIENTE: consultas atendidas, consultas convertidas, consultas abiertas sin seguimiento
     if (computeCustomerService) {
-      const [reservationsCreated, inquiries] = await Promise.all([
-        this.prisma.reservation.count({
-          where: {
-            operatingCompanyId,
-            ...branchFilter,
-            ...userFilter,
-            createdAt: { gte: query.dateFrom, lte: query.dateTo },
-          },
-        }),
-        this.prisma.inquiry.findMany({
-          where: {
-            operatingCompanyId,
-            ...branchFilter,
-            ...userFilter,
-            createdAt: { gte: query.dateFrom, lte: query.dateTo },
-          },
-          include: {
-            quotations: { select: { createdAt: true } },
-            reservations: { select: { id: true } },
-            rentals: { select: { id: true } },
-            interactions: { select: { occurredAt: true } },
-          },
-        }),
-      ]);
+      const inquiries = await this.prisma.inquiry.findMany({
+        where: {
+          operatingCompanyId,
+          ...branchFilter,
+          ...(effectiveTargetUserId ? { createdBy: effectiveTargetUserId } : {}),
+          createdAt: { gte: query.dateFrom, lte: query.dateTo },
+        },
+        include: {
+          interactions: { select: { id: true } },
+          reservations: { select: { id: true } },
+          rentals: { select: { id: true } },
+        },
+      });
 
-      const totalInquiries = inquiries.length;
+      const inquiriesAttended = inquiries.length;
       let convertedInquiries = 0;
-      const responseTimes: number[] = [];
+      let unfollowedOpenInquiries = 0;
 
       for (const inq of inquiries) {
         const isConverted =
           inq.reservations.length > 0 ||
           inq.rentals.length > 0 ||
           inq.status === 'CONVERTIDA';
-        if (isConverted) convertedInquiries++;
+        if (isConverted) {
+          convertedInquiries++;
+        }
 
-        const times: number[] = [
-          ...inq.quotations.map((q) => q.createdAt.getTime()),
-          ...inq.interactions.map((i) => i.occurredAt.getTime()),
-        ];
-        if (times.length > 0) {
-          const earliest = Math.min(...times);
-          const diffMinutes = Math.max(
-            0,
-            Math.round((earliest - inq.createdAt.getTime()) / 60000),
-          );
-          responseTimes.push(diffMinutes);
+        const isOpen = inq.status === 'REGISTRADA' || inq.status === 'COTIZADA';
+        if (isOpen && inq.interactions.length === 0) {
+          unfollowedOpenInquiries++;
         }
       }
 
       const conversionRate =
-        totalInquiries > 0 ? Number((convertedInquiries / totalInquiries).toFixed(4)) : 0;
-      const averageResponseTimeMinutes =
-        responseTimes.length > 0
-          ? Number((responseTimes.reduce((a, b) => a + b, 0) / responseTimes.length).toFixed(1))
-          : null;
+        inquiriesAttended > 0
+          ? Number((convertedInquiries / inquiriesAttended).toFixed(4))
+          : 0;
 
       customerService = {
-        reservationsCreated,
+        inquiriesAttended,
         convertedInquiries,
-        totalInquiries,
+        unfollowedOpenInquiries,
         conversionRate,
-        averageResponseTimeMinutes,
       };
     }
 
-    // 2. ADMINISTRATIVO: contratos formalizados, reembolsos aprobados en plazo, incidencias tramitadas
+    // 2. ADMINISTRATIVO: alquileres formalizados, expedientes completos al cierre, devoluciones 24h, pagos pendientes con antigüedad
     if (computeAdministrative) {
-      const [contractsFormalized, refunds, incidentsProcessed] = await Promise.all([
+      const [
+        formalizedRentals,
+        closedRentals,
+        returns,
+        unvalidatedRes,
+        unsettledDeps,
+        pendingRefunds,
+      ] = await Promise.all([
+        // 2.1 Alquileres formalizados en el período
         this.prisma.rentalContract.count({
           where: {
             rental: {
               operatingCompanyId,
               ...branchFilter,
-              ...(effectiveTargetUserId ? { updatedBy: effectiveTargetUserId } : {}),
             },
             status: 'SIGNED',
             signedAt: { gte: query.dateFrom, lte: query.dateTo },
+            ...(effectiveTargetUserId ? { formalizedBy: effectiveTargetUserId } : {}),
           },
+        }),
+        // 2.2 Alquileres CLOSED para evaluación de expediente completo al 100%
+        this.prisma.rental.findMany({
+          where: {
+            operatingCompanyId,
+            ...branchFilter,
+            status: 'CLOSED',
+            ...(effectiveTargetUserId ? { updatedBy: effectiveTargetUserId } : {}),
+            OR: [
+              { rentalReturn: { closedAt: { gte: query.dateFrom, lte: query.dateTo } } },
+              { updatedAt: { gte: query.dateFrom, lte: query.dateTo } },
+            ],
+          },
+          include: {
+            contract: true,
+            deposit: true,
+            rentalReturn: {
+              include: {
+                evidences: true,
+              },
+            },
+            evidence: true,
+            documents: true,
+            incidents: { select: { status: true } },
+            notaryEvaluation: true,
+          },
+        }),
+        // 2.3 Devoluciones cerradas dentro de 24h
+        this.prisma.rentalReturn.findMany({
+          where: {
+            operatingCompanyId,
+            ...branchFilter,
+            closedAt: { gte: query.dateFrom, lte: query.dateTo },
+          },
+          select: {
+            receivedAt: true,
+            closedAt: true,
+          },
+        }),
+        // 2.4 Pagos pendientes (siempre a nivel de equipo)
+        this.prisma.reservation.findMany({
+          where: {
+            operatingCompanyId,
+            ...branchFilter,
+            paymentValidatedAt: null,
+            status: 'DRAFT',
+          },
+          select: { createdAt: true },
         }),
         this.prisma.rentalDeposit.findMany({
           where: {
             rental: {
               operatingCompanyId,
               ...branchFilter,
+              OR: [
+                { status: { in: ['RETURN_IN_PROGRESS', 'CLOSED'] } },
+                { rentalReturn: { receivedAt: { not: null } } },
+              ],
             },
-            status: 'RETURNED',
-            closedAt: { gte: query.dateFrom, lte: query.dateTo },
+            status: 'HELD',
           },
-          include: {
-            rental: {
-              select: {
-                rentalReturn: {
-                  select: {
-                    receivedAt: true,
-                    scheduledAt: true,
-                    createdAt: true,
-                  },
-                },
-              },
-            },
+          select: {
+            createdAt: true,
+            rental: { select: { rentalReturn: { select: { receivedAt: true } } } },
           },
         }),
+        this.prisma.reservationResolution.findMany({
+          where: {
+            reservation: {
+              operatingCompanyId,
+              ...branchFilter,
+            },
+            refundStatus: 'PENDING_TRANSFER',
+          },
+          select: { flaggedAt: true },
+        }),
+      ]);
+
+      // Evaluación de expedientes 100% completos
+      let closedFilesCompleteness100 = 0;
+      const totalClosedRentals = closedRentals.length;
+
+      for (const rental of closedRentals) {
+        const openIncidentsCount = rental.incidents.filter(
+          (i) => i.status === 'ABIERTA' || i.status === 'VIA_LEGAL',
+        ).length;
+
+        const summary = summarizeCompleteness(
+          buildCompletenessItems({
+            rentalStatus: rental.status,
+            requirements: rental.documents.map((d) => ({
+              code: d.documentType,
+              label: d.documentType,
+              status: 'PRESENT' as const,
+              documentUrl: d.objectUrl,
+            })),
+            alcoholTestResult: rental.alcoholTestResult,
+            notaryResult: rental.notaryEvaluation?.result ?? null,
+            biometricVerified: rental.notaryEvaluation?.biometricVerified ?? false,
+            contractSigned: rental.contract?.status === 'SIGNED',
+            fromReservation: Boolean(rental.reservationId),
+            reservationVoucherPresent: true,
+            depositRequired: rental.contract?.depositRequired ?? true,
+            deposit: rental.deposit
+              ? {
+                  exists: true,
+                  paymentAmount: Number(rental.deposit.paymentAmount ?? 0),
+                  voucherPresent: Boolean(rental.deposit.paymentVoucherDocumentId),
+                  settled: ['RETURNED', 'RETAINED', 'PARTIALLY_RETAINED'].includes(
+                    rental.deposit.status,
+                  ),
+                }
+              : null,
+            delivery: {
+              photos: rental.evidence.filter((e) => e.type === 'PHOTO').length,
+              videos: rental.evidence.filter((e) => e.type === 'VIDEO').length,
+            },
+            deliveryRequired: { photos: 4, videos: 0 },
+            returnInfo: rental.rentalReturn
+              ? {
+                  photos:
+                    rental.rentalReturn.evidences?.filter((e) => e.type === 'PHOTO')
+                      .length ?? 0,
+                  videos:
+                    rental.rentalReturn.evidences?.filter((e) => e.type === 'VIDEO')
+                      .length ?? 0,
+                  inspected: rental.rentalReturn.inspectedAt !== null,
+                  closed: rental.rentalReturn.status === 'CERRADA',
+                }
+              : null,
+            returnRequired: { photos: 4, videos: 0 },
+            openIncidentsCount,
+          }),
+        );
+
+        if (summary.percentage === 1) {
+          closedFilesCompleteness100++;
+        }
+      }
+
+      const closedFilesCompletenessRate =
+        totalClosedRentals > 0
+          ? Number((closedFilesCompleteness100 / totalClosedRentals).toFixed(4))
+          : 0;
+
+      // Evaluación de devoluciones cerradas en 24h
+      let returnsClosedWithin24h = 0;
+      let returnsEvaluated = 0;
+      let returnsWithoutReferenceDate = 0;
+
+      for (const ret of returns) {
+        if (!ret.receivedAt || !ret.closedAt) {
+          returnsWithoutReferenceDate++;
+        } else {
+          returnsEvaluated++;
+          const diffHours =
+            (ret.closedAt.getTime() - ret.receivedAt.getTime()) / (1000 * 3600);
+          if (diffHours >= 0 && diffHours <= 24) {
+            returnsClosedWithin24h++;
+          }
+        }
+      }
+
+      const returnsClosedWithin24hRate =
+        returnsEvaluated > 0
+          ? Number((returnsClosedWithin24h / returnsEvaluated).toFixed(4))
+          : 0;
+
+      // Pagos pendientes a nivel de equipo
+      const now = new Date();
+      const pendingPayments: PendingPaymentsSummary = {
+        unvalidatedReservations: computeAgeSummary(unvalidatedRes, now),
+        unsettledDeposits: computeAgeSummary(
+          unsettledDeps.map((d) => ({
+            createdAt: d.rental?.rentalReturn?.receivedAt ?? d.createdAt,
+          })),
+          now,
+        ),
+        pendingSaleRefunds: computeAgeSummary(
+          pendingRefunds.map((r) => ({ createdAt: r.flaggedAt })),
+          now,
+        ),
+      };
+
+      administrative = {
+        formalizedRentals,
+        closedFilesCompleteness100,
+        totalClosedRentals,
+        closedFilesCompletenessRate,
+        returnsClosedWithin24h,
+        returnsEvaluated,
+        returnsWithoutReferenceDate,
+        returnsClosedWithin24hRate,
+        pendingPayments,
+      };
+    }
+
+    // 3. OPERATIVO: incidencias abiertas (ABIERTA y VIA_LEGAL) y tiempo de cierre de incidencias
+    if (computeOperational) {
+      const [openIncidents, resolvedIncidents] = await Promise.all([
         this.prisma.incident.count({
+          where: {
+            operatingCompanyId,
+            ...branchFilter,
+            ...(effectiveTargetUserId ? { responsibleUserId: effectiveTargetUserId } : {}),
+            status: { in: ['ABIERTA', 'VIA_LEGAL'] },
+          },
+        }),
+        this.prisma.incident.findMany({
           where: {
             operatingCompanyId,
             ...branchFilter,
             ...(effectiveTargetUserId ? { responsibleUserId: effectiveTargetUserId } : {}),
             resolvedAt: { gte: query.dateFrom, lte: query.dateTo },
           },
-        }),
-      ]);
-
-      const totalRefundsProcessed = refunds.length;
-      let refundsApprovedOnTime = 0;
-      for (const ref of refunds) {
-        const closedAt = ref.closedAt!;
-        const ret = ref.rental?.rentalReturn;
-        const refDate = ret?.receivedAt ?? ret?.scheduledAt ?? ret?.createdAt;
-        if (!refDate) {
-          refundsApprovedOnTime++;
-        } else {
-          const diffHours = (closedAt.getTime() - refDate.getTime()) / (1000 * 60 * 60);
-          if (diffHours <= 24) {
-            refundsApprovedOnTime++;
-          }
-        }
-      }
-
-      const onTimeRefundRate =
-        totalRefundsProcessed > 0
-          ? Number((refundsApprovedOnTime / totalRefundsProcessed).toFixed(4))
-          : 0;
-
-      administrative = {
-        contractsFormalized,
-        refundsApprovedOnTime,
-        totalRefundsProcessed,
-        onTimeRefundRate,
-        incidentsProcessed,
-      };
-    }
-
-    // 3. OPERATIVO: entregas a tiempo, devoluciones con checklist completo, incidencias reportadas
-    if (computeOperational) {
-      const [deliveries, returns, incidentsReported] = await Promise.all([
-        this.prisma.rental.findMany({
-          where: {
-            operatingCompanyId,
-            ...branchFilter,
-            ...(effectiveTargetUserId ? { createdBy: effectiveTargetUserId } : {}),
-            startAt: { gte: query.dateFrom, lte: query.dateTo },
-          },
-          include: {
-            reservation: { select: { startAt: true } },
-          },
-        }),
-        this.prisma.rentalReturn.findMany({
-          where: {
-            operatingCompanyId,
-            ...branchFilter,
-            ...(effectiveTargetUserId ? { updatedBy: effectiveTargetUserId } : {}),
-            OR: [
-              { closedAt: { gte: query.dateFrom, lte: query.dateTo } },
-              { inspectedAt: { gte: query.dateFrom, lte: query.dateTo } },
-            ],
-          },
           select: {
-            inspectedAt: true,
-          },
-        }),
-        this.prisma.incident.count({
-          where: {
-            operatingCompanyId,
-            ...branchFilter,
-            ...(effectiveTargetUserId ? { createdBy: effectiveTargetUserId } : {}),
-            reportedAt: { gte: query.dateFrom, lte: query.dateTo },
+            reportedAt: true,
+            resolvedAt: true,
           },
         }),
       ]);
 
-      const totalDeliveries = deliveries.length;
-      let onTimeDeliveries = 0;
-      for (const d of deliveries) {
-        if (!d.reservation?.startAt) {
-          onTimeDeliveries++;
-        } else {
-          const scheduled = d.reservation.startAt.getTime();
-          const actual = d.startAt!.getTime();
-          const diffMinutes = (actual - scheduled) / 60000;
-          if (diffMinutes <= 30) {
-            onTimeDeliveries++;
-          }
-        }
+      let averageIncidentResolutionHours: number | null = null;
+      if (resolvedIncidents.length > 0) {
+        const totalHours = resolvedIncidents.reduce((sum, inc) => {
+          const diff = Math.max(
+            0,
+            (inc.resolvedAt!.getTime() - inc.reportedAt.getTime()) / (1000 * 3600),
+          );
+          return sum + diff;
+        }, 0);
+        averageIncidentResolutionHours = Number(
+          (totalHours / resolvedIncidents.length).toFixed(1),
+        );
       }
-
-      const onTimeDeliveryRate =
-        totalDeliveries > 0 ? Number((onTimeDeliveries / totalDeliveries).toFixed(4)) : 0;
-
-      const totalReturns = returns.length;
-      const returnsWithCompleteChecklist = returns.filter((r) => r.inspectedAt !== null).length;
-      const completeChecklistRate =
-        totalReturns > 0 ? Number((returnsWithCompleteChecklist / totalReturns).toFixed(4)) : 0;
 
       operational = {
-        onTimeDeliveries,
-        totalDeliveries,
-        onTimeDeliveryRate,
-        returnsWithCompleteChecklist,
-        totalReturns,
-        completeChecklistRate,
-        incidentsReported,
+        openIncidents,
+        averageIncidentResolutionHours,
       };
     }
 
