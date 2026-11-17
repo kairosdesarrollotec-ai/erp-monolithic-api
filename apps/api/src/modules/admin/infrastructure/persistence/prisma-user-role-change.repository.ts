@@ -69,4 +69,23 @@ export class PrismaUserRoleChangeRepository implements UserRoleChangeRepositoryP
       data: { roleId: input.roleId },
     });
   }
+
+  async clearMfaEnrollment(
+    input: { firebaseUid: string; organizationId: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const client = tx ?? this.prisma;
+    await client.userProfile.upsert({
+      where: { firebaseUid: input.firebaseUid },
+      create: {
+        firebaseUid: input.firebaseUid,
+        organizationId: input.organizationId,
+        requiresPasswordChange: false,
+        mfaEnrolledAt: null,
+      },
+      update: {
+        mfaEnrolledAt: null,
+      },
+    });
+  }
 }

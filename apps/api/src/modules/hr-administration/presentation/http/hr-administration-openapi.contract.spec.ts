@@ -21,7 +21,7 @@ describe('hr-administration.yaml contract specification', () => {
   it('el archivo de contrato existe y define titulo y version correctos', () => {
     expect(fs.existsSync(SPEC_PATH)).toBe(true);
     expect(spec.info.title).toBe('KAIROS ERP - Human Resources Administration API');
-    expect(spec.info.version).toBe('0.16.0');
+    expect(spec.info.version).toBe('0.17.0');
   });
 
   it('los enums del contrato coinciden exactamente con los generados en Prisma Client', () => {
@@ -65,6 +65,7 @@ describe('hr-administration.yaml contract specification', () => {
       '/field-trips/{id}/return',
       '/hr-areas',
       '/hr-areas/{code}/deactivate',
+      '/hr-areas/{code}/functions',
       '/hr-areas/{code}/reactivate',
       '/hr-documents',
       '/hr-documents/active',
@@ -87,7 +88,7 @@ describe('hr-administration.yaml contract specification', () => {
     ]);
   });
 
-  it('expone exactamente las 63 operaciones esperadas', () => {
+  it('expone exactamente las 64 operaciones esperadas', () => {
     const ops: string[] = [];
     for (const item of Object.values<any>(spec.paths)) {
       for (const op of Object.values<any>(item)) {
@@ -159,6 +160,7 @@ describe('hr-administration.yaml contract specification', () => {
         'terminateEmployment',
         'updateEmployee',
         'updateEmployeeTask',
+        'updateHrAreaFunctions',
       ].sort(),
     );
   });
@@ -257,7 +259,14 @@ describe('hr-administration.yaml contract specification', () => {
     const get = spec.paths['/hr-areas'].get;
     expect(get.responses['200'].content['application/json'].schema.$ref).toBe('#/components/schemas/HrAreaList');
     expect(Object.keys(get.responses)).toEqual(expect.arrayContaining(['200', '400', '401', '403']));
-    expect(spec.components.schemas.HrArea.required).toEqual(['code', 'name', 'description', 'sortOrder', 'isActive']);
+    expect(spec.components.schemas.HrArea.required).toEqual([
+      'code',
+      'name',
+      'description',
+      'permanentFunctions',
+      'sortOrder',
+      'isActive',
+    ]);
     const create = spec.components.schemas.CreateEmployeeRequest;
     expect(create.properties.areaCode).toBeDefined();
     // Compatibilidad: areaId/areaName ya no son obligatorios por separado; se pide areaCode o areaName.

@@ -15,6 +15,7 @@ import {
   AuthenticatedRequest,
   FirebaseAuthGuard,
 } from '../../infrastructure/auth/firebase-auth.guard';
+import { AllowFirstFactorOnly } from '../../../../common/decorators/allow-first-factor-only.decorator';
 import { ActivationStatusResponse } from './dto/activation-status.response';
 import { WorkContextAssignmentsResponse } from './dto/work-context-assignments.response';
 import { SelectWorkContextDto } from './dto/select-work-context.dto';
@@ -34,6 +35,7 @@ export class UsersController {
     private readonly getMyProfile: GetMyProfileHandler,
   ) {}
 
+  @AllowFirstFactorOnly()
   @Get('activation-status')
   async activationStatus(@Req() req: AuthenticatedRequest): Promise<ActivationStatusResponse> {
     return this.getActivationStatus.execute(new GetActivationStatusQuery(req.firebaseUid!));
@@ -47,6 +49,7 @@ export class UsersController {
     );
   }
 
+  @AllowFirstFactorOnly()
   @Post('complete-activation')
   @HttpCode(204)
   async completeActivationEndpoint(@Req() req: AuthenticatedRequest): Promise<void> {

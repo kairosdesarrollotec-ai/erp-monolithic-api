@@ -20,7 +20,8 @@ export type AdminAction =
   | 'MANAGE_PARAMETERS'
   | 'MANAGE_PERMISSIONS'
   | 'MANAGE_NOTIFICATIONS'
-  | 'CHANGE_USER_ROLE';
+  | 'CHANGE_USER_ROLE'
+  | 'RESET_USER_MFA';
 
 const ADMIN_ROLE_POLICY: Readonly<Record<AdminAction, ReadonlySet<WorkerRole>>> = {
   MANAGE_USERS: new Set(['ADMINISTRACION']),
@@ -30,6 +31,8 @@ const ADMIN_ROLE_POLICY: Readonly<Record<AdminAction, ReadonlySet<WorkerRole>>> 
   MANAGE_NOTIFICATIONS: new Set(['ADMINISTRACION']),
   // Cambio de rol de usuario (11-nov-2026): solo Gerencia (ademas de PLATFORM_ADMIN, que lo tiene todo sembrado).
   CHANGE_USER_ROLE: new Set(['GERENCIA']),
+  // Reinicio del autenticador de otro usuario (REQ-VR-03, BR-ADM-PROP-01): Administracion y Gerencia (+ PLATFORM_ADMIN).
+  RESET_USER_MFA: new Set(['ADMINISTRACION', 'GERENCIA']),
 };
 
 // ROLES DINAMICOS (fase 2): esta politica ya NO decide en runtime; solo SIEMBRA la version 0 de la matriz ADM-02

@@ -3,12 +3,13 @@ import type { VacationRequest } from '@prisma/client';
 import {
   EmployeeSalaryGerenciaOnlyError,
   HrAreaAlreadyExistsError,
+  HrAreaFunctionsTooLongError,
   HrAreaInUseError,
   HrAreaNotFoundError,
   InvalidAttendanceRecordError,
   VacationOverlapError,
 } from '../../domain/hr-administration-errors';
-import { DEFAULT_HR_AREAS, areaAliasCode, areaFilterCode } from '../../domain/hr-area-rules';
+import { DEFAULT_HR_AREAS, areaAliasCode, areaFilterCode, matchAreaInCatalog } from '../../domain/hr-area-rules';
 import { PrismaVacationRepository } from '../../infrastructure/persistence/prisma-vacation.repository';
 import { ensureHrAreasForCompany } from '../../infrastructure/persistence/hr-areas-seeder';
 import {
@@ -35,6 +36,8 @@ import { CreateHrAreaCommand } from './create-hr-area.command';
 import { CreateHrAreaHandler } from './create-hr-area.handler';
 import { SetHrAreaActiveCommand } from './set-hr-area-active.command';
 import { SetHrAreaActiveHandler } from './set-hr-area-active.handler';
+import { UpdateHrAreaFunctionsCommand } from './update-hr-area-functions.command';
+import { UpdateHrAreaFunctionsHandler } from './update-hr-area-functions.handler';
 import { UpdateEmployeeCommand } from './update-employee.command';
 import { UpdateEmployeeHandler } from './update-employee.handler';
 import { ScheduleVacationCommand } from './schedule-vacation.command';
@@ -46,7 +49,7 @@ const UID = 'uid-1';
 const ACCESS = (role: Parameters<typeof buildWorkContext>[0]) => new HrAdministrationAccessService(buildWorkContext(role), buildMatrixAuth());
 
 function area(code: string, name: string, over: Partial<HrAreaAdminView> = {}): HrAreaAdminView {
-  return { code, name, description: null, sortOrder: 10, isActive: true, ...over };
+  return { code, name, description: null, permanentFunctions: null, sortOrder: 10, isActive: true, ...over };
 }
 
 function areasRepo(items: HrAreaAdminView[]) {
@@ -58,6 +61,8 @@ function areasRepo(items: HrAreaAdminView[]) {
       area(d.code, d.name, { description: d.description ?? null, sortOrder: d.sortOrder })),
     setActive: jest.fn().mockImplementation(async (_c: string, code: string, isActive: boolean) =>
       ({ ...(items.find((a) => a.code === code) as HrAreaAdminView), isActive })),
+    updatePermanentFunctions: jest.fn().mockImplementation(async (_c: string, code: string, permanentFunctions: string | null) =>
+      ({ ...(items.find((a) => a.code === code) as HrAreaAdminView), permanentFunctions })),
     countActiveEmployees: jest.fn().mockResolvedValue(0),
     maxSortOrder: jest.fn().mockResolvedValue(90),
   } as unknown as jest.Mocked<HrAreaRepositoryPort>;
@@ -197,7 +202,7 @@ describe('SetHrAreaActiveHandler', () => {
 });
 
 describe('ListHrAreasHandler includeInactive', () => {
-  it('includeInactive exige MANAGE_AREAS (Gerencia); RRHH recibe 403', async () => {
+  it('includeInactive exige MANAGE_AREAS o MANAGE_AREA_FUNCTIONS (Gerencia); RRHH recibe 403', async () => {
     const areas = areasRepo([area('A', 'A'), area('B', 'B', { isActive: false })]);
     const g = await new ListHrAreasHandler(ACCESS('GERENCIA'), areas).execute(new ListHrAreasQuery(UID, COMPANY_ID, BRANCH_ID, true));
     expect(g).toHaveLength(2);
@@ -208,6 +213,98 @@ describe('ListHrAreasHandler includeInactive', () => {
     const areas = areasRepo([area('A', 'A'), area('B', 'B', { isActive: false })]);
     const r = await new ListHrAreasHandler(ACCESS('ADMINISTRACION'), areas).execute(new ListHrAreasQuery(UID, COMPANY_ID, BRANCH_ID));
     expect(r.map((a) => [a.code, a.isActive])).toEqual([['A', true]]);
+  });
+});
+
+describe('UpdateHrAreaFunctionsHandler (REQ-VR-14, BR-REC-PROP-01..04, SC-REC-PROP-02..04)', () => {
+  const items = [
+    area('OPERACIONES', 'Operaciones', { permanentFunctions: 'Coordinar despacho de unidades.' }),
+    area('MARKETING', 'Marketing', { permanentFunctions: null }),
+  ];
+  const build = (role: Parameters<typeof buildWorkContext>[0]) => {
+    const areas = areasRepo(items);
+    const audit = buildAudit();
+    const tm = buildTransactionManager();
+    return { areas, audit, tm, handler: new UpdateHrAreaFunctionsHandler(ACCESS(role), areas, tm, audit) };
+  };
+
+  it('SC-REC-PROP-04: Gerencia actualiza las funciones permanentes del área y audita HR_AREA_FUNCTIONS_UPDATED con valor anterior y nuevo', async () => {
+    const s = build('GERENCIA');
+    const updated = await s.handler.execute(
+      new UpdateHrAreaFunctionsCommand(UID, COMPANY_ID, BRANCH_ID, 'operaciones', '  Supervisar flota y entregas en sede.  '),
+    );
+    expect(updated.permanentFunctions).toBe('Supervisar flota y entregas en sede.');
+    expect(s.areas.updatePermanentFunctions).toHaveBeenCalledWith(
+      COMPANY_ID,
+      'OPERACIONES',
+      'Supervisar flota y entregas en sede.',
+      s.tm.tx,
+    );
+    expect(s.audit.recordHrAdministrationEvent).toHaveBeenCalledWith(
+      {
+        organizationId: ORG_ID,
+        actorUserId: UID,
+        entityType: 'hr_area',
+        entityId: `${COMPANY_ID}:OPERACIONES`,
+        action: 'HR_AREA_FUNCTIONS_UPDATED',
+        changes: {
+          code: 'OPERACIONES',
+          name: 'Operaciones',
+          companyId: COMPANY_ID,
+          previousFunctions: 'Coordinar despacho de unidades.',
+          newFunctions: 'Supervisar flota y entregas en sede.',
+        },
+      },
+      s.tm.tx,
+    );
+  });
+
+  it('permite limpiar las funciones permanentes (null o texto en blanco) dejando permanentFunctions = null', async () => {
+    const s = build('GERENCIA');
+    const updated = await s.handler.execute(new UpdateHrAreaFunctionsCommand(UID, COMPANY_ID, BRANCH_ID, 'OPERACIONES', '   '));
+    expect(updated.permanentFunctions).toBeNull();
+    expect(s.areas.updatePermanentFunctions).toHaveBeenCalledWith(COMPANY_ID, 'OPERACIONES', null, s.tm.tx);
+  });
+
+  it('BR-REC-PROP-01: rechaza con 422 HR_AREA_FUNCTIONS_TOO_LONG si supera 2000 caracteres y no guarda ni audita', async () => {
+    const s = build('GERENCIA');
+    const err = await s.handler
+      .execute(new UpdateHrAreaFunctionsCommand(UID, COMPANY_ID, BRANCH_ID, 'OPERACIONES', 'A'.repeat(2001)))
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(HrAreaFunctionsTooLongError);
+    expect(err.httpStatus).toBe(422);
+    expect(err.code).toBe('HR_AREA_FUNCTIONS_TOO_LONG');
+    expect(s.areas.updatePermanentFunctions).not.toHaveBeenCalled();
+    expect(s.audit.recordHrAdministrationEvent).not.toHaveBeenCalled();
+  });
+
+  it('rechaza con 422 HR_AREA_NOT_FOUND si el código de área no existe en la empresa', async () => {
+    const s = build('GERENCIA');
+    await expect(
+      s.handler.execute(new UpdateHrAreaFunctionsCommand(UID, COMPANY_ID, BRANCH_ID, 'INEXISTENTE', 'Texto')),
+    ).rejects.toBeInstanceOf(HrAreaNotFoundError);
+  });
+
+  it.each(['RRHH', 'ADMINISTRACION', 'FINANZAS', 'AUDITORIA', 'CAMPO', 'FRONT_OFFICE'] as const)(
+    'SC-REC-PROP-02: %s sin permiso MANAGE_AREA_FUNCTIONS recibe 403 y no puede editar funciones del área',
+    async (role) => {
+      const s = build(role);
+      await expect(
+        s.handler.execute(new UpdateHrAreaFunctionsCommand(UID, COMPANY_ID, BRANCH_ID, 'OPERACIONES', 'Intento no autorizado')),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(s.areas.updatePermanentFunctions).not.toHaveBeenCalled();
+    },
+  );
+
+  it('matchAreaInCatalog cruza primero por código, luego por nombre normalizado y luego por alias', () => {
+    const catalog = [
+      area('ATENCION_AL_CLIENTE', 'Atención al cliente', { permanentFunctions: 'Atender reservas.' }),
+      area('TALENTO_HUMANO', 'Talento Humano', { permanentFunctions: 'Seleccionar personal.' }),
+    ];
+    expect(matchAreaInCatalog(catalog, 'ATENCION_AL_CLIENTE')?.code).toBe('ATENCION_AL_CLIENTE');
+    expect(matchAreaInCatalog(catalog, '  atención al cliente ')?.code).toBe('ATENCION_AL_CLIENTE');
+    expect(matchAreaInCatalog(catalog, 'RRHH')?.code).toBe('TALENTO_HUMANO');
+    expect(matchAreaInCatalog(catalog, 'Área Inexistente')).toBeUndefined();
   });
 });
 

@@ -8,7 +8,7 @@ import {
   type HrAreaView,
 } from '../../application/ports/hr-area-repository.port';
 
-const SELECT = { code: true, name: true, description: true, sortOrder: true, isActive: true } as const;
+const SELECT = { code: true, name: true, description: true, permanentFunctions: true, sortOrder: true, isActive: true } as const;
 
 @Injectable()
 export class PrismaHrAreaRepository extends HrAreaRepositoryPort {
@@ -21,7 +21,7 @@ export class PrismaHrAreaRepository extends HrAreaRepositoryPort {
     const rows = await client.hrArea.findMany({
       where: { operatingCompanyId, isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
-      select: { code: true, name: true, description: true, sortOrder: true },
+      select: { code: true, name: true, description: true, permanentFunctions: true, sortOrder: true },
     });
     return rows;
   }
@@ -63,6 +63,20 @@ export class PrismaHrAreaRepository extends HrAreaRepositoryPort {
     return client.hrArea.update({
       where: { operatingCompanyId_code: { operatingCompanyId, code } },
       data: { isActive },
+      select: SELECT,
+    });
+  }
+
+  async updatePermanentFunctions(
+    operatingCompanyId: string,
+    code: string,
+    permanentFunctions: string | null,
+    tx?: Prisma.TransactionClient,
+  ): Promise<HrAreaAdminView> {
+    const client = tx ?? this.prisma;
+    return client.hrArea.update({
+      where: { operatingCompanyId_code: { operatingCompanyId, code } },
+      data: { permanentFunctions },
       select: SELECT,
     });
   }

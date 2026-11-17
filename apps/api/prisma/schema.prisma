@@ -2401,6 +2401,8 @@ model HrArea {
   code               String   @db.VarChar(100)
   name               String   @db.VarChar(100)
   description        String?  @db.VarChar(255)
+  /// REQ-VR-14 (BR-REC-PROP-01): funciones permanentes del área (referencia para vacantes y fichas de personal).
+  permanentFunctions String?  @map("permanent_functions") @db.Text
   sortOrder          Int      @default(0) @map("sort_order")
   isActive           Boolean  @default(true) @map("is_active")
   createdAt          DateTime @default(now()) @map("created_at")

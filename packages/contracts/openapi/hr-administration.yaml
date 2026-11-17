@@ -1,8 +1,15 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Human Resources Administration API
-  version: 0.16.0
+  version: 0.17.0
   description: >
+    0.17.0 (13-nov-2026, Ola 2 — REQ-VR-14):
+    - Funciones permanentes por área en Reclutamiento y Personal (BR-REC-PROP-01 a 05):
+      (1) HrArea expone `permanentFunctions` (texto opcional, hasta 2000 caracteres).
+      (2) PATCH /hr-areas/{code}/functions actualiza las funciones permanentes del área (permiso HR_ADMINISTRATION.MANAGE_AREA_FUNCTIONS,
+          concedido por defecto solo a GERENCIA en ADM-02) y audita HR_AREA_FUNCTIONS_UPDATED.
+      (3) Se muestra como referencia de solo lectura en REC-02 (Perfil de vacante) y ADP-01 (Ficha de personal), sin copiarse a la
+          descripción propia de la vacante ni bloquear si está vacío.
     0.16.0 (26-oct-2026, Frente B6):
     - REC-P13 / BDD-05 / BDD-00: Documento de expectativas del colaborador (a los 2 días de ingreso):
       (1) GET /employees/{id}/expectation-document: consulta estado (PENDIENTE/FIRMADO), plazo de 2 días hábiles/naturales desde hireDate (deadlineDate), si se encuentra vencido (isOverdue), archivo firmado adjunto (fileUrl), quién lo registró y observaciones.
@@ -245,6 +252,29 @@ paths:
         '403': { description: Rol sin permiso HR_ADMINISTRATION.MANAGE_AREAS (solo Gerencia) o contexto no vigente }
         '409': { description: Ya existe un área con ese código, nombre o alias en la empresa, activa o inactiva (HR_AREA_ALREADY_EXISTS) }
         '422': { description: El nombre no produce un código válido (HR_AREA_NAME_INVALID) }
+
+  /hr-areas/{code}/functions:
+    patch:
+      operationId: updateHrAreaFunctions
+      summary: Actualizar las funciones permanentes de un área del catálogo (permiso HR_ADMINISTRATION.MANAGE_AREA_FUNCTIONS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateHrAreaFunctionsRequest' }
+      responses:
+        '200':
+          description: Funciones permanentes del área actualizadas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HrArea' }
+        '400': { description: Datos inválidos }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Rol sin permiso HR_ADMINISTRATION.MANAGE_AREA_FUNCTIONS }
+        '422': { description: El área no existe (HR_AREA_NOT_FOUND) o supera 2000 caracteres (HR_AREA_FUNCTIONS_TOO_LONG) }
 
   /hr-areas/{code}/deactivate:
     post:
@@ -1620,13 +1650,22 @@ components:
 
     HrArea:
       type: object
-      required: [code, name, description, sortOrder, isActive]
+      required: [code, name, description, permanentFunctions, sortOrder, isActive]
       properties:
         isActive: { type: boolean, description: 'true en el listado normal; false solo con includeInactive=true (Gerencia).' }
         code: { type: string, example: 'ATENCION_AL_CLIENTE', description: 'Código estable; es el valor de Employee.areaId cuando el área viene del catálogo.' }
         name: { type: string, example: 'Atención al cliente' }
         description: { type: string, nullable: true }
+        permanentFunctions: { type: string, nullable: true, maxLength: 2000, description: 'Funciones permanentes del área (REQ-VR-14, BR-REC-PROP-01).' }
         sortOrder: { type: integer }
+
+    UpdateHrAreaFunctionsRequest:
+      type: object
+      required: [companyId, branchId]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        permanentFunctions: { type: string, nullable: true, maxLength: 2000 }
 
     CreateHrAreaRequest:
       type: object

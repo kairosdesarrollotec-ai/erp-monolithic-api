@@ -66,25 +66,30 @@ export function areaFilterCode(value: string): string {
   return areaAliasCode(value) ?? areaCodeFromText(value);
 }
 
+export const HR_AREA_PERMANENT_FUNCTIONS_MAX_LENGTH = 2000;
+
 export interface CatalogAreaLike {
   code: string;
   name: string;
 }
 
 /**
- * 22-oct: busca en el catalogo ACTIVO de una empresa el area que corresponde a un texto libre: por nombre oficial, por codigo
- * (derivado del texto) o por alias conocido («RRHH» -> Talento Humano), sin distinguir mayusculas ni tildes. Devuelve `undefined` si
- * no hay coincidencia. Misma regla de emparejamiento que `HrAreaResolverService`; la usa Reclutamiento para validar el area de la vacante.
+ * 22-oct: busca en el catalogo ACTIVO de una empresa el area que corresponde a un texto libre: por codigo
+ * (exacto o derivado del texto), por nombre oficial normalizado o por alias conocido («RRHH» -> Talento Humano),
+ * sin distinguir mayusculas ni tildes. Devuelve `undefined` si no hay coincidencia. Misma regla de emparejamiento
+ * que `HrAreaResolverService`; la usa Reclutamiento para validar y cruzar el area de la vacante.
  */
 export function matchAreaInCatalog<T extends CatalogAreaLike>(catalog: readonly T[], text: string): T | undefined {
   const trimmed = text.trim();
   if (!trimmed) return undefined;
-  const nameKey = normalizeAreaText(trimmed);
+  const upper = trimmed.toUpperCase();
   const codeKey = areaCodeFromText(trimmed);
   const aliasCode = areaAliasCode(trimmed);
+  const nameKey = normalizeAreaText(trimmed);
   return (
-    catalog.find((a) => normalizeAreaText(a.name) === nameKey) ??
+    catalog.find((a) => a.code === trimmed || a.code === upper) ??
     catalog.find((a) => a.code === codeKey) ??
-    (aliasCode ? catalog.find((a) => a.code === aliasCode) : undefined)
+    (aliasCode ? catalog.find((a) => a.code === aliasCode) : undefined) ??
+    catalog.find((a) => normalizeAreaText(a.name) === nameKey)
   );
 }

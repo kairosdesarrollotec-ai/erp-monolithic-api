@@ -112,6 +112,7 @@ export interface HrAreaResponse {
   code: string;
   name: string;
   description: string | null;
+  permanentFunctions: string | null;
   sortOrder: number;
   /** Siempre true en el listado normal; false solo con includeInactive=true (Gerencia). */
   isActive: boolean;

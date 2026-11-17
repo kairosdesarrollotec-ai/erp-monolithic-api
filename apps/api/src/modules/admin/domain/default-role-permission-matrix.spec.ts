@@ -113,8 +113,14 @@ describe('buildDefaultRolePermissionMatrix (version 0 implicita)', () => {
     }
   });
 
-  it('HR_ADMINISTRATION.MANAGE_AREAS / MANAGE_SALARY solo GERENCIA (+ PLATFORM_ADMIN) en la v0; RECRUITMENT.DECIDE_NO_ADVANCE / TERMINATE_PROBATION idem', () => {
-    for (const [module, action] of [['HR_ADMINISTRATION', 'MANAGE_AREAS'], ['HR_ADMINISTRATION', 'MANAGE_SALARY'], ['RECRUITMENT', 'DECIDE_NO_ADVANCE'], ['RECRUITMENT', 'TERMINATE_PROBATION']] as const) {
+  it('HR_ADMINISTRATION.MANAGE_AREAS / MANAGE_AREA_FUNCTIONS / MANAGE_SALARY solo GERENCIA (+ PLATFORM_ADMIN) en la v0; RECRUITMENT.DECIDE_NO_ADVANCE / TERMINATE_PROBATION idem', () => {
+    for (const [module, action] of [
+      ['HR_ADMINISTRATION', 'MANAGE_AREAS'],
+      ['HR_ADMINISTRATION', 'MANAGE_AREA_FUNCTIONS'],
+      ['HR_ADMINISTRATION', 'MANAGE_SALARY'],
+      ['RECRUITMENT', 'DECIDE_NO_ADVANCE'],
+      ['RECRUITMENT', 'TERMINATE_PROBATION'],
+    ] as const) {
       expect(allowed('GERENCIA', module, action)).toBe(true);
       expect(allowed('PLATFORM_ADMIN', module, action)).toBe(true);
       for (const role of ['RRHH', 'ADMINISTRACION', 'FINANZAS', 'AUDITORIA', 'CAMPO', 'FRONT_OFFICE'] as const) {
@@ -155,6 +161,15 @@ describe('buildDefaultRolePermissionMatrix (version 0 implicita)', () => {
     expect(allowed('GERENCIA', 'ADMIN', 'CHANGE_USER_ROLE')).toBe(true);
     for (const role of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN' && r !== 'GERENCIA')) {
       expect(allowed(role, 'ADMIN', 'CHANGE_USER_ROLE')).toBe(false);
+    }
+  });
+
+  it('ADMIN.RESET_USER_MFA (BR-ADM-PROP-01): nace permitido solo para PLATFORM_ADMIN, Gerencia y Administracion, y denegado para todos los demas roles', () => {
+    expect(allowed('PLATFORM_ADMIN', 'ADMIN', 'RESET_USER_MFA')).toBe(true);
+    expect(allowed('GERENCIA', 'ADMIN', 'RESET_USER_MFA')).toBe(true);
+    expect(allowed('ADMINISTRACION', 'ADMIN', 'RESET_USER_MFA')).toBe(true);
+    for (const role of WORKER_ROLES.filter((r) => r !== 'PLATFORM_ADMIN' && r !== 'GERENCIA' && r !== 'ADMINISTRACION')) {
+      expect(allowed(role, 'ADMIN', 'RESET_USER_MFA')).toBe(false);
     }
   });
 
