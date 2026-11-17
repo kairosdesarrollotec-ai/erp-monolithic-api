@@ -4,16 +4,17 @@ import type { FinancialExpensesBlock } from '../../presentation/http/dto/financi
 
 export interface AggregateExpensesInput {
   operatingCompanyId: string;
-  branchId?: string;
+  branchId?: string | null;
   dateFrom: Date;
   dateTo: Date;
   rentalRevenue: number;
 }
 
 /**
- * Agregador de gastos del período para el informe financiero (REP-01 / BR-GAS-009 / BR-GAS-010).
+ * Agregador de gastos del período para el informe financiero (REP-01 / BR-GAS-009 / BR-GAS-010 / Fase 2 Ítem C).
  * Calcula totales por categoría y por vehículo excluyendo gastos anulados (VOIDED),
- * e integra los gastos notariales formalizados bajo la categoría virtual «Trámite notarial».
+ * e integra los gastos notariales formalizados bajo la categoría virtual «Trámite notarial»
+ * y en el cruce de vehículos cuando están asociados al alquiler del vehículo.
  */
 @Injectable()
 export class FinancialExpensesAggregatorService {
@@ -46,6 +47,20 @@ export class FinancialExpensesAggregatorService {
       }),
       this.prisma.companyExpense.findMany({
         where: companyExpenseWhere,
+        include: {
+          rental: {
+            select: {
+              vehicleId: true,
+              vehicle: {
+                select: {
+                  plate: true,
+                  brand: true,
+                  model: true,
+                },
+              },
+            },
+          },
+        },
       }),
     ]);
 
@@ -105,6 +120,7 @@ export class FinancialExpensesAggregatorService {
       {
         vehicleId: string;
         vehiclePlate: string;
+        vehicleModel?: string;
         amount: number;
         count: number;
       }
@@ -114,6 +130,10 @@ export class FinancialExpensesAggregatorService {
       if (exp.vehicleId) {
         const vId = exp.vehicleId;
         const vPlate = exp.vehicle?.plate ?? '';
+        const vModel =
+          exp.vehicle?.brand || exp.vehicle?.model
+            ? `${exp.vehicle.brand ?? ''} ${exp.vehicle.model ?? ''}`.trim()
+            : undefined;
         const amt = Number(exp.amount);
 
         const existing = vehicleMap.get(vId);
@@ -124,6 +144,35 @@ export class FinancialExpensesAggregatorService {
           vehicleMap.set(vId, {
             vehicleId: vId,
             vehiclePlate: vPlate,
+            ...(vModel ? { vehicleModel: vModel } : {}),
+            amount: amt,
+            count: 1,
+          });
+        }
+      }
+    }
+
+    // Cruce Ítem C: gastos notariales asociados al alquiler del vehículo
+    for (const n of notaryExpenses) {
+      const vId = n.rental?.vehicleId;
+      if (vId) {
+        const rentalVehicle = n.rental?.vehicle;
+        const vPlate = rentalVehicle?.plate ?? n.vehiclePlate ?? '';
+        const vModel =
+          rentalVehicle?.brand || rentalVehicle?.model
+            ? `${rentalVehicle.brand ?? ''} ${rentalVehicle.model ?? ''}`.trim()
+            : undefined;
+        const amt = Number(n.amount);
+
+        const existing = vehicleMap.get(vId);
+        if (existing) {
+          existing.amount = Number((existing.amount + amt).toFixed(2));
+          existing.count += 1;
+        } else {
+          vehicleMap.set(vId, {
+            vehicleId: vId,
+            vehiclePlate: vPlate,
+            ...(vModel ? { vehicleModel: vModel } : {}),
             amount: amt,
             count: 1,
           });
