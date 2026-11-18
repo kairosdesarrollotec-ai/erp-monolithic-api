@@ -15,8 +15,21 @@ import {
 } from '../../presentation/http/dto/role-indicators.response';
 import {
   buildCompletenessItems,
+  buildRequirements,
+  calculateDepositSettlement,
   summarizeCompleteness,
+  toNumberOrNull,
 } from '../../../rentals/domain/rental-file-rules';
+import { resolveNationality } from '../../../rentals/domain/required-documents';
+import {
+  REQUIRED_DELIVERY_PHOTOS,
+  REQUIRED_DELIVERY_VIDEOS,
+} from '../../../rentals/application/commands/complete-delivery.handler';
+import {
+  REQUIRED_RETURN_PHOTOS,
+  REQUIRED_RETURN_VIDEOS,
+} from '../../../returns/domain/return-evidence-requirements';
+import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../../rentals/domain/alcohol-test-result';
 
 function computeAgeSummary(items: { createdAt: Date }[], now: Date): PendingPaymentItem {
   if (items.length === 0) {
@@ -196,6 +209,19 @@ export class GetRoleIndicatorsHandler {
             },
             evidence: true,
             documents: true,
+            customer: {
+              select: {
+                nationality: true,
+                documentType: true,
+                countryEntryDate: true,
+              },
+            },
+            reservation: {
+              select: {
+                paymentVoucherDocumentId: true,
+                documents: { select: { id: true, objectUrl: true } },
+              },
+            },
             incidents: { select: { status: true } },
             notaryEvaluation: true,
           },
@@ -251,59 +277,107 @@ export class GetRoleIndicatorsHandler {
         }),
       ]);
 
-      // Evaluación de expedientes 100% completos
+      // Evaluación de expedientes 100% completos reutilizando las reglas del expediente digital
       let closedFilesCompleteness100 = 0;
       const totalClosedRentals = closedRentals.length;
 
       for (const rental of closedRentals) {
+        const ret = rental.rentalReturn;
+        const deposit = rental.deposit;
+
+        const depositSettlement = calculateDepositSettlement({
+          deposit: deposit
+            ? {
+                originalAmount: deposit.originalAmount,
+                reservationCreditAmount: deposit.reservationCreditAmount,
+                paymentAmount: deposit.paymentAmount,
+                status: deposit.status,
+              }
+            : null,
+          finalSettlementAmount: ret?.finalSettlementAmount,
+        });
+        const depositSettled = depositSettlement.isSettled;
+        const depositRequired = rental.contract?.depositRequired !== false;
+
+        const urlByDocumentType = new Map<string, string>();
+        for (const doc of rental.documents) {
+          if (!urlByDocumentType.has(doc.documentType)) {
+            urlByDocumentType.set(doc.documentType, doc.objectUrl);
+          }
+        }
+
+        const rawDepositVoucherUrl = deposit?.paymentVoucherDocumentId
+          ? (rental.documents.find((d) => d.id === deposit.paymentVoucherDocumentId)?.objectUrl ?? null)
+          : null;
+        const rawReservationVoucherUrl = rental.reservation?.paymentVoucherDocumentId
+          ? (rental.reservation.documents.find((d) => d.id === rental.reservation!.paymentVoucherDocumentId)?.objectUrl ?? null)
+          : null;
+
+        const nationality = resolveNationality(
+          rental.customer?.nationality as any,
+          rental.customer?.documentType,
+        );
+        const requirements = buildRequirements({
+          nationality,
+          hasEntryDate: Boolean(rental.customer?.countryEntryDate),
+          urlByDocumentType,
+        });
+
+        const checklistEvidence = rental.evidence.filter(
+          (e) => !(e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE),
+        );
+        const deliveryCounts = {
+          photos: checklistEvidence.filter((e) => e.type === 'PHOTO').length,
+          videos: checklistEvidence.filter((e) => e.type === 'VIDEO').length,
+        };
+
+        const returnChecklist = (ret?.evidences ?? []).filter(
+          (e) => !(e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE),
+        );
+        const returnCounts = {
+          photos: returnChecklist.filter((e) => e.type === 'PHOTO').length,
+          videos: returnChecklist.filter((e) => e.type === 'VIDEO').length,
+        };
+
         const openIncidentsCount = rental.incidents.filter(
-          (i) => i.status === 'ABIERTA' || i.status === 'VIA_LEGAL',
+          (i) => i.status === 'ABIERTA',
         ).length;
 
         const summary = summarizeCompleteness(
           buildCompletenessItems({
             rentalStatus: rental.status,
-            requirements: rental.documents.map((d) => ({
-              code: d.documentType,
-              label: d.documentType,
-              status: 'PRESENT' as const,
-              documentUrl: d.objectUrl,
-            })),
+            requirements,
             alcoholTestResult: rental.alcoholTestResult,
             notaryResult: rental.notaryEvaluation?.result ?? null,
             biometricVerified: rental.notaryEvaluation?.biometricVerified ?? false,
             contractSigned: rental.contract?.status === 'SIGNED',
             fromReservation: Boolean(rental.reservationId),
-            reservationVoucherPresent: true,
-            depositRequired: rental.contract?.depositRequired ?? true,
-            deposit: rental.deposit
+            reservationVoucherPresent: Boolean(rawReservationVoucherUrl),
+            depositRequired,
+            deposit: deposit
               ? {
                   exists: true,
-                  paymentAmount: Number(rental.deposit.paymentAmount ?? 0),
-                  voucherPresent: Boolean(rental.deposit.paymentVoucherDocumentId),
-                  settled: ['RETURNED', 'RETAINED', 'PARTIALLY_RETAINED'].includes(
-                    rental.deposit.status,
-                  ),
+                  paymentAmount: toNumberOrNull(deposit.paymentAmount),
+                  voucherPresent: Boolean(rawDepositVoucherUrl),
+                  settled: depositSettled,
                 }
               : null,
-            delivery: {
-              photos: rental.evidence.filter((e) => e.type === 'PHOTO').length,
-              videos: rental.evidence.filter((e) => e.type === 'VIDEO').length,
+            delivery: deliveryCounts,
+            deliveryRequired: {
+              photos: REQUIRED_DELIVERY_PHOTOS,
+              videos: REQUIRED_DELIVERY_VIDEOS,
             },
-            deliveryRequired: { photos: 4, videos: 0 },
-            returnInfo: rental.rentalReturn
+            returnInfo: ret
               ? {
-                  photos:
-                    rental.rentalReturn.evidences?.filter((e) => e.type === 'PHOTO')
-                      .length ?? 0,
-                  videos:
-                    rental.rentalReturn.evidences?.filter((e) => e.type === 'VIDEO')
-                      .length ?? 0,
-                  inspected: rental.rentalReturn.inspectedAt !== null,
-                  closed: rental.rentalReturn.status === 'CERRADA',
+                  ...returnCounts,
+                  inspected: ret.inspectedAt !== null,
+                  closed: ret.status === 'CERRADA',
                 }
               : null,
-            returnRequired: { photos: 4, videos: 0 },
+            returnRequired: {
+              photos: REQUIRED_RETURN_PHOTOS,
+              videos: REQUIRED_RETURN_VIDEOS,
+            },
             openIncidentsCount,
           }),
         );

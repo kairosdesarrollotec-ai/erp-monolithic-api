@@ -173,6 +173,11 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
     matrixAuth.isAllowed.mockResolvedValue(true);
     prisma.rentalContract.count.mockResolvedValue(6);
 
+    const deliveryPhotos = Array.from({ length: 35 }, (_, i) => ({ type: 'PHOTO', zone: `ZONE_${i}`, objectUrl: `url-photo-${i}` }));
+    const deliveryVideos = Array.from({ length: 3 }, (_, i) => ({ type: 'VIDEO', zone: `VIDEO_${i}`, objectUrl: `url-video-${i}` }));
+    const returnPhotos = Array.from({ length: 35 }, (_, i) => ({ type: 'PHOTO', zone: `RETURN_${i}`, objectUrl: `url-ret-photo-${i}` }));
+    const returnVideos = Array.from({ length: 3 }, (_, i) => ({ type: 'VIDEO', zone: `RETURN_VIDEO_${i}`, objectUrl: `url-ret-video-${i}` }));
+
     // 1 alquiler cerrado con expediente 100% completo, 1 alquiler cerrado incompleto
     prisma.rental.findMany.mockResolvedValue([
       {
@@ -182,14 +187,31 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
         reservationId: 'res-1',
         notaryEvaluation: null,
         contract: { status: 'SIGNED', depositRequired: true },
-        deposit: { paymentAmount: 1000, paymentVoucherDocumentId: 'doc-voucher', status: 'RETURNED' },
-        documents: [{ documentType: 'LICENSE', objectUrl: 'url-license' }],
-        evidence: [{ type: 'PHOTO' }, { type: 'PHOTO' }, { type: 'PHOTO' }, { type: 'PHOTO' }],
+        customer: { nationality: 'PERUANO', documentType: 'DNI', countryEntryDate: null },
+        reservation: {
+          paymentVoucherDocumentId: 'res-voucher-doc',
+          documents: [{ id: 'res-voucher-doc', objectUrl: 'url-res-voucher' }],
+        },
+        deposit: {
+          originalAmount: 1000,
+          reservationCreditAmount: 0,
+          paymentAmount: 1000,
+          paymentVoucherDocumentId: 'doc-voucher',
+          status: 'RETURNED',
+        },
+        documents: [
+          { id: 'doc-id', documentType: 'ID_DOCUMENT', objectUrl: 'url-id' },
+          { id: 'doc-lic', documentType: 'LICENSE', objectUrl: 'url-license' },
+          { id: 'doc-addr', documentType: 'PROOF_OF_ADDRESS', objectUrl: 'url-addr' },
+          { id: 'doc-voucher', documentType: 'VOUCHER', objectUrl: 'url-voucher' },
+        ],
+        evidence: [...deliveryPhotos, ...deliveryVideos],
         rentalReturn: {
           status: 'CERRADA',
           inspectedAt: new Date('2026-10-03T11:00:00Z'),
           closedAt: new Date('2026-10-03T12:00:00Z'),
-          evidences: [{ type: 'PHOTO' }, { type: 'PHOTO' }, { type: 'PHOTO' }, { type: 'PHOTO' }],
+          finalSettlementAmount: 0,
+          evidences: [...returnPhotos, ...returnVideos],
         },
         incidents: [],
       },
@@ -200,6 +222,8 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
         reservationId: null,
         notaryEvaluation: null,
         contract: { status: 'SIGNED', depositRequired: true },
+        customer: { nationality: 'PERUANO', documentType: 'DNI', countryEntryDate: null },
+        reservation: null,
         deposit: null,
         documents: [],
         evidence: [],
@@ -253,6 +277,69 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
     expect(adm.pendingPayments.unvalidatedReservations.count).toBe(1);
     expect(adm.pendingPayments.unsettledDeposits.count).toBe(1);
     expect(adm.pendingPayments.pendingSaleRefunds.count).toBe(0);
+  });
+
+  it('alquiler cerrado con documentos requeridos faltantes (ej. falta recibo de agua/luz) NO cuenta como completo en closedFilesCompleteness100', async () => {
+    const { prisma, workContext, matrixAuth } = mocks();
+    matrixAuth.isAllowed.mockResolvedValue(true);
+    prisma.rentalContract.count.mockResolvedValue(1);
+
+    const deliveryPhotos = Array.from({ length: 35 }, (_, i) => ({ type: 'PHOTO', zone: `ZONE_${i}`, objectUrl: `url-photo-${i}` }));
+    const deliveryVideos = Array.from({ length: 3 }, (_, i) => ({ type: 'VIDEO', zone: `VIDEO_${i}`, objectUrl: `url-video-${i}` }));
+    const returnPhotos = Array.from({ length: 35 }, (_, i) => ({ type: 'PHOTO', zone: `RETURN_${i}`, objectUrl: `url-ret-photo-${i}` }));
+    const returnVideos = Array.from({ length: 3 }, (_, i) => ({ type: 'VIDEO', zone: `RETURN_VIDEO_${i}`, objectUrl: `url-ret-video-${i}` }));
+
+    // Alquiler con entrega, retorno, contrato, alcoholemia, pero le falta PROOF_OF_ADDRESS
+    prisma.rental.findMany.mockResolvedValue([
+      {
+        id: 'rent-missing-docs',
+        status: 'CLOSED',
+        alcoholTestResult: 'NEGATIVO',
+        reservationId: null,
+        notaryEvaluation: null,
+        contract: { status: 'SIGNED', depositRequired: true },
+        customer: { nationality: 'PERUANO', documentType: 'DNI', countryEntryDate: null },
+        reservation: null,
+        deposit: {
+          originalAmount: 1000,
+          reservationCreditAmount: 0,
+          paymentAmount: 1000,
+          paymentVoucherDocumentId: 'doc-voucher',
+          status: 'RETURNED',
+        },
+        documents: [
+          { id: 'doc-id', documentType: 'ID_DOCUMENT', objectUrl: 'url-id' },
+          { id: 'doc-lic', documentType: 'LICENSE', objectUrl: 'url-license' },
+          // Falta PROOF_OF_ADDRESS
+          { id: 'doc-voucher', documentType: 'VOUCHER', objectUrl: 'url-voucher' },
+        ],
+        evidence: [...deliveryPhotos, ...deliveryVideos],
+        rentalReturn: {
+          status: 'CERRADA',
+          inspectedAt: new Date('2026-10-03T11:00:00Z'),
+          closedAt: new Date('2026-10-03T12:00:00Z'),
+          finalSettlementAmount: 0,
+          evidences: [...returnPhotos, ...returnVideos],
+        },
+        incidents: [],
+      },
+    ]);
+
+    prisma.rentalReturn.findMany.mockResolvedValue([]);
+    prisma.reservation.findMany.mockResolvedValue([]);
+    prisma.rentalDeposit.findMany.mockResolvedValue([]);
+    prisma.reservationResolution.findMany.mockResolvedValue([]);
+
+    const handler = new GetRoleIndicatorsHandler(workContext as any, matrixAuth as any, prisma as any);
+    const { dateFrom, dateTo } = resolveReportPeriod({ dateFrom: '2026-10-01', dateTo: '2026-10-10' });
+    const res = await handler.execute(
+      new GetRoleIndicatorsQuery('uid-1', 'comp-1', 'branch-1', dateFrom, dateTo, 'ADMINISTRATIVE'),
+    );
+
+    const adm = res.indicators.administrative!;
+    expect(adm.totalClosedRentals).toBe(1);
+    expect(adm.closedFilesCompleteness100).toBe(0);
+    expect(adm.closedFilesCompletenessRate).toBe(0);
   });
 
   it('SC-REP-ROL-06: Operativo: incidencias abiertas (ABIERTA y VIA_LEGAL) y tiempo promedio de cierre', async () => {
