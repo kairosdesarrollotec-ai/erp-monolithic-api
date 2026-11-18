@@ -11,6 +11,9 @@ import { DeactivateAssignmentHandler } from '../../application/commands/deactiva
 import { ChangeUserRoleHandler } from '../../application/commands/change-user-role.handler';
 import { ChangeUserRoleCommand } from '../../application/commands/change-user-role.command';
 import { ChangeUserRoleDto } from './dto/change-user-role.dto';
+import { ResetUserMfaHandler } from '../../application/commands/reset-user-mfa.handler';
+import { ResetUserMfaCommand } from '../../application/commands/reset-user-mfa.command';
+import { ResetUserMfaDto } from './dto/reset-user-mfa.dto';
 import { DeactivateAssignmentCommand } from '../../application/commands/deactivate-assignment.command';
 import { ListAuditEventsHandler } from '../../application/queries/list-audit-events.handler';
 import { ListAuditEventsQuery } from '../../application/queries/list-audit-events.query';
@@ -81,6 +84,7 @@ export class AdminController {
     private readonly assignUserToCompany: AssignUserToCompanyHandler,
     private readonly deactivateAssignment: DeactivateAssignmentHandler,
     private readonly changeUserRole: ChangeUserRoleHandler,
+    private readonly resetUserMfa: ResetUserMfaHandler,
     private readonly listAuditEvents: ListAuditEventsHandler,
     private readonly getReservationDepositPolicy: GetReservationDepositPolicyHandler,
     private readonly updateReservationDepositPolicy: UpdateReservationDepositPolicyHandler,
@@ -159,6 +163,21 @@ export class AdminController {
   ): Promise<void> {
     await this.changeUserRole.execute(
       new ChangeUserRoleCommand(req.firebaseUid!, dto.companyId, dto.branchId, id, dto.roleId),
+    );
+  }
+
+  // Reiniciar el autenticador (MFA) de otro usuario es operacion critica (BR-ADM-PROP-02): exige MFA de los ultimos 5 min.
+  @Post('assignments/:id/reset-mfa')
+  @HttpCode(204)
+  @UseGuards(RecentAuthGuard)
+  @RecentAuth(CRITICAL_OPERATION_MFA_MAX_AGE_SECONDS)
+  async resetMfa(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: ResetUserMfaDto,
+  ): Promise<void> {
+    await this.resetUserMfa.execute(
+      new ResetUserMfaCommand(req.firebaseUid!, dto.companyId, dto.branchId, id),
     );
   }
 

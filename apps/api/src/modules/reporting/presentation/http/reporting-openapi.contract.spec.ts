@@ -9,6 +9,7 @@ import { getMetadataStorage } from 'class-validator';
 import * as yaml from 'js-yaml';
 import { ReportingController } from './reporting.controller';
 import { OperationalKpisQueryDto, FinancialKpisQueryDto, ExportQueryDto } from './dto/reporting-query.dto';
+import { RoleIndicatorsQueryDto } from './dto/role-indicators-query.dto';
 import {
   MAX_RANGE_DAYS,
   ReportInvalidDateError,
@@ -50,6 +51,7 @@ const OPERATIONS: Array<{ path: string; opId: string; dto: new () => unknown; da
   { path: '/reporting/operational', opId: 'getOperationalKpis', dto: OperationalKpisQueryDto, datesRequired: false },
   { path: '/reporting/financial', opId: 'getFinancialKpis', dto: FinancialKpisQueryDto, datesRequired: true },
   { path: '/reporting/export', opId: 'exportReport', dto: ExportQueryDto, datesRequired: true },
+  { path: '/reporting/role-indicators', opId: 'getRoleIndicatorsReport', dto: RoleIndicatorsQueryDto, datesRequired: true },
 ];
 
 describe('reporting.yaml vs ReportingController', () => {

@@ -1,42 +1,38 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
-import type { FinancialKpisResult } from '../../presentation/http/dto/financial-kpis.response';
 import { GetFinancialKpisQuery } from './get-financial-kpis.query';
 import { validateDateRange } from './reporting.utils';
 import { toLimaDateString } from '../../../../common/time/lima-time';
 import { FinancialExpensesAggregatorService } from '../services/financial-expenses-aggregator.service';
+import { FinancialRevenueAggregatorService } from '../services/financial-revenue-aggregator.service';
+import { roundMoney } from '../../../rentals/domain/rental-file-rules';
+import type {
+  FinancialKpisResult,
+  FinancialVehicleBreakdownItem,
+} from '../../presentation/http/dto/financial-kpis.response';
 
 /**
- * REP-01 — KPIs financieros del período.
+ * REP-01 / BR-REP-003 / BR-REP-005 / BR-GAS-009 / BR-GAS-010 / Fase 2 Ítems A, B, C.
  *
- * BR-REP-002: requiere REPORT.READ_FINANCIAL.
- * BR-REP-004: aislamiento multiempresa — todas las queries filtran por operatingCompanyId via JOIN con rentals.
- * BR-REP-005: rango máximo 90 días.
- *
- * Fuente de datos (TDD-REP-001 §3):
- *   - rentalRevenue: suma de rental_deposits.originalAmount para alquileres CLOSED en el período
- *     (proxy: no existe campo monto_total en la tabla rentals del MVP — OQ-REP-002 documenta la limitación).
- *   - depositsHeld: suma de originalAmount WHERE status='HELD' (snapshot actual).
- *   - depositsReturned: suma de adjustments WHERE type='RELEASE' en el período.
- *   - depositsRetained: suma de originalAmount WHERE status='RETAINED' cerrados en el período.
- *   - depositsPartiallyRetained: suma neta retenida en garantías PARTIALLY_RETAINED del período.
- *   - expenses: bloque extendido con desglose por categoría y vehículo, excluyendo anulados (BR-GAS-009/010).
+ * Requiere permiso REPORT.READ_FINANCIAL.
+ * El bloque de gastos del período (incluida Planilla) solo se incluye si el actor posee EXPENSE.READ.
+ * Los ingresos facturables/devengados del alquiler se desglosan en 5 líneas para alquileres cerrados (CLOSED)
+ * con fecha de cierre real en el período (returns.closed_at o rental_deposits.closed_at).
+ * Cruce de ingresos y gastos por vehículo en el período.
+ * Aislamiento multiempresa.
+ * Rango máximo 90 días.
  */
 @Injectable()
 export class GetFinancialKpisHandler {
-  private readonly expensesAggregator: FinancialExpensesAggregatorService;
-
   constructor(
     private readonly workContext: WorkContextAuthorizationService,
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly prisma: PrismaService,
-    @Optional() expensesAggregator?: FinancialExpensesAggregatorService,
-  ) {
-    this.expensesAggregator =
-      expensesAggregator ?? new FinancialExpensesAggregatorService(this.prisma);
-  }
+    private readonly expensesAggregator: FinancialExpensesAggregatorService,
+    private readonly revenueAggregator: FinancialRevenueAggregatorService,
+  ) {}
 
   async execute(query: GetFinancialKpisQuery): Promise<FinancialKpisResult> {
     validateDateRange(query.dateFrom, query.dateTo);
@@ -55,91 +51,92 @@ export class GetFinancialKpisHandler {
       { companyId: ctx.companyId, branchId: ctx.branchId },
     );
 
-    const operatingCompanyId = ctx.companyId;
-    const rentalCompanyFilter = { rental: { operatingCompanyId } };
+    const scope = { companyId: ctx.companyId, branchId: ctx.branchId };
+    const canReadExpenses = await this.matrixAuth.isAllowed(
+      ctx.organizationId,
+      ctx.roleId,
+      'EXPENSE',
+      'READ',
+      scope,
+    );
 
-    // Ingresos: suma de originalAmount de depósitos cuyo alquiler cerró en el período.
-    const revenueAgg = await this.prisma.rentalDeposit.aggregate({
-      _sum: { originalAmount: true },
-      where: {
-        ...rentalCompanyFilter,
-        rental: {
-          operatingCompanyId,
-          status: 'CLOSED',
-          updatedAt: { gte: query.dateFrom, lte: query.dateTo },
-        },
-      },
-    });
-
-    // Garantías actuales en custodia (HELD) — snapshot.
-    const heldAgg = await this.prisma.rentalDeposit.aggregate({
-      _sum: { originalAmount: true },
-      where: { ...rentalCompanyFilter, status: 'HELD' },
-    });
-
-    // Garantías devueltas en el período: ajustes tipo RELEASE.
-    const returnedAgg = await this.prisma.rentalDepositAdjustment.aggregate({
-      _sum: { amount: true },
-      where: {
-        deposit: rentalCompanyFilter,
-        type: 'RELEASE',
-        createdAt: { gte: query.dateFrom, lte: query.dateTo },
-      },
-    });
-
-    // Garantías retenidas definitivamente (RETAINED) cerradas en el período.
-    const retainedAgg = await this.prisma.rentalDeposit.aggregate({
-      _sum: { originalAmount: true },
-      where: {
-        ...rentalCompanyFilter,
-        status: 'RETAINED',
-        rental: {
-          operatingCompanyId,
-          updatedAt: { gte: query.dateFrom, lte: query.dateTo },
-        },
-      },
-    });
-
-    // Garantías parcialmente retenidas (PARTIALLY_RETAINED) — monto neto retenido vía adjustments DISCOUNT.
-    const partialRetainedAgg = await this.prisma.rentalDepositAdjustment.aggregate({
-      _sum: { amount: true },
-      where: {
-        deposit: { ...rentalCompanyFilter, status: 'PARTIALLY_RETAINED' },
-        type: 'DISCOUNT',
-        createdAt: { gte: query.dateFrom, lte: query.dateTo },
-      },
-    });
-
-    const rentalRevenue = Number(revenueAgg._sum.originalAmount ?? 0);
-    const depositsHeld = Number(heldAgg._sum.originalAmount ?? 0);
-    const depositsReturned = Number(returnedAgg._sum.amount ?? 0);
-    const depositsRetained = Number(retainedAgg._sum.originalAmount ?? 0);
-    const depositsPartiallyRetained = Number(partialRetainedAgg._sum.amount ?? 0);
-    const netDepositsRetained = depositsRetained + depositsPartiallyRetained;
-
-    // Bloque G (Gastos del período e informe financiero - BR-GAS-009/010)
-    const expenses = await this.expensesAggregator.aggregate({
-      operatingCompanyId,
+    // 1. Agregación de ingresos desglosados (5 líneas) y garantías (Fase 2 Ítem B)
+    const revenueData = await this.revenueAggregator.aggregate({
+      operatingCompanyId: ctx.companyId,
       branchId: query.branchId,
       dateFrom: query.dateFrom,
       dateTo: query.dateTo,
-      rentalRevenue,
     });
 
+    // 2. Agregación de gastos y cruce por vehículo si el actor cuenta con EXPENSE.READ (Fase 2 Ítem A y C)
+    let expenses = undefined;
+    let byVehicle: FinancialVehicleBreakdownItem[] = revenueData.byVehicle;
+
+    if (canReadExpenses) {
+      expenses = await this.expensesAggregator.aggregate({
+        operatingCompanyId: ctx.companyId,
+        branchId: query.branchId,
+        dateFrom: query.dateFrom,
+        dateTo: query.dateTo,
+        rentalRevenue: revenueData.rentalRevenue,
+      });
+
+      const expByVehicle = new Map<string, number>();
+      for (const vExp of expenses.byVehicle) {
+        expByVehicle.set(vExp.vehicleId, vExp.amount);
+      }
+
+      const vehicleMap = new Map<string, FinancialVehicleBreakdownItem>();
+      for (const item of revenueData.byVehicle) {
+        const expAmount = expByVehicle.get(item.vehicleId) ?? 0;
+        vehicleMap.set(item.vehicleId, {
+          ...item,
+          expensesAmount: expAmount,
+          netResultReferential: roundMoney(item.rentalRevenue - expAmount),
+        });
+      }
+
+      // Incorporar vehículos que tuvieron gastos pero no alquileres en el período
+      for (const vExp of expenses.byVehicle) {
+        if (!vehicleMap.has(vExp.vehicleId)) {
+          vehicleMap.set(vExp.vehicleId, {
+            vehicleId: vExp.vehicleId,
+            vehiclePlate: vExp.vehiclePlate,
+            vehicleModel: vExp.vehicleModel ?? '',
+            planTariffAmount: 0,
+            lateFeeAmount: 0,
+            fuelPenaltyAmount: 0,
+            immobilizationAmount: 0,
+            airportServiceAmount: 0,
+            rentalRevenue: 0,
+            retainedDeposits: 0,
+            expensesAmount: vExp.amount,
+            netResultReferential: roundMoney(0 - vExp.amount),
+          });
+        }
+      }
+
+      byVehicle = Array.from(vehicleMap.values()).sort(
+        (a, b) => b.rentalRevenue - a.rentalRevenue,
+      );
+    }
+
     return {
-      companyId: operatingCompanyId,
-      branchId: query.branchId,
+      companyId: ctx.companyId,
+      branchId: query.branchId ?? null,
       dateFrom: toLimaDateString(query.dateFrom),
       dateTo: toLimaDateString(query.dateTo),
       kpis: {
-        rentalRevenue,
-        depositsHeld,
-        depositsReturned,
-        depositsRetained,
-        depositsPartiallyRetained,
-        netDepositsRetained,
+        rentalRevenue: revenueData.rentalRevenue,
+        revenueBreakdown: revenueData.revenueBreakdown,
+        depositsHeld: revenueData.depositsHeld,
+        depositsReturned: revenueData.depositsReturned,
+        depositsRetained: revenueData.depositsRetained,
+        depositsPartiallyRetained: revenueData.depositsPartiallyRetained,
+        netDepositsRetained: revenueData.netDepositsRetained,
       },
-      expenses,
+      byVehicle,
+      ...(expenses ? { expenses } : {}),
       generatedAt: new Date().toISOString(),
     };
   }

@@ -99,6 +99,8 @@ paths:
         Devuelve métricas financieras: ingresos por alquiler,
         garantías en custodia, garantías devueltas, retenidas,
         ingresos netos del período.
+        El bloque `expenses` (gastos del período, incluida Planilla) solo se calcula y devuelve
+        si el actor posee además el permiso EXPENSE.READ; sin EXPENSE.READ se omite `expenses`.
         Rango máximo 90 días (BR-REP-005).
       security: [{ bearerAuth: [] }]
       parameters:
@@ -260,6 +262,59 @@ paths:
         '403': { description: Permiso REPORT.READ_OPERATIONAL requerido }
         '500': { description: Error interno del servidor }
 
+  /reporting/role-indicators:
+    get:
+      operationId: getRoleIndicatorsReport
+      summary: Indicadores de desempeño por rol (atención al cliente, administrativo, operativo) (Fase 2 Ítem D)
+      description: >
+        Devuelve métricas operativas y de rendimiento agrupadas por rol para el período consultado.
+        Requiere permiso REPORT.READ_OWN_INDICATORS (para ver sus propios indicadores) o REPORT.READ_TEAM_INDICATORS
+        (para ver indicadores agregados de equipo/sede).
+        Rango máximo 90 días (BR-REP-005).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: false, schema: { type: string, format: uuid } }
+        - name: dateFrom
+          in: query
+          required: true
+          schema: { type: string, format: date, example: '2026-10-01' }
+          description: Inicio del período, inclusivo (YYYY-MM-DD = 00:00 America/Lima).
+        - name: dateTo
+          in: query
+          required: true
+          schema: { type: string, format: date, example: '2026-10-31' }
+          description: >
+            Fin del período, inclusivo (YYYY-MM-DD = 23:59:59.999 America/Lima: el día completo).
+            Máx. 90 días calendario inclusivos desde dateFrom (dateTo - dateFrom <= 89).
+        - name: role
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [CUSTOMER_SERVICE, ADMINISTRATIVE, OPERATIONAL, ALL]
+            default: ALL
+          description: Filtrar por categoría de rol específica o consultar todas las categorías.
+        - name: targetUserId
+          in: query
+          required: false
+          schema: { type: string }
+          description: Usuario específico cuyos indicadores se desean consultar (solo permitido con REPORT.READ_TEAM_INDICATORS si es distinto al actor autenticado).
+      responses:
+        '200':
+          description: Indicadores de desempeño por rol
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoleIndicatorsResponse' }
+        '400':
+          description: Parámetros inválidos o rango mayor a 90 días
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportingError' }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso REPORT.READ_OWN_INDICATORS o REPORT.READ_TEAM_INDICATORS requerido }
+        '500': { description: Error interno del servidor }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -344,9 +399,273 @@ components:
                   occurredAt: { type: string, format: date-time }
         generatedAt: { type: string, format: date-time }
 
+    RoleIndicatorsCustomerService:
+      type: object
+      required:
+        - inquiriesAttended
+        - convertedInquiries
+        - unfollowedOpenInquiries
+        - conversionRate
+      properties:
+        inquiriesAttended:
+          type: integer
+          description: Total de consultas del período
+          example: 25
+        convertedInquiries:
+          type: integer
+          description: Contacto efectivo (consultas que llegaron a reserva o alquiler)
+          example: 10
+        unfollowedOpenInquiries:
+          type: integer
+          description: Consultas abiertas (REGISTRADA o COTIZADA) sin ninguna interacción de seguimiento
+          example: 4
+        conversionRate:
+          type: number
+          format: float
+          description: Tasa de conversión de consultas a reservas/alquileres (0 a 1)
+          example: 0.4
+
+    PendingPaymentItem:
+      type: object
+      required:
+        - count
+        - averageAgeDays
+        - oldestAgeDays
+      properties:
+        count:
+          type: integer
+          description: Cantidad de ítems pendientes
+          example: 3
+        averageAgeDays:
+          type: number
+          format: float
+          description: Antigüedad promedio en días
+          example: 5.2
+        oldestAgeDays:
+          type: number
+          format: float
+          description: Antigüedad del ítem más antiguo en días
+          example: 12.0
+
+    PendingPaymentsSummary:
+      type: object
+      description: Pagos pendientes a nivel de equipo (no atribuibles a una persona individual)
+      required:
+        - unvalidatedReservations
+        - unsettledDeposits
+        - pendingSaleRefunds
+      properties:
+        unvalidatedReservations:
+          $ref: '#/components/schemas/PendingPaymentItem'
+        unsettledDeposits:
+          $ref: '#/components/schemas/PendingPaymentItem'
+        pendingSaleRefunds:
+          $ref: '#/components/schemas/PendingPaymentItem'
+
+    RoleIndicatorsAdministrative:
+      type: object
+      required:
+        - formalizedRentals
+        - closedFilesCompleteness100
+        - totalClosedRentals
+        - closedFilesCompletenessRate
+        - returnsClosedWithin24h
+        - returnsEvaluated
+        - returnsWithoutReferenceDate
+        - returnsClosedWithin24hRate
+        - pendingPayments
+      properties:
+        formalizedRentals:
+          type: integer
+          description: Alquileres formalizados (en ámbito individual solo cuenta formalized_by del usuario)
+          example: 8
+        closedFilesCompleteness100:
+          type: integer
+          description: Expedientes completos al cierre (alquileres CLOSED con completitud 100% de rental-file-rules)
+          example: 6
+        totalClosedRentals:
+          type: integer
+          description: Total de alquileres CLOSED en el período
+          example: 7
+        closedFilesCompletenessRate:
+          type: number
+          format: float
+          description: Tasa de expedientes completos al 100%
+          example: 0.8571
+        returnsClosedWithin24h:
+          type: integer
+          description: Devoluciones cerradas dentro de 24 h de la garantía
+          example: 5
+        returnsEvaluated:
+          type: integer
+          description: Total de devoluciones evaluadas con fecha de referencia válida
+          example: 6
+        returnsWithoutReferenceDate:
+          type: integer
+          description: Devoluciones sin fecha de referencia (excluidas del total y reportadas aparte)
+          example: 1
+        returnsClosedWithin24hRate:
+          type: number
+          format: float
+          description: Tasa de devoluciones cerradas en 24h sobre las evaluadas
+          example: 0.8333
+        pendingPayments:
+          $ref: '#/components/schemas/PendingPaymentsSummary'
+
+    RoleIndicatorsOperational:
+      type: object
+      required:
+        - openIncidents
+      properties:
+        openIncidents:
+          type: integer
+          description: Incidencias abiertas (ABIERTA y VIA_LEGAL)
+          example: 3
+        averageIncidentResolutionHours:
+          type: number
+          format: float
+          nullable: true
+          description: Tiempo de cierre promedio de incidencias (resolved_at menos reported_at en horas)
+          example: 18.5
+
+    RoleIndicatorsGroup:
+      type: object
+      properties:
+        customerService:
+          $ref: '#/components/schemas/RoleIndicatorsCustomerService'
+        administrative:
+          $ref: '#/components/schemas/RoleIndicatorsAdministrative'
+        operational:
+          $ref: '#/components/schemas/RoleIndicatorsOperational'
+
+    RoleIndicatorsResponse:
+      type: object
+      required:
+        - companyId
+        - dateFrom
+        - dateTo
+        - scope
+        - indicators
+        - generatedAt
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid, nullable: true }
+        dateFrom: { type: string, format: date, example: '2026-10-01' }
+        dateTo: { type: string, format: date, example: '2026-10-31' }
+        scope:
+          type: string
+          enum: [OWN, TEAM]
+          description: Ámbito de los indicadores devueltos (OWN = métricas individuales del usuario; TEAM = métricas agregadas de sede/empresa)
+        targetUserId:
+          type: string
+          nullable: true
+          description: ID del usuario consultado (si se filtró individualmente)
+        indicators:
+          $ref: '#/components/schemas/RoleIndicatorsGroup'
+        generatedAt: { type: string, format: date-time }
+
+    FinancialRevenueBreakdown:
+      type: object
+      required:
+        - planTariffAmount
+        - lateFeeAmount
+        - fuelPenaltyAmount
+        - immobilizationAmount
+        - airportServiceAmount
+        - totalBillableRevenue
+        - closedRentalsWithoutCloseDateCount
+      description: >
+        Desglose por líneas del ingreso facturable/devengado de los alquileres cerrados
+        en el período (filtrados por fecha de cierre real: returns.closed_at o rental_deposits.closed_at).
+      properties:
+        planTariffAmount:
+          type: number
+          format: float
+          description: Tarifa del plan × días facturables
+          example: 15000.00
+        lateFeeAmount:
+          type: number
+          format: float
+          description: Cargo por retraso registrado en devolución
+          example: 800.00
+        fuelPenaltyAmount:
+          type: number
+          format: float
+          description: Multa por combustible registrada en devolución
+          example: 450.00
+        immobilizationAmount:
+          type: number
+          format: float
+          description: Cargo por paralización en taller
+          example: 1500.00
+        airportServiceAmount:
+          type: number
+          format: float
+          description: Cargo adicional por servicio de aeropuerto
+          example: 750.00
+        totalBillableRevenue:
+          type: number
+          format: float
+          description: Total facturable/devengado del alquiler (suma de las 5 líneas anteriores)
+          example: 18500.00
+        closedRentalsWithoutCloseDateCount:
+          type: integer
+          description: >
+            Cantidad de alquileres en estado CLOSED sin fecha de cierre real (returns.closed_at ni rental_deposits.closed_at),
+            acotada a la empresa y sede consultada.
+          example: 0
+
+    FinancialVehicleBreakdownItem:
+      type: object
+      required:
+        - vehicleId
+        - vehiclePlate
+        - vehicleModel
+        - planTariffAmount
+        - lateFeeAmount
+        - fuelPenaltyAmount
+        - immobilizationAmount
+        - airportServiceAmount
+        - rentalRevenue
+        - retainedDeposits
+      description: >
+        Cruce por vehículo de ingresos desglosados (facturable/devengado), garantías retenidas
+        y, si el actor posee EXPENSE.READ, gastos (operativos + notariales) y resultado neto referencial.
+      properties:
+        vehicleId: { type: string, format: uuid }
+        vehiclePlate: { type: string, example: Z7A-434 }
+        vehicleModel: { type: string, example: Toyota Hilux }
+        planTariffAmount: { type: number, format: float, example: 1500.00 }
+        lateFeeAmount: { type: number, format: float, example: 100.00 }
+        fuelPenaltyAmount: { type: number, format: float, example: 50.00 }
+        immobilizationAmount: { type: number, format: float, example: 0.00 }
+        airportServiceAmount: { type: number, format: float, example: 80.00 }
+        rentalRevenue:
+          type: number
+          format: float
+          description: Subtotal ingreso facturable/devengado del vehículo (suma de las 5 líneas)
+          example: 1730.00
+        retainedDeposits:
+          type: number
+          format: float
+          description: >
+            Garantías retenidas del vehículo en el período (suma de garantías RETAINED cerradas en el período
+            y ajustes DISCOUNT de garantías PARTIALLY_RETAINED creados en el período [dateFrom, dateTo]).
+          example: 200.00
+        expensesAmount:
+          type: number
+          format: float
+          description: Gastos del vehículo en el período (expenses + company_expenses notariales). Solo presente con EXPENSE.READ.
+          example: 430.00
+        netResultReferential:
+          type: number
+          format: float
+          description: Ingreso facturable/devengado menos gastos del vehículo (referencial). Solo presente con EXPENSE.READ.
+          example: 1300.00
+
     FinancialKpisResponse:
       type: object
-      required: [companyId, dateFrom, dateTo, kpis, expenses, generatedAt]
+      required: [companyId, dateFrom, dateTo, kpis, byVehicle, generatedAt]
       properties:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid, nullable: true }
@@ -356,6 +675,7 @@ components:
           type: object
           required:
             - rentalRevenue
+            - revenueBreakdown
             - depositsHeld
             - depositsReturned
             - depositsRetained
@@ -365,22 +685,24 @@ components:
             rentalRevenue:
               type: number
               format: float
-              description: Ingresos totales por alquiler del período (suma de montos de alquileres cerrados)
+              description: Total ingreso facturable/devengado por alquiler del período (suma de las 5 líneas de revenueBreakdown)
               example: 18500.00
+            revenueBreakdown:
+              $ref: '#/components/schemas/FinancialRevenueBreakdown'
             depositsHeld:
               type: number
               format: float
-              description: Monto total de garantías actualmente en custodia (HELD)
+              description: Monto total de garantías actualmente en custodia (HELD, informativo fuera del ingreso)
               example: 7000.00
             depositsReturned:
               type: number
               format: float
-              description: Monto total de garantías devueltas en el período
+              description: Monto total de garantías devueltas en el período (RELEASE, informativo fuera del ingreso)
               example: 14000.00
             depositsRetained:
               type: number
               format: float
-              description: Monto total de garantías retenidas definitivamente en el período
+              description: Monto total de garantías retenidas definitivamente en el período (aparte del ingreso del alquiler)
               example: 1000.00
             depositsPartiallyRetained:
               type: number
@@ -392,8 +714,14 @@ components:
               format: float
               description: depositsRetained + depositsPartiallyRetained
               example: 1450.00
+        byVehicle:
+          type: array
+          description: Cruce de ingresos desglosados y (con EXPENSE.READ) gastos por vehículo en el período
+          items:
+            $ref: '#/components/schemas/FinancialVehicleBreakdownItem'
         expenses:
           $ref: '#/components/schemas/FinancialExpensesBlock'
+          description: Presente únicamente cuando el actor cuenta con el permiso EXPENSE.READ además de REPORT.READ_FINANCIAL.
         generatedAt: { type: string, format: date-time }
 
     FinancialExpensesBlock:

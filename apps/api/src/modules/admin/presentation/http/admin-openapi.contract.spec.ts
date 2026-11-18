@@ -14,6 +14,7 @@ import { SaveRolePermissionMatrixDto } from './dto/save-role-permission-matrix.d
 import { SaveNotificationTemplateDto } from './dto/save-notification-template.dto';
 import { DeactivateAssignmentDto } from './dto/deactivate-assignment.dto';
 import { ChangeUserRoleDto } from './dto/change-user-role.dto';
+import { ResetUserMfaDto } from './dto/reset-user-mfa.dto';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { RenameRoleDto } from './dto/rename-role.dto';
 import { DeactivateRoleDto } from './dto/deactivate-role.dto';
@@ -134,6 +135,13 @@ describe('Contrato OpenAPI admin.yaml vs backend', () => {
   it('ChangeUserRoleDto: mismos campos que el body inline de /admin/assignments/{id}/change-role', () => {
     const inlineBody = spec.paths['/admin/assignments/{id}/change-role'].post.requestBody.content['application/json'].schema;
     const fields = dtoFields(ChangeUserRoleDto as new () => unknown);
+    expect(Object.keys(inlineBody.properties).sort()).toEqual(fields.all);
+    expect([...inlineBody.required].sort()).toEqual(fields.required);
+  });
+
+  it('ResetUserMfaDto: mismos campos que el body inline de /admin/assignments/{id}/reset-mfa', () => {
+    const inlineBody = spec.paths['/admin/assignments/{id}/reset-mfa'].post.requestBody.content['application/json'].schema;
+    const fields = dtoFields(ResetUserMfaDto as new () => unknown);
     expect(Object.keys(inlineBody.properties).sort()).toEqual(fields.all);
     expect([...inlineBody.required].sort()).toEqual(fields.required);
   });

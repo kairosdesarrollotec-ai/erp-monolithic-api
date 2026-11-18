@@ -1192,6 +1192,7 @@ model RentalContract {
   fingerprintTaken    Boolean   @default(false) @map("fingerprint_taken")
   fingerprintMarkedBy String?   @map("fingerprint_marked_by")
   fingerprintMarkedAt DateTime? @map("fingerprint_marked_at")
+  formalizedBy        String?   @map("formalized_by")
   createdAt     DateTime  @default(now()) @map("created_at")
 
   rental      Rental    @relation(fields: [rentalId], references: [id], onDelete: Cascade)
@@ -2401,6 +2402,8 @@ model HrArea {
   code               String   @db.VarChar(100)
   name               String   @db.VarChar(100)
   description        String?  @db.VarChar(255)
+  /// REQ-VR-14 (BR-REC-PROP-01): funciones permanentes del área (referencia para vacantes y fichas de personal).
+  permanentFunctions String?  @map("permanent_functions") @db.Text
   sortOrder          Int      @default(0) @map("sort_order")
   isActive           Boolean  @default(true) @map("is_active")
   createdAt          DateTime @default(now()) @map("created_at")

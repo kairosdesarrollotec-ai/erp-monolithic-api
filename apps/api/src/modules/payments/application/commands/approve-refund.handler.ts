@@ -35,7 +35,8 @@ export class ApproveRefundHandler {
       throw new PendingDamageResolutionError();
     }
 
-    await this.deposits.updateStatus(command.depositId, 'RETURNED');
+    const closedAt = new Date();
+    await this.deposits.updateStatus(command.depositId, 'RETURNED', closedAt, command.notes);
 
     await this.auditRepository.recordPaymentEvent(
       {

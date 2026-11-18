@@ -14,7 +14,12 @@ describe('ApproveRefundHandler (PAG-P04 / UC-PAG-004)', () => {
     const handler = new ApproveRefundHandler(deps.access, deps.deposits, deps.auditRepository);
     const result = await handler.execute(new ApproveRefundCommand(deposit.id, 'uid-1', 'comp-1', 'branch-1'));
 
-    expect(deps.deposits.updateStatus).toHaveBeenCalledWith(deposit.id, 'RETURNED');
+    expect(deps.deposits.updateStatus).toHaveBeenCalledWith(
+      deposit.id,
+      'RETURNED',
+      expect.any(Date),
+      undefined,
+    );
     expect(result.status).toBe('RETURNED');
   });
 

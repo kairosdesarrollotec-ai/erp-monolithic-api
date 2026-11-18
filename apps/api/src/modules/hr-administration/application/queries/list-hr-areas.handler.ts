@@ -17,11 +17,17 @@ export class ListHrAreasHandler {
   async execute(query: ListHrAreasQuery): Promise<HrAreaAdminView[]> {
     const scopeInput = { firebaseUid: query.firebaseUid, companyId: query.companyId, branchId: query.branchId };
     if (query.includeInactive) {
-      const { scope } = await this.access.authorize(scopeInput, 'MANAGE_AREAS');
+      const { scope } = await this.access.authorizeAny(scopeInput, ['MANAGE_AREAS', 'MANAGE_AREA_FUNCTIONS']);
       return this.areas.listAll(scope.operatingCompanyId);
     }
-    const { scope } = await this.access.authorizeAny(scopeInput, ['VIEW_EMPLOYEES', 'MANAGE_EMPLOYEES', 'SCHEDULE_VACATION']);
+    const { scope } = await this.access.authorizeAny(scopeInput, [
+      'VIEW_EMPLOYEES',
+      'MANAGE_EMPLOYEES',
+      'SCHEDULE_VACATION',
+      'MANAGE_AREAS',
+      'MANAGE_AREA_FUNCTIONS',
+    ]);
     const active = await this.areas.listActive(scope.operatingCompanyId);
-    return active.map((a) => ({ ...a, isActive: true }));
+    return active.map((a) => ({ ...a, permanentFunctions: a.permanentFunctions ?? null, isActive: true }));
   }
 }

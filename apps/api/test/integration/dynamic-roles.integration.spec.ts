@@ -5,6 +5,10 @@ import { PrismaService } from '../../src/common/persistence/prisma.service';
 import { ensureSystemRoles } from '../../src/modules/admin/infrastructure/persistence/system-roles-seeder';
 import { PrismaRoleRepository } from '../../src/modules/admin/infrastructure/persistence/prisma-role.repository';
 import { PrismaRolePermissionMatrixRepository } from '../../src/modules/admin/infrastructure/persistence/prisma-role-permission-matrix.repository';
+import { PrismaUserRoleChangeRepository } from '../../src/modules/admin/infrastructure/persistence/prisma-user-role-change.repository';
+import { PrismaUserProfileRepository } from '../../src/modules/users/infrastructure/persistence/prisma-user-profile.repository';
+import { GetActivationStatusHandler } from '../../src/modules/users/application/queries/get-activation-status.handler';
+import { GetActivationStatusQuery } from '../../src/modules/users/application/queries/get-activation-status.query';
 import { PERMISSION_ACTION_CATALOG } from '../../src/modules/admin/domain/permission-action-catalog';
 import { isAllowedByLayers } from '../../src/modules/admin/domain/matrix-resolution';
 import { MatrixVersionConflictError, RoleNameTakenError } from '../../src/modules/admin/domain/role-errors';
@@ -245,5 +249,45 @@ describe('Roles dinamicos y matriz con ambito (Postgres real)', () => {
     });
     expect(v1History.find((r) => r.roleId === rrhhId && r.action === 'HR_ADMINISTRATION.AUTHORIZE_LEAVE')?.allowed).toBe(true);
     expect(v1History.find((r) => r.roleId === adminId && r.action === 'HR_ADMINISTRATION.AUTHORIZE_LEAVE')?.allowed).toBe(true);
+  });
+
+  it('REQ-VR-03: clearMfaEnrollment en Postgres real pone mfa_enrolled_at = null, preserva requires_password_change = false, es idempotente y activa requiresMfaEnrollment', async () => {
+    const service = prisma as unknown as PrismaService;
+    const userRoleChange = new PrismaUserRoleChangeRepository(service);
+    const profiles = new PrismaUserProfileRepository(service);
+    let firebaseHasTotp = true;
+    const getStatus = new GetActivationStatusHandler(profiles, {
+      hasTotpFactor: async () => firebaseHasTotp,
+    });
+
+    const uid = `it-mfa-reset-${randomUUID()}`;
+    await profiles.createProfile({ firebaseUid: uid, organizationId: org, requiresPasswordChange: true });
+    await profiles.completeActivation(uid);
+
+    expect(await getStatus.execute(new GetActivationStatusQuery(uid))).toEqual({
+      requiresPasswordChange: false,
+      requiresMfaEnrollment: false,
+    });
+
+    // Estado intermedio: Firebase sin factor pero BD aun con mfa_enrolled_at != null -> requiresMfaEnrollment = true
+    firebaseHasTotp = false;
+    expect(await getStatus.execute(new GetActivationStatusQuery(uid))).toEqual({
+      requiresPasswordChange: false,
+      requiresMfaEnrollment: true,
+    });
+
+    // Reinicio del autenticador en BD
+    await userRoleChange.clearMfaEnrollment({ firebaseUid: uid, organizationId: org });
+    expect(await getStatus.execute(new GetActivationStatusQuery(uid))).toEqual({
+      requiresPasswordChange: false,
+      requiresMfaEnrollment: true,
+    });
+
+    // Repetir el reinicio es idempotente
+    await userRoleChange.clearMfaEnrollment({ firebaseUid: uid, organizationId: org });
+    expect(await getStatus.execute(new GetActivationStatusQuery(uid))).toEqual({
+      requiresPasswordChange: false,
+      requiresMfaEnrollment: true,
+    });
   });
 });

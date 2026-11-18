@@ -2,6 +2,7 @@ import {
   DomainConflictError,
   DomainForbiddenError,
   DomainNotFoundError,
+  DomainServiceUnavailableError,
 } from '../../../common/domain/domain-errors';
 
 /** 404: la asignacion no existe o no pertenece a la organizacion del administrador (IDOR: no se distingue). */
@@ -64,5 +65,52 @@ export class LastPlatformAdminError extends DomainConflictError {
 
   constructor() {
     super('No se puede cambiar el rol: es el ultimo Administrador de Plataforma de la organizacion.');
+  }
+}
+
+/** 403 (BR-ADM-PROP-05): un administrador no puede reiniciar su propio autenticador. */
+export class CannotResetOwnMfaError extends DomainForbiddenError {
+  readonly code = 'CANNOT_RESET_OWN_MFA';
+
+  constructor() {
+    super('No puedes reiniciar tu propio autenticador. Pide a otra persona autorizada que lo haga.');
+  }
+}
+
+/** 403: quien no es Administrador de Plataforma solo reinicia el autenticador de usuarios de sedes donde tiene asignacion vigente. */
+export class MfaResetOutOfScopeError extends DomainForbiddenError {
+  readonly code = 'MFA_RESET_OUT_OF_SCOPE';
+
+  constructor() {
+    super('Solo puedes reiniciar el autenticador de usuarios de una sede donde tengas asignacion vigente.');
+  }
+}
+
+/** 409: la asignacion esta dada de baja; primero hay que reactivarla. */
+export class MfaResetAssignmentInactiveError extends DomainConflictError {
+  readonly code = 'ASSIGNMENT_INACTIVE';
+
+  constructor() {
+    super('La asignacion del usuario esta dada de baja: reactivala antes de reiniciar su autenticador.');
+  }
+}
+
+/** 503: fallo al limpiar factores o revocar sesiones en Firebase antes de tocar la base de datos. */
+export class MfaResetIdentityProviderError extends DomainServiceUnavailableError {
+  readonly code = 'MFA_RESET_IDENTITY_PROVIDER_FAILED';
+
+  constructor() {
+    super('No se pudo reiniciar el autenticador en el proveedor de identidad. Vuelve a intentarlo en unos segundos.');
+  }
+}
+
+/** 503: Firebase tuvo exito pero fallo el registro en la base; indica al administrador que reintente (operacion idempotente). */
+export class MfaResetPersistenceFailedError extends DomainServiceUnavailableError {
+  readonly code = 'MFA_RESET_PERSISTENCE_FAILED';
+
+  constructor() {
+    super(
+      'Se limpio el autenticador en el proveedor de identidad, pero no se pudo completar el registro en el sistema. Vuelve a intentarlo para finalizar el reinicio.',
+    );
   }
 }
