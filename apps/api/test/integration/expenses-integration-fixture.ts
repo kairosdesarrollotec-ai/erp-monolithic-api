@@ -26,6 +26,8 @@ import { GetExpenseHandler } from '../../src/modules/expenses/application/querie
 import { ListExpensesHandler } from '../../src/modules/expenses/application/queries/list-expenses.handler';
 import { ListExpenseCategoriesHandler } from '../../src/modules/expenses/application/queries/list-expense-categories.handler';
 import { GetFinancialKpisHandler } from '../../src/modules/reporting/application/queries/get-financial-kpis.handler';
+import { FinancialExpensesAggregatorService } from '../../src/modules/reporting/application/services/financial-expenses-aggregator.service';
+import { FinancialRevenueAggregatorService } from '../../src/modules/reporting/application/services/financial-revenue-aggregator.service';
 
 export class ControllableClock extends ClockPort {
   constructor(private current: Date) {
@@ -153,6 +155,7 @@ export async function createExpensesTestFixture(): Promise<ExpensesTestFixture> 
       { organizationId: orgId, version: 1, roleId: campoId, action: 'EXPENSE.CREATE', allowed: false, createdBy: 'admin' },
       { organizationId: orgId, version: 1, roleId: campoId, action: 'EXPENSE.VOID', allowed: false, createdBy: 'admin' },
       { organizationId: orgId, version: 1, roleId: campoId, action: 'EXPENSE.MANAGE_CATEGORIES', allowed: false, createdBy: 'admin' },
+      { organizationId: orgId, version: 1, roleId: campoId, action: 'REPORT.READ_FINANCIAL', allowed: true, createdBy: 'admin' },
     ],
   });
 
@@ -259,7 +262,13 @@ export async function createExpensesTestFixture(): Promise<ExpensesTestFixture> 
         ps,
       ),
       listCategories: new ListExpenseCategoriesHandler(categoryRepo, accessService),
-      getFinancialKpis: new GetFinancialKpisHandler(workContext, matrixAuth, ps),
+      getFinancialKpis: new GetFinancialKpisHandler(
+        workContext,
+        matrixAuth,
+        ps,
+        new FinancialExpensesAggregatorService(ps),
+        new FinancialRevenueAggregatorService(ps),
+      ),
       voucherStorage,
     };
   }

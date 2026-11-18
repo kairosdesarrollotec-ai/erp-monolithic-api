@@ -73,9 +73,9 @@ describe('Bloque G — Informe Financiero con Gastos (@SC-GAS-003 / BR-GAS-010 /
     );
 
     expect(report.expenses).toBeDefined();
-    expect(report.expenses.totalExpenses).toBeGreaterThanOrEqual(300.0);
+    expect(report.expenses!.totalExpenses).toBeGreaterThanOrEqual(300.0);
 
-    const vehSummary = report.expenses.byVehicle.find((v) => v.vehicleId === fixture.vehicleA);
+    const vehSummary = report.expenses!.byVehicle.find((v) => v.vehicleId === fixture.vehicleA);
     expect(vehSummary).toBeDefined();
     expect(vehSummary!.amount).toBeGreaterThanOrEqual(300.0);
     expect(vehSummary!.vehiclePlate).toBe(fixture.vehiclePlate);
@@ -123,18 +123,18 @@ describe('Bloque G — Informe Financiero con Gastos (@SC-GAS-003 / BR-GAS-010 /
       new GetFinancialKpisQuery(fixture.UID_ADMIN, fixture.companyA, fixture.branchA, dateFrom, dateTo),
     );
 
-    const notarialCat = report.expenses.byCategory.find((c) => c.categoryName === 'Trámite notarial');
+    const notarialCat = report.expenses!.byCategory.find((c) => c.categoryName === 'Trámite notarial');
     expect(notarialCat).toBeDefined();
     expect(notarialCat!.amount).toBe(85.0);
     expect(notarialCat!.group).toBe('OTROS');
 
-    const luzCat = report.expenses.byCategory.find((c) => c.categoryName === 'Luz');
+    const luzCat = report.expenses!.byCategory.find((c) => c.categoryName === 'Luz');
     expect(luzCat).toBeDefined();
     expect(luzCat!.amount).toBeGreaterThanOrEqual(120.0);
 
     // Verifica que el total contiene exactamente la suma sin duplicidades
-    const sumCategories = report.expenses.byCategory.reduce((acc, c) => acc + c.amount, 0);
-    expect(report.expenses.totalExpenses).toBe(Number(sumCategories.toFixed(2)));
+    const sumCategories = report.expenses!.byCategory.reduce((acc, c) => acc + c.amount, 0);
+    expect(report.expenses!.totalExpenses).toBe(Number(sumCategories.toFixed(2)));
   });
 
   it('@SC-GAS-003.02 Rechaza rango mayor a 90 días', () => {
@@ -153,5 +153,21 @@ describe('Bloque G — Informe Financiero con Gastos (@SC-GAS-003 / BR-GAS-010 /
         new ListExpensesQuery(fixture.UID_UNAUTHORIZED, fixture.companyA, fixture.branchA),
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('@SC-REP-GAS-PERM-02 Usuario con REPORT.READ_FINANCIAL pero sin EXPENSE.READ recibe el reporte financiero sin el bloque expenses', async () => {
+    const stack = fixture.buildHandlers(fixture.companyA, fixture.branchA, 'CAMPO');
+    const { dateFrom, dateTo } = resolveReportPeriod({
+      dateFrom: '2026-11-01',
+      dateTo: '2026-11-03',
+    });
+
+    const report = await stack.getFinancialKpis.execute(
+      new GetFinancialKpisQuery(fixture.UID_UNAUTHORIZED, fixture.companyA, fixture.branchA, dateFrom, dateTo),
+    );
+
+    expect(report.kpis).toBeDefined();
+    expect(report.expenses).toBeUndefined();
+    expect('expenses' in report).toBe(false);
   });
 });

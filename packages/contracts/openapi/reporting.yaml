@@ -99,6 +99,8 @@ paths:
         Devuelve métricas financieras: ingresos por alquiler,
         garantías en custodia, garantías devueltas, retenidas,
         ingresos netos del período.
+        El bloque `expenses` (gastos del período, incluida Planilla) solo se calcula y devuelve
+        si el actor posee además el permiso EXPENSE.READ; sin EXPENSE.READ se omite `expenses`.
         Rango máximo 90 días (BR-REP-005).
       security: [{ bearerAuth: [] }]
       parameters:
@@ -344,9 +346,104 @@ components:
                   occurredAt: { type: string, format: date-time }
         generatedAt: { type: string, format: date-time }
 
+    FinancialRevenueBreakdown:
+      type: object
+      required:
+        - planTariffAmount
+        - lateFeeAmount
+        - fuelPenaltyAmount
+        - immobilizationAmount
+        - airportServiceAmount
+        - totalBillableRevenue
+        - closedRentalsWithoutCloseDateCount
+      description: >
+        Desglose por líneas del ingreso facturable/devengado de los alquileres cerrados
+        en el período (filtrados por fecha de cierre real: returns.closed_at o rental_deposits.closed_at).
+      properties:
+        planTariffAmount:
+          type: number
+          format: float
+          description: Tarifa del plan × días facturables
+          example: 15000.00
+        lateFeeAmount:
+          type: number
+          format: float
+          description: Cargo por retraso registrado en devolución
+          example: 800.00
+        fuelPenaltyAmount:
+          type: number
+          format: float
+          description: Multa por combustible registrada en devolución
+          example: 450.00
+        immobilizationAmount:
+          type: number
+          format: float
+          description: Cargo por paralización en taller
+          example: 1500.00
+        airportServiceAmount:
+          type: number
+          format: float
+          description: Cargo adicional por servicio de aeropuerto
+          example: 750.00
+        totalBillableRevenue:
+          type: number
+          format: float
+          description: Total facturable/devengado del alquiler (suma de las 5 líneas anteriores)
+          example: 18500.00
+        closedRentalsWithoutCloseDateCount:
+          type: integer
+          description: Cantidad de alquileres en estado CLOSED sin fecha de cierre real (returns.closed_at ni rental_deposits.closed_at)
+          example: 0
+
+    FinancialVehicleBreakdownItem:
+      type: object
+      required:
+        - vehicleId
+        - vehiclePlate
+        - vehicleModel
+        - planTariffAmount
+        - lateFeeAmount
+        - fuelPenaltyAmount
+        - immobilizationAmount
+        - airportServiceAmount
+        - rentalRevenue
+        - retainedDeposits
+      description: >
+        Cruce por vehículo de ingresos desglosados (facturable/devengado), garantías retenidas
+        y, si el actor posee EXPENSE.READ, gastos (operativos + notariales) y resultado neto referencial.
+      properties:
+        vehicleId: { type: string, format: uuid }
+        vehiclePlate: { type: string, example: Z7A-434 }
+        vehicleModel: { type: string, example: Toyota Hilux }
+        planTariffAmount: { type: number, format: float, example: 1500.00 }
+        lateFeeAmount: { type: number, format: float, example: 100.00 }
+        fuelPenaltyAmount: { type: number, format: float, example: 50.00 }
+        immobilizationAmount: { type: number, format: float, example: 0.00 }
+        airportServiceAmount: { type: number, format: float, example: 80.00 }
+        rentalRevenue:
+          type: number
+          format: float
+          description: Subtotal ingreso facturable/devengado del vehículo (suma de las 5 líneas)
+          example: 1730.00
+        retainedDeposits:
+          type: number
+          format: float
+          description: Garantías retenidas del vehículo en el período (aparte del ingreso del alquiler)
+          example: 200.00
+        expensesAmount:
+          type: number
+          format: float
+          description: Gastos del vehículo en el período (expenses + company_expenses notariales). Solo presente con EXPENSE.READ.
+          example: 430.00
+        netResultReferential:
+          type: number
+          format: float
+          description: Ingreso facturable/devengado menos gastos del vehículo (referencial). Solo presente con EXPENSE.READ.
+          example: 1300.00
+
     FinancialKpisResponse:
       type: object
-      required: [companyId, dateFrom, dateTo, kpis, expenses, generatedAt]
+      required: [companyId, dateFrom, dateTo, kpis, byVehicle, generatedAt]
       properties:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid, nullable: true }
@@ -356,6 +453,7 @@ components:
           type: object
           required:
             - rentalRevenue
+            - revenueBreakdown
             - depositsHeld
             - depositsReturned
             - depositsRetained
@@ -365,22 +463,24 @@ components:
             rentalRevenue:
               type: number
               format: float
-              description: Ingresos totales por alquiler del período (suma de montos de alquileres cerrados)
+              description: Total ingreso facturable/devengado por alquiler del período (suma de las 5 líneas de revenueBreakdown)
               example: 18500.00
+            revenueBreakdown:
+              $ref: '#/components/schemas/FinancialRevenueBreakdown'
             depositsHeld:
               type: number
               format: float
-              description: Monto total de garantías actualmente en custodia (HELD)
+              description: Monto total de garantías actualmente en custodia (HELD, informativo fuera del ingreso)
               example: 7000.00
             depositsReturned:
               type: number
               format: float
-              description: Monto total de garantías devueltas en el período
+              description: Monto total de garantías devueltas en el período (RELEASE, informativo fuera del ingreso)
               example: 14000.00
             depositsRetained:
               type: number
               format: float
-              description: Monto total de garantías retenidas definitivamente en el período
+              description: Monto total de garantías retenidas definitivamente en el período (aparte del ingreso del alquiler)
               example: 1000.00
             depositsPartiallyRetained:
               type: number
@@ -392,8 +492,14 @@ components:
               format: float
               description: depositsRetained + depositsPartiallyRetained
               example: 1450.00
+        byVehicle:
+          type: array
+          description: Cruce de ingresos desglosados y (con EXPENSE.READ) gastos por vehículo en el período
+          items:
+            $ref: '#/components/schemas/FinancialVehicleBreakdownItem'
         expenses:
           $ref: '#/components/schemas/FinancialExpensesBlock'
+          description: Presente únicamente cuando el actor cuenta con el permiso EXPENSE.READ además de REPORT.READ_FINANCIAL.
         generatedAt: { type: string, format: date-time }
 
     FinancialExpensesBlock:
