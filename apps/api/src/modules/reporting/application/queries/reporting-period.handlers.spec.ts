@@ -147,7 +147,7 @@ describe('GetFinancialKpisHandler — período e integraciones', () => {
           originalAmount: 1000,
           status: 'PARTIALLY_RETAINED',
           closedAt: new Date('2026-10-05T12:00:00Z'),
-          adjustments: [{ id: 'adj-1', type: 'DISCOUNT', amount: 200 }],
+          adjustments: [{ id: 'adj-1', type: 'DISCOUNT', amount: 200, createdAt: new Date('2026-10-05T12:00:00Z') }],
         },
       },
     ]);
