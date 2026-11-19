@@ -69,13 +69,22 @@ describe('CloseReturnHandler (DEV-09 / DEV-10 / DR-DEV-001)', () => {
     await expect(handler.execute(cmd())).resolves.toMatchObject({ status: 'CERRADA' });
   });
 
-  it('sin daños: CERRADA, alquiler CLOSED y vehículo AVAILABLE; publica DevolucionCompletada.v1', async () => {
+  it('sin daños: CERRADA, alquiler CLOSED y vehículo AVAILABLE; publica DevolucionCompletada.v1 y persiste closedBy', async () => {
     const { deps, handler } = build();
 
     const result = await handler.execute(cmd());
 
     expect(result.status).toBe('CERRADA');
     expect(result.closedAt).toEqual(FIXED_NOW);
+    expect(result.closedBy).toBe('uid-1');
+    expect(deps.returns.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'CERRADA',
+        closedAt: FIXED_NOW,
+        closedBy: 'uid-1',
+      }),
+      fakeTx,
+    );
     expect(deps.rentals.transitionStatus).toHaveBeenCalledWith(
       'rent-1',
       expect.objectContaining({ organizationId: 'org-1' }),
