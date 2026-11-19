@@ -416,9 +416,12 @@ describe('ConvertToReservationHandler (caso de uso unico Consulta -> Reserva)', 
       });
     });
 
-    it('captura violación de unicidad Prisma P2002 (inquiryId ya reservado) y lo devuelve como InquiryAlreadyConvertedError (409)', async () => {
+    it('captura violación de unicidad Prisma P2002 cuando meta.target incluye inquiry_id y lo devuelve como InquiryAlreadyConvertedError (409)', async () => {
       const { handler, transactions } = build();
-      const p2002Error = Object.assign(new Error('Unique constraint failed on the fields: (inquiry_id)'), { code: 'P2002' });
+      const p2002Error = Object.assign(new Error('Unique constraint failed on the fields: (inquiry_id)'), {
+        code: 'P2002',
+        meta: { target: ['inquiry_id'] },
+      });
       transactions.run.mockRejectedValue(p2002Error);
 
       const cmd = new ConvertToReservationCommand('inq-1', 'uid-1', COMPANY, BRANCH, 2, 'PRESENCIAL', START);
@@ -428,6 +431,32 @@ describe('ConvertToReservationHandler (caso de uso unico Consulta -> Reserva)', 
         code: 'INQUIRY_ALREADY_CONVERTED',
         httpStatus: 409,
       });
+    });
+
+    it('captura violación de unicidad Prisma P2002 cuando meta.target incluye el nombre del índice reservations_inquiry_id_key -> 409', async () => {
+      const { handler, transactions } = build();
+      const p2002Error = Object.assign(new Error('Unique constraint failed on the constraint: reservations_inquiry_id_key'), {
+        code: 'P2002',
+        meta: { target: 'reservations_inquiry_id_key' },
+      });
+      transactions.run.mockRejectedValue(p2002Error);
+
+      const cmd = new ConvertToReservationCommand('inq-1', 'uid-1', COMPANY, BRANCH, 2, 'PRESENCIAL', START);
+
+      await expect(handler.execute(cmd)).rejects.toBeInstanceOf(InquiryAlreadyConvertedError);
+    });
+
+    it('relanza el error original sin cambios cuando Prisma P2002 corresponde a otro campo (target diferente)', async () => {
+      const { handler, transactions } = build();
+      const customP2002 = Object.assign(new Error('Unique constraint failed on the fields: (code)'), {
+        code: 'P2002',
+        meta: { target: ['code'] },
+      });
+      transactions.run.mockRejectedValue(customP2002);
+
+      const cmd = new ConvertToReservationCommand('inq-1', 'uid-1', COMPANY, BRANCH, 2, 'PRESENCIAL', START);
+
+      await expect(handler.execute(cmd)).rejects.toBe(customP2002);
     });
   });
 });

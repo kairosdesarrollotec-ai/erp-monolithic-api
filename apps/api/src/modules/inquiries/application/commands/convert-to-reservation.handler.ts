@@ -239,9 +239,23 @@ export class ConvertToReservationHandler {
         { isolationLevel: 'Serializable' },
       );
     } catch (error: unknown) {
-      const code = (error as { code?: string })?.code;
-      if (code === 'P2034' || code === 'P2002') {
+      const err = error as { code?: string; meta?: { target?: unknown } };
+      if (err?.code === 'P2034') {
         throw new InquiryAlreadyConvertedError();
+      }
+      if (err?.code === 'P2002') {
+        const target = err.meta?.target;
+        const targets = Array.isArray(target)
+          ? target.map(String)
+          : typeof target === 'string'
+            ? [target]
+            : [];
+        const isTargetInquiryId = targets.some((t) =>
+          t.includes('inquiry_id') || t.includes('inquiryId') || t.includes('reservations_inquiry_id_key'),
+        );
+        if (isTargetInquiryId) {
+          throw new InquiryAlreadyConvertedError();
+        }
       }
       throw error;
     }
