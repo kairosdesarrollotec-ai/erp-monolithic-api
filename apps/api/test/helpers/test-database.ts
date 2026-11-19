@@ -64,18 +64,22 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   };
 }
 
-export async function getTestDatabase(): Promise<TestDatabase> {
+export async function getTestDatabase(dbSuffix?: string): Promise<TestDatabase> {
   if (process.env.CI && process.env.DATABASE_URL) {
+    let databaseUrl = process.env.DATABASE_URL;
+    if (dbSuffix) {
+      databaseUrl = databaseUrl.replace(/\/([^/?]+)(\?|$)/, `/$1_${dbSuffix}$2`);
+    }
     const prisma = new PrismaClient({
       datasources: {
         db: {
-          url: process.env.DATABASE_URL,
+          url: databaseUrl,
         },
       },
     });
     await prisma.$connect();
     return {
-      databaseUrl: process.env.DATABASE_URL,
+      databaseUrl,
       prisma,
       stop: async () => {
         await prisma.$disconnect();

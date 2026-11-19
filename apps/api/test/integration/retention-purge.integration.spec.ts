@@ -14,10 +14,15 @@ describe('Purga de retención (Postgres real)', () => {
   const ago = (days: number) => new Date(now.getTime() - days * DAY);
 
   beforeAll(async () => {
-    db = await getTestDatabase();
+    db = await getTestDatabase('retention');
     prisma = db.prisma;
   }, 60000);
   afterAll(async () => db?.stop());
+
+  beforeEach(async () => {
+    await prisma.$executeRaw`DELETE FROM outbox_events`;
+    await prisma.$executeRaw`DELETE FROM idempotency_keys`;
+  });
 
   const makeService = (batchSize = 2) =>
     new RetentionPurgeService(
@@ -26,9 +31,9 @@ describe('Purga de retención (Postgres real)', () => {
       loadRetentionConfig({ RETENTION_PURGE_BATCH_SIZE: String(batchSize), RETENTION_PURGE_BATCH_PAUSE_MS: '0' }),
     );
 
-  const outbox = (data: Record<string, unknown>) =>
+  const outbox = (data: Record<string, unknown>, tag = 'T') =>
     prisma.outboxEvent.create({
-      data: { aggregateType: 'T', aggregateId: randomUUID(), eventType: 'E', payload: {}, ...data } as never,
+      data: { aggregateType: tag, aggregateId: randomUUID(), eventType: 'E', payload: {}, ...data } as never,
     });
 
   it('borra idempotencia vencida >365 d y outbox procesado/dead-letter >365 d, por lotes, y conserva lo reciente y audit_events', async () => {
@@ -36,11 +41,11 @@ describe('Purga de retención (Postgres real)', () => {
     for (const [i, d] of [400, 380, 370, 100].entries()) {
       await prisma.idempotencyKey.create({ data: { key: `${tag}-${i}`, requestHash: 'h', expiresAt: ago(d) } });
     }
-    await outbox({ processedAt: ago(400) });
-    await outbox({ processedAt: ago(10) });
-    await outbox({ deadLetteredAt: ago(500) });
-    await outbox({ deadLetteredAt: ago(5) });
-    await outbox({}); // pendiente: nunca se purga
+    await outbox({ processedAt: ago(400) }, tag);
+    await outbox({ processedAt: ago(10) }, tag);
+    await outbox({ deadLetteredAt: ago(500) }, tag);
+    await outbox({ deadLetteredAt: ago(5) }, tag);
+    await outbox({}, tag); // pendiente: nunca se purga
     const auditBefore = await prisma.auditEvent.count();
 
     const results = await makeService(2).run();
@@ -49,7 +54,7 @@ describe('Purga de retención (Postgres real)', () => {
     expect(results[2].deleted).toBe(1);
 
     expect(await prisma.idempotencyKey.count({ where: { key: { startsWith: tag } } })).toBe(1);
-    expect(await prisma.outboxEvent.count({ where: { aggregateType: 'T', processedAt: null, deadLetteredAt: null } })).toBe(1);
+    expect(await prisma.outboxEvent.count({ where: { aggregateType: tag, processedAt: null, deadLetteredAt: null } })).toBe(1);
     expect(await prisma.auditEvent.count()).toBe(auditBefore);
 
     // idempotente

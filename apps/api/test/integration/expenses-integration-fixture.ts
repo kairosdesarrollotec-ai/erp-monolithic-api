@@ -328,7 +328,8 @@ export async function createExpensesTestFixture(): Promise<ExpensesTestFixture> 
     buildHandlers,
     teardown: async () => {
       try {
-        fs.rmSync(path.join(localDevStorageDir(), 'expenses'), { recursive: true, force: true });
+        fs.rmSync(path.join(localDevStorageDir(), 'expenses', companyA), { recursive: true, force: true });
+        fs.rmSync(path.join(localDevStorageDir(), 'expenses', companyB), { recursive: true, force: true });
       } catch {
         // cleanup silent
       }
