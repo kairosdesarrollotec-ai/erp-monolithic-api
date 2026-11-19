@@ -232,6 +232,7 @@ export class GetRoleIndicatorsHandler {
             operatingCompanyId,
             ...branchFilter,
             closedAt: { gte: query.dateFrom, lte: query.dateTo },
+            ...(effectiveTargetUserId ? { closedBy: effectiveTargetUserId } : {}),
           },
           select: {
             receivedAt: true,
