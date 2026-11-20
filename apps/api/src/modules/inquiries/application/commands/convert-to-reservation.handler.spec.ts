@@ -54,6 +54,7 @@ function build(options: {
   now?: Date;
   depositMinimum?: number | null;
   customerStatus?: string;
+  availabilityService?: any;
 } = {}) {
   const existing = options.existing === undefined ? quotedInquiry() : options.existing;
   const inquiries = buildInquiryRepository(existing);
@@ -74,6 +75,9 @@ function build(options: {
     createVersion: jest.fn(),
   };
   const matrixAuth = buildMatrixAuth();
+  const availabilityService = options.availabilityService ?? {
+    checkAvailability: jest.fn().mockResolvedValue({ available: true }),
+  };
   const handler = new ConvertToReservationHandler(
     inquiries,
     reservations,
@@ -85,8 +89,9 @@ function build(options: {
     clock,
     depositPolicy,
     matrixAuth,
+    availabilityService,
   );
-  return { handler, inquiries, reservations, audit, outbox, transactions, clock, depositPolicy, matrixAuth };
+  return { handler, inquiries, reservations, audit, outbox, transactions, clock, depositPolicy, matrixAuth, availabilityService };
 }
 
 const command = (startAt: Date = START) =>
@@ -398,6 +403,27 @@ describe('ConvertToReservationHandler (caso de uso unico Consulta -> Reserva)', 
         transactions.tx,
       );
       expect(result.reservation.id).toBe('res-1');
+    });
+
+    it('bloquea la conversión a reserva si el vehículo tiene pendientes o incidentes graves', async () => {
+      const { handler } = build({
+        availabilityService: {
+          checkAvailability: jest.fn().mockResolvedValue({
+            available: false,
+            primaryMessage: 'No disponible: Formato 01 (FIVI) vencido desde 20/11/2026',
+            blockingReasons: ['No disponible: Formato 01 (FIVI) vencido desde 20/11/2026'],
+            blockingIncidentId: null,
+          }),
+        },
+      });
+      const cmd = command();
+
+      await expect(handler.execute(cmd)).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+          detail: 'No disponible: Formato 01 (FIVI) vencido desde 20/11/2026',
+        }),
+      });
     });
   });
 

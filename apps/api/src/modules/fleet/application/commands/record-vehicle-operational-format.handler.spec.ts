@@ -69,6 +69,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       },
       vehicleFormatReminder: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: 'rem-next' }),
       },
     };
 
@@ -198,5 +199,176 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     });
     expect(rnc.formatType).toBe('FORMATO_06_RNC');
     expect(rnc.fuelLevelLines).toBe(16);
+  });
+
+  it('creating Formato 01 (FIVI) closes open reminder and schedules next reminder at +2 days Lima 23:59:59.999', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 'rec-fivi-1', ...data, createdAt: new Date() })),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: 'rem-next-fivi' }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', branchId: BRANCH }),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+    await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_01_FIVI',
+      performedBy: 'Técnico Campo',
+      data: { checklist: 'OK' },
+    });
+
+    expect(txMock.vehicleFormatReminder.updateMany).toHaveBeenCalledWith({
+      where: {
+        vehicleId: 'veh-1',
+        formatType: 'FORMATO_01_FIVI',
+        status: { in: ['PENDING', 'OVERDUE'] },
+      },
+      data: {
+        status: 'COMPLETED',
+        completedRecordId: 'rec-fivi-1',
+        completedAt: clock.now(),
+      },
+    });
+
+    // 2026-10-23T10:00:00Z -> Lima date is 2026-10-23. +2 days = 2026-10-25 23:59:59.999 Lima -> 2026-10-26T04:59:59.999Z
+    expect(txMock.vehicleFormatReminder.create).toHaveBeenCalledWith({
+      data: {
+        organizationId: ORG,
+        operatingCompanyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-1',
+        formatType: 'FORMATO_01_FIVI',
+        dueDate: new Date('2026-10-26T04:59:59.999Z'),
+        status: 'PENDING',
+      },
+    });
+  });
+
+  it('creating Formato 03 (FITVM) closes open reminder and schedules next reminder at +30 days Lima 23:59:59.999', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 'rec-fitvm-1', ...data, createdAt: new Date() })),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({ id: 'rem-next-fitvm' }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', branchId: BRANCH }),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+    await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_03_FITVM',
+      performedBy: 'Técnico Campo',
+      data: { items: 'OK' },
+    });
+
+    // 2026-10-23T10:00:00Z -> +30 days = 2026-11-22 23:59:59.999 Lima -> 2026-11-23T04:59:59.999Z
+    expect(txMock.vehicleFormatReminder.create).toHaveBeenCalledWith({
+      data: {
+        organizationId: ORG,
+        operatingCompanyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-1',
+        formatType: 'FORMATO_03_FITVM',
+        dueDate: new Date('2026-11-23T04:59:59.999Z'),
+        status: 'PENDING',
+      },
+    });
+  });
+
+  it('creating Formato 05 (RIO) with observations sets observationStatus to PENDIENTE', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    let capturedCreateData: any = null;
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => {
+          capturedCreateData = data;
+          return Promise.resolve({ id: 'rec-rio-1', ...data, createdAt: new Date() });
+        }),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', branchId: BRANCH }),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+    await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_05_RIO',
+      performedBy: 'Técnico Campo',
+      observations: 'Parachoques delantero con rasguño profundo',
+      data: { checklist: 'OBS' },
+    });
+
+    expect(capturedCreateData.observationStatus).toBe('PENDIENTE');
+  });
+
+  it('creating Formato 05 (RIO) without observations leaves observationStatus as null', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    let capturedCreateData: any = null;
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => {
+          capturedCreateData = data;
+          return Promise.resolve({ id: 'rec-rio-2', ...data, createdAt: new Date() });
+        }),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', branchId: BRANCH }),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+    await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_05_RIO',
+      performedBy: 'Técnico Campo',
+      observations: '   ',
+      data: { checklist: 'OK' },
+    });
+
+    expect(capturedCreateData.observationStatus).toBeNull();
   });
 });

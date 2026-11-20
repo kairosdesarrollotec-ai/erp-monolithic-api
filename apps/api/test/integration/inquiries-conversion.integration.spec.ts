@@ -13,6 +13,7 @@ import { WorkContextAuthorizationService } from '../../src/modules/users/applica
 import { PrismaReservationDepositPolicyRepository } from '../../src/modules/parameters/infrastructure/persistence/prisma-reservation-deposit-policy.repository';
 import { MatrixAuthorizationService } from '../../src/modules/authorization/matrix-authorization.service';
 import { PrismaRolePermissionMatrixRepository } from '../../src/modules/admin/infrastructure/persistence/prisma-role-permission-matrix.repository';
+import { VehicleOperationalAvailabilityService } from '../../src/modules/fleet/application/services/vehicle-operational-availability.service';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 import { PrismaClient } from '@prisma/client';
 
@@ -58,6 +59,10 @@ describe('Consulta -> Reserva (Postgres real)', () => {
     const audit = { recordInquiryEvent: async () => undefined } as any;
     const matrixRepo = new PrismaRolePermissionMatrixRepository(prisma as unknown as PrismaService);
     const matrixAuth = new MatrixAuthorizationService(matrixRepo);
+    const availabilityService = new VehicleOperationalAvailabilityService(
+      prisma as unknown as PrismaService,
+      new FixedClock(),
+    );
     return new ConvertToReservationHandler(
       new PrismaInquiryRepository(prisma as unknown as PrismaService),
       new PrismaReservationRepository(prisma as unknown as PrismaService),
@@ -69,6 +74,7 @@ describe('Consulta -> Reserva (Postgres real)', () => {
       new FixedClock(),
       new PrismaReservationDepositPolicyRepository(prisma as unknown as PrismaService),
       matrixAuth,
+      availabilityService,
     );
   }
 
@@ -211,5 +217,55 @@ describe('Consulta -> Reserva (Postgres real)', () => {
         },
       }),
     ).rejects.toThrow();
+  });
+
+  it('Fase 2 Ítem F: la base permite una consulta SOLO_PRECIO con datos mínimos (CHECK relajado)', async () => {
+    const quickInquiry = await prisma.inquiry.create({
+      data: {
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        channel: 'WHATSAPP',
+        status: 'SOLO_PRECIO',
+        contactPhone: '+51987654321',
+        contactName: 'Juan Pérez',
+        inquiryDetails: 'Preguntó por precio de camioneta para fin de mes',
+        touristUse: false,
+        createdBy: 'uid-integration',
+      },
+    });
+
+    expect(quickInquiry.id).toBeDefined();
+    expect(quickInquiry.status).toBe('SOLO_PRECIO');
+    expect(quickInquiry.contactPhone).toBe('+51987654321');
+
+    // Al completarse sobre el mismo id pasa a REGISTRADA vinculando customerId
+    const customer = await prisma.customer.create({
+      data: {
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Juan Pérez',
+        documentType: 'DNI',
+        documentNumber: '12345678',
+        nationality: 'PERUANO',
+        phone: '+51987654321',
+      },
+    });
+
+    const completed = await prisma.inquiry.update({
+      where: { id: quickInquiry.id },
+      data: {
+        status: 'REGISTRADA',
+        customerId: customer.id,
+        destination: 'Cusco',
+        estimatedDays: 4,
+        touristUse: true,
+        quickCompletedAt: new Date(),
+      },
+    });
+
+    expect(completed.status).toBe('REGISTRADA');
+    expect(completed.customerId).toBe(customer.id);
+    expect(completed.quickCompletedAt).not.toBeNull();
   });
 });

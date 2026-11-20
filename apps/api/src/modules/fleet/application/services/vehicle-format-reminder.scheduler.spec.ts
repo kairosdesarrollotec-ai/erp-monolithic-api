@@ -51,13 +51,14 @@ describe('VehicleFormatReminderScheduler (R5)', () => {
       id: 'veh-active',
       branchId: 'branch-1',
       status: 'AVAILABLE',
-      createdAt: new Date('2026-09-01T00:00:00Z'),
+      createdAt: new Date('2026-10-22T10:00:00Z'),
     };
 
     const prisma = {
       vehicleFormatReminder: {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null), // no open reminders
+        findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'rem-created' }),
       },
       vehicle: {
@@ -88,6 +89,52 @@ describe('VehicleFormatReminderScheduler (R5)', () => {
       expect.objectContaining({
         eventType: 'RecordatorioFitvmGenerado.v1',
         aggregateId: 'veh-active',
+      }),
+    );
+  });
+
+  it('generates OVERDUE reminders when vehicle has missed format deadlines without open reminder', async () => {
+    const overdueVehicle = {
+      id: 'veh-overdue',
+      branchId: 'branch-1',
+      status: 'AVAILABLE',
+      createdAt: new Date('2026-09-01T00:00:00Z'),
+    };
+
+    const prisma = {
+      vehicleFormatReminder: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'rem-overdue-created' }),
+      },
+      vehicle: {
+        findMany: jest.fn().mockResolvedValue([overdueVehicle]),
+      },
+      vehicleOperationalRecord: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+    } as any;
+
+    const outbox = {
+      publish: jest.fn().mockResolvedValue(undefined),
+    } as any;
+
+    const scheduler = new VehicleFormatReminderScheduler(prisma, clock, outbox);
+    const summary = await scheduler.run('company-1', 'org-1');
+
+    expect(summary.created).toBe(2);
+    expect(prisma.vehicleFormatReminder.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'OVERDUE',
+        }),
+      }),
+    );
+    expect(outbox.publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventType: 'RecordatorioFormatoVencido.v1',
+        aggregateId: 'veh-overdue',
       }),
     );
   });

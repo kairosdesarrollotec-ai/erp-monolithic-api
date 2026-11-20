@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { InquiriesController } from './presentation/http/inquiries.controller';
 import { RegisterInquiryHandler } from './application/commands/register-inquiry.handler';
+import { CreateQuickInquiryHandler } from './application/commands/create-quick-inquiry.handler';
+import { CompleteQuickInquiryHandler } from './application/commands/complete-quick-inquiry.handler';
 import { QuoteHandler } from './application/commands/quote.handler';
 import { CloseInquiryHandler } from './application/commands/close-inquiry.handler';
 import { ConvertToReservationHandler } from './application/commands/convert-to-reservation.handler';
@@ -23,6 +25,7 @@ import { OutboxModule } from '../outbox/outbox.module';
 import { ParametersModule } from '../parameters/parameters.module';
 import { AuthorizationModule } from '../authorization/authorization.module';
 import { RentalsModule } from '../rentals/rentals.module';
+import { FleetModule } from '../fleet/fleet.module';
 
 /**
  * HU-26 (Consulta, CON-01..CON-04).
@@ -43,10 +46,12 @@ import { RentalsModule } from '../rentals/rentals.module';
  *   produccion sin variable de entorno.
  */
 @Module({
-  imports: [UsersModule, AuditModule, ReservationsModule, OutboxModule, ParametersModule, AuthorizationModule, RentalsModule],
+  imports: [UsersModule, AuditModule, ReservationsModule, OutboxModule, ParametersModule, AuthorizationModule, RentalsModule, FleetModule],
   controllers: [InquiriesController],
   providers: [
     RegisterInquiryHandler,
+    CreateQuickInquiryHandler,
+    CompleteQuickInquiryHandler,
     QuoteHandler,
     CloseInquiryHandler,
     ConvertToReservationHandler,

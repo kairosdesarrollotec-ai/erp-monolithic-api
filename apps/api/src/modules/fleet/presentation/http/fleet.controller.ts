@@ -41,6 +41,9 @@ import { RecordVehicleOperationalFormatHandler } from '../../application/command
 import { ListVehicleOperationalRecordsHandler } from '../../application/queries/list-vehicle-operational-records.handler';
 import { ListVehicleOperationalRemindersHandler } from '../../application/queries/list-vehicle-operational-reminders.handler';
 import { RecordVehicleOperationalFormatDto } from './dto/record-vehicle-operational-format.dto';
+import { SubsanateOperationalObservationDto } from './dto/subsanate-operational-observation.dto';
+import { SubsanateOperationalObservationCommand } from '../../application/commands/subsanate-operational-observation.command';
+import { SubsanateOperationalObservationHandler } from '../../application/commands/subsanate-operational-observation.handler';
 
 @Controller('fleet')
 @UseGuards(FirebaseAuthGuard)
@@ -56,6 +59,7 @@ export class FleetController {
     private readonly recordVehicleOperationalFormatHandler: RecordVehicleOperationalFormatHandler,
     private readonly listVehicleOperationalRecordsHandler: ListVehicleOperationalRecordsHandler,
     private readonly listVehicleOperationalRemindersHandler: ListVehicleOperationalRemindersHandler,
+    private readonly subsanateOperationalObservationHandler: SubsanateOperationalObservationHandler,
   ) {}
 
   private async withSignedPhotoUrl(response: VehicleResponse): Promise<VehicleResponse> {
@@ -268,5 +272,25 @@ export class FleetController {
       branchId,
       status,
     });
+  }
+
+  @Post('operational-records/:id/commands/subsanate')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(IdempotencyInterceptor)
+  async subsanateOperationalObservation(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SubsanateOperationalObservationDto,
+  ) {
+    return this.subsanateOperationalObservationHandler.execute(
+      new SubsanateOperationalObservationCommand(
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        id,
+        dto.subsanacionAction,
+        dto.actorName,
+      ),
+    );
   }
 }

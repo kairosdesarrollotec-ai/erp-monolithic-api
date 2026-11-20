@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
@@ -13,6 +13,7 @@ import { isCompanyDriverVariantCode } from '../../domain/contract-variant';
 import { normalizeManualDailyRate } from '../../domain/company-driver-charge';
 import { RentalCreationGuard } from '../services/rental-creation.guard';
 import { SyncClosureGatePort } from '../../../sync-conflicts/application/ports/sync-closure-gate.port';
+import { VehicleOperationalAvailabilityService } from '../../../fleet/application/services/vehicle-operational-availability.service';
 import { CompleteDeliveryCommand } from './complete-delivery.command';
 
 export const REQUIRED_DELIVERY_PHOTOS = 35;
@@ -71,6 +72,7 @@ export class CompleteDeliveryHandler {
      * sincronizacion abierto bloquea con 409 SYNC_CONFLICT_PENDING. Opcional solo para los specs previos.
      */
     @Optional() private readonly syncGate?: SyncClosureGatePort,
+    @Optional() private readonly availabilityService?: VehicleOperationalAvailabilityService,
   ) {}
 
   async execute(command: CompleteDeliveryCommand): Promise<RentalRecord> {
@@ -117,6 +119,22 @@ export class CompleteDeliveryHandler {
     }
     if (missingEvidence.length > 0) {
       throw new MissingDeliveryEvidenceError(missingEvidence);
+    }
+
+    // Regla: Revalidación de disponibilidad por pendientes operativos o incidentes graves antes de entrega
+    if (this.availabilityService) {
+      const opCheck = await this.availabilityService.checkAvailability(existing.vehicleId);
+      if (!opCheck.available) {
+        throw new UnprocessableEntityException({
+          code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+          detail: opCheck.primaryMessage,
+          data: {
+            vehicleId: existing.vehicleId,
+            blockingReasons: opCheck.blockingReasons,
+            incidentId: opCheck.blockingIncidentId,
+          },
+        });
+      }
     }
 
     return this.transactionManager.run(async (tx) => {

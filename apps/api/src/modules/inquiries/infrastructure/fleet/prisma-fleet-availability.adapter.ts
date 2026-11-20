@@ -7,6 +7,7 @@ import {
   VehicleEligibilityQuery,
 } from '../../application/ports/fleet-availability.port';
 import { calendarDateToLimaStart } from '../../../../common/time/lima-time';
+import { VehicleOperationalAvailabilityService } from '../../../fleet/application/services/vehicle-operational-availability.service';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -32,7 +33,10 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 export class PrismaFleetAvailabilityAdapter extends FleetAvailabilityPort {
   readonly productionReady = true;
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly operationalAvailability: VehicleOperationalAvailabilityService,
+  ) {
     super();
   }
 
@@ -68,6 +72,15 @@ export class PrismaFleetAvailabilityAdapter extends FleetAvailabilityPort {
           vehicle.status === 'MAINTENANCE'
             ? 'El vehículo está en mantenimiento y no puede cotizarse ni reservarse.'
             : 'El vehículo está fuera de servicio y no puede cotizarse ni reservarse.',
+      };
+    }
+
+    // Regla: Vehículo no disponible por pendientes (incidentes graves, formato 05 o formatos 01/03 vencidos)
+    const opCheck = await this.operationalAvailability.checkAvailability(query.vehicleId);
+    if (!opCheck.available) {
+      return {
+        eligible: false,
+        reason: opCheck.primaryMessage ?? 'El vehículo tiene pendientes operativos que impiden su uso.',
       };
     }
 

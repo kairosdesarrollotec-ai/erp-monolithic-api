@@ -25,6 +25,7 @@ import { GetRentalControlQuery } from '../../src/modules/reporting/application/q
 import { GetVehicleMonthlyHandler } from '../../src/modules/reporting/application/queries/get-vehicle-monthly.handler';
 import { GetVehicleMonthlyQuery } from '../../src/modules/reporting/application/queries/get-vehicle-monthly.query';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { VehicleOperationalAvailabilityService } from '../../src/modules/fleet/application/services/vehicle-operational-availability.service';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 
 /**
@@ -53,6 +54,10 @@ describe('Rentals — aislamiento multiempresa (Postgres real)', () => {
 
   function buildPrismaService(): PrismaService {
     return prisma as unknown as PrismaService;
+  }
+
+  function buildAvailabilityService(): VehicleOperationalAvailabilityService {
+    return new VehicleOperationalAvailabilityService(buildPrismaService(), new SystemClock());
   }
 
   function buildRentalRepository(): PrismaRentalRepository {
@@ -210,6 +215,7 @@ describe('Rentals — aislamiento multiempresa (Postgres real)', () => {
       outbox,
       new RentalCreationGuard(rentalRepo, new SystemClock()),
       new SystemClock(),
+      buildAvailabilityService(),
     );
     const rentalA = await createHandler.execute(
       new CreateRentalCommand(
@@ -255,6 +261,7 @@ describe('Rentals — aislamiento multiempresa (Postgres real)', () => {
       outbox,
       new RentalCreationGuard(rentalRepo, new SystemClock()),
       new SystemClock(),
+      buildAvailabilityService(),
     );
     await createHandler.execute(
       new CreateRentalCommand(
@@ -298,6 +305,7 @@ describe('Rentals — aislamiento multiempresa (Postgres real)', () => {
       outbox,
       new RentalCreationGuard(rentalRepo, new SystemClock()),
       new SystemClock(),
+      buildAvailabilityService(),
     );
     const rentalA = await createHandler.execute(
       new CreateRentalCommand(
@@ -341,6 +349,7 @@ describe('Rentals — aislamiento multiempresa (Postgres real)', () => {
       outbox,
       new RentalCreationGuard(rentalRepo, new SystemClock()),
       new SystemClock(),
+      buildAvailabilityService(),
     );
     const rentalA = await createHandler.execute(
       new CreateRentalCommand(
