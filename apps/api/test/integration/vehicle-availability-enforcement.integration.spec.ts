@@ -26,6 +26,8 @@ import { CompleteDeliveryCommand } from '../../src/modules/rentals/application/c
 import { SubsanateOperationalObservationHandler } from '../../src/modules/fleet/application/commands/subsanate-operational-observation.handler';
 import { SubsanateOperationalObservationCommand } from '../../src/modules/fleet/application/commands/subsanate-operational-observation.command';
 import { RecordVehicleOperationalFormatHandler } from '../../src/modules/fleet/application/commands/record-vehicle-operational-format.handler';
+import { CompleteQuickInquiryHandler } from '../../src/modules/inquiries/application/commands/complete-quick-inquiry.handler';
+import { CompleteQuickInquiryCommand } from '../../src/modules/inquiries/application/commands/complete-quick-inquiry.command';
 import { FleetAccessService } from '../../src/modules/fleet/application/services/fleet-access.service';
 import { VehicleOperationalAvailabilityService } from '../../src/modules/fleet/application/services/vehicle-operational-availability.service';
 import { RentalCreationGuard } from '../../src/modules/rentals/application/services/rental-creation.guard';
@@ -606,6 +608,106 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
     ).rejects.toMatchObject({
       response: expect.objectContaining({
         code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+      }),
+      status: 422,
+    });
+  });
+
+  it('4. Unión: consulta «Solo precio» completada a REGISTRADA que intenta convertirse a reserva con vehículo con observación pendiente -> 422 VEHICLE_BLOCKED_BY_PENDING_ISSUES', async () => {
+    const vehicleId = await createTestVehicle('SP');
+    const convertHandler = buildConvertHandler();
+
+    // 4.1 Crear consulta rápida en SOLO_PRECIO
+    const inqRepo = new PrismaInquiryRepository(buildPrismaService());
+    const quickInquiry = await inqRepo.createQuick({
+      organizationId: org,
+      operatingCompanyId: company,
+      branchId: branch,
+      channel: 'WHATSAPP',
+      contactName: 'Cliente Rápido',
+      contactPhone: '+51987654321',
+      inquiryDetails: 'Consulta precio por 3 días para Paracas',
+      inquiryDate: fixedDate,
+      createdBy: UID,
+    });
+    expect(quickInquiry.status).toBe('SOLO_PRECIO');
+
+    // 4.2 Completar la consulta a REGISTRADA
+    const completeHandler = new CompleteQuickInquiryHandler(
+      inqRepo,
+      buildWorkContext('FRONT_OFFICE'),
+      buildMatrixAuth(),
+      clock,
+    );
+    const completed = await completeHandler.execute(
+      new CompleteQuickInquiryCommand(
+        UID,
+        company,
+        branch,
+        quickInquiry.id,
+        1,
+        {
+          destination: 'Paracas',
+          estimatedDays: 3,
+          touristUse: true,
+        },
+        customer,
+      ),
+    );
+    expect(completed.status).toBe('REGISTRADA');
+    expect(completed.id).toBe(quickInquiry.id);
+
+    // 4.3 Cotizar la consulta para tener cotización vigente
+    await prisma.inquiry.update({
+      where: { id: quickInquiry.id },
+      data: { status: 'COTIZADA' },
+    });
+    await prisma.quotation.create({
+      data: {
+        inquiryId: quickInquiry.id,
+        operatingCompanyId: company,
+        vehicleId,
+        rateCardVersionId: 'RC-AVAIL',
+        destination: 'Paracas',
+        estimatedDays: 3,
+        amount: '350.00',
+        currency: 'PEN',
+        validUntil: new Date(fixedDate.getTime() + 10 * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    // 4.4 Bloquear el vehículo con observación de Formato 05 RIO pendiente
+    await prisma.vehicleOperationalRecord.create({
+      data: {
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        vehicleId,
+        formatType: 'FORMATO_05_RIO',
+        performedBy: 'Inspector Taller',
+        performedAt: fixedDate,
+        observations: 'Líquido de frenos bajo y fuga detectada',
+        observationStatus: 'PENDIENTE',
+      },
+    });
+
+    // 4.5 Intentar convertir a reserva -> recibe 422 VEHICLE_BLOCKED_BY_PENDING_ISSUES
+    await expect(
+      convertHandler.execute(
+        new ConvertToReservationCommand(
+          quickInquiry.id,
+          UID,
+          company,
+          branch,
+          2,
+          'VIRTUAL',
+          new Date(fixedDate.getTime() + 24 * 60 * 60 * 1000),
+        ),
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+        detail: 'No disponible: Formato 05 (RIO) con observación pendiente de subsanación',
       }),
       status: 422,
     });
