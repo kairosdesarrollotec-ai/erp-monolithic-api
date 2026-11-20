@@ -371,4 +371,85 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
 
     expect(capturedCreateData.observationStatus).toBeNull();
   });
+
+  it('creating Formato 05 (RIO) with data.subsanacion = "NO" and data.descripcion sets observationStatus to PENDIENTE', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    let capturedCreateData: any = null;
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => {
+          capturedCreateData = data;
+          return Promise.resolve({ id: 'rec-rio-3', ...data, createdAt: new Date() });
+        }),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', branchId: BRANCH }),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+    await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_05_RIO',
+      performedBy: 'Técnico Campo',
+      data: {
+        descripcion: 'Parachoques flojo',
+        subsanacion: 'NO',
+      },
+    });
+
+    expect(capturedCreateData.observationStatus).toBe('PENDIENTE');
+    expect(capturedCreateData.observations).toBe('Parachoques flojo');
+  });
+
+  it('creating Formato 05 (RIO) with data.subsanacion = "SI" sets observationStatus to SUBSANADA', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    let capturedCreateData: any = null;
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => {
+          capturedCreateData = data;
+          return Promise.resolve({ id: 'rec-rio-4', ...data, createdAt: new Date() });
+        }),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', branchId: BRANCH }),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+    await handler.execute({
+      firebaseUid: 'uid-admin-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_05_RIO',
+      performedBy: 'Gerente Operaciones',
+      data: {
+        descripcion: 'Foco roto',
+        subsanacion: 'SI',
+        sugerencia: 'Se reemplazó foco en almacén',
+      },
+    });
+
+    expect(capturedCreateData.observationStatus).toBe('SUBSANADA');
+    expect(capturedCreateData.subsanatedBy).toBe('uid-admin-1');
+    expect(capturedCreateData.subsanatedByName).toBe('Gerente Operaciones');
+    expect(capturedCreateData.subsanacionAction).toBe('Se reemplazó foco en almacén');
+  });
 });

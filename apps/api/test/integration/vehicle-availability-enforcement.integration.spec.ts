@@ -30,6 +30,7 @@ import { CompleteQuickInquiryHandler } from '../../src/modules/inquiries/applica
 import { CompleteQuickInquiryCommand } from '../../src/modules/inquiries/application/commands/complete-quick-inquiry.command';
 import { FleetAccessService } from '../../src/modules/fleet/application/services/fleet-access.service';
 import { VehicleOperationalAvailabilityService } from '../../src/modules/fleet/application/services/vehicle-operational-availability.service';
+import { PrismaFleetAvailabilityAdapter } from '../../src/modules/inquiries/infrastructure/fleet/prisma-fleet-availability.adapter';
 import { RentalCreationGuard } from '../../src/modules/rentals/application/services/rental-creation.guard';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 
@@ -711,5 +712,224 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       }),
       status: 422,
     });
+  });
+
+  it('5. Defecto 2: creación de Formato 05 RIO vía RecordVehicleOperationalFormatHandler mapea subsanacion=NO a PENDIENTE y subsanacion=SI a SUBSANADA, y bloquea los 5 puntos', async () => {
+    const ps = buildPrismaService();
+    const access = new FleetAccessService(buildWorkContext('CAMPO'), buildMatrixAuth());
+    const recordFormatHandler = new RecordVehicleOperationalFormatHandler(access, ps, clock);
+    const availabilityAdapter = new PrismaFleetAvailabilityAdapter(ps, availabilityService);
+    const convertHandler = buildConvertHandler();
+    const rentalHandler = buildCreateRentalHandler();
+    const rentalRepo = buildRentalRepository();
+    const txManager = new PrismaTransactionManager(ps);
+    const outbox = new PrismaOutboxEventRepository(ps);
+
+    // 5.1 Registrar Formato 05 RIO con subsanacion = 'NO' -> observation_status debe ser PENDIENTE
+    const vehicleId = await createTestVehicle('D2');
+    const recordPending = await recordFormatHandler.execute({
+      firebaseUid: UID,
+      companyId: company,
+      branchId: branch,
+      vehicleId,
+      formatType: 'FORMATO_05_RIO',
+      performedBy: 'Inspector Taller',
+      data: {
+        descripcion: 'Falla en amortiguador delantero',
+        subsanacion: 'NO',
+      },
+    });
+
+    expect(recordPending.observationStatus).toBe('PENDIENTE');
+    expect(recordPending.observations).toBe('Falla en amortiguador delantero');
+
+    const dbRecord = await prisma.vehicleOperationalRecord.findUnique({
+      where: { id: recordPending.id },
+    });
+    expect(dbRecord?.observationStatus).toBe('PENDIENTE');
+    expect(dbRecord?.observations).toBe('Falla en amortiguador delantero');
+
+    // Comprobar bloqueo en los 5 puntos operativos:
+
+    // Punto 1: Cotizar (PrismaFleetAvailabilityAdapter.checkEligibility)
+    const eligibility = await availabilityAdapter.checkEligibility({
+      vehicleId,
+      organizationId: org,
+      operatingCompanyId: company,
+      branchId: branch,
+      estimatedDays: 3,
+    });
+    expect(eligibility.eligible).toBe(false);
+    expect(eligibility.reason).toContain('Formato 05 (RIO) con observación pendiente de subsanación');
+
+    // Punto 2: Convertir a reserva (ConvertToReservationHandler) -> 422 VEHICLE_BLOCKED_BY_PENDING_ISSUES
+    const inqId = await createQuotedInquiry(vehicleId);
+    await expect(
+      convertHandler.execute(
+        new ConvertToReservationCommand(
+          inqId,
+          UID,
+          company,
+          branch,
+          2,
+          'VIRTUAL',
+          new Date(fixedDate.getTime() + 24 * 60 * 60 * 1000),
+        ),
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+      }),
+      status: 422,
+    });
+
+    // Punto 3: Crear alquiler directo (CreateRentalHandler) -> 422 VEHICLE_BLOCKED_BY_PENDING_ISSUES
+    await expect(
+      rentalHandler.execute(
+        new CreateRentalCommand(
+          UID,
+          company,
+          branch,
+          customer,
+          vehicleId,
+          'NORMAL',
+          fixedDate,
+          new Date(fixedDate.getTime() + 3 * 24 * 60 * 60 * 1000),
+          inqId,
+        ),
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+      }),
+      status: 422,
+    });
+
+    // Punto 4: Crear alquiler desde reserva (CreateRentalFromReservationHandler) -> 422 VEHICLE_BLOCKED_BY_PENDING_ISSUES
+    const resId = randomUUID();
+    await prisma.reservation.create({
+      data: {
+        id: resId,
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId: customer,
+        vehicleId,
+        channelMode: 'VIRTUAL',
+        startAt: fixedDate,
+        endAt: new Date(fixedDate.getTime() + 3 * 24 * 60 * 60 * 1000),
+        requiredPaymentAmount: 300.0,
+        paymentPolicyVersion: 1,
+        currency: 'PEN',
+        status: 'CONFIRMED',
+        paymentValidatedAt: fixedDate,
+        documentsCompletedAt: fixedDate,
+        confirmedAt: fixedDate,
+        createdBy: UID,
+      },
+    });
+
+    const fromResHandler = new CreateRentalFromReservationHandler(
+      rentalRepo,
+      buildWorkContext('FRONT_OFFICE'),
+      buildMatrixAuth(),
+      txManager,
+      audit,
+      outbox,
+      clock,
+      availabilityService,
+    );
+
+    await expect(
+      fromResHandler.execute(
+        new CreateRentalFromReservationCommand(UID, company, branch, resId),
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+      }),
+      status: 422,
+    });
+
+    // Punto 5: Completar entrega (CompleteDeliveryHandler) -> 422 VEHICLE_BLOCKED_BY_PENDING_ISSUES
+    const rentalDeliveryId = randomUUID();
+    await prisma.rental.create({
+      data: {
+        id: rentalDeliveryId,
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId: customer,
+        vehicleId,
+        planCode: 'NORMAL',
+        startAt: fixedDate,
+        expectedEndAt: new Date(fixedDate.getTime() + 3 * 24 * 60 * 60 * 1000),
+        status: 'PENDING_DELIVERY',
+        alcoholTestResult: 'FAVORABLE',
+        version: 1,
+        createdBy: UID,
+        updatedBy: UID,
+      },
+    });
+
+    const fleetVehiclesMock = { updateStatus: jest.fn().mockResolvedValue(undefined) } as any;
+    const evidenceRepoMock = { countByType: jest.fn().mockResolvedValue({ photos: 35, videos: 3 }) } as any;
+    const syncGateMock = { assertSynced: jest.fn().mockResolvedValue(undefined) } as any;
+
+    const deliveryHandler = new CompleteDeliveryHandler(
+      rentalRepo,
+      fleetVehiclesMock,
+      buildWorkContext('FRONT_OFFICE'),
+      buildMatrixAuth(),
+      txManager,
+      audit,
+      outbox,
+      evidenceRepoMock,
+      new RentalCreationGuard(rentalRepo, clock),
+      clock,
+      syncGateMock,
+      availabilityService,
+    );
+
+    await expect(
+      deliveryHandler.execute(
+        new CompleteDeliveryCommand(rentalDeliveryId, UID, company, branch, 1, 10000, 16),
+      ),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+      }),
+      status: 422,
+    });
+
+    // 5.2 Registrar Formato 05 RIO con subsanacion = 'SI' -> observation_status debe ser SUBSANADA
+    const vehicleIdSubsanated = await createTestVehicle('D2S');
+    const recordSubsanated = await recordFormatHandler.execute({
+      firebaseUid: UID,
+      companyId: company,
+      branchId: branch,
+      vehicleId: vehicleIdSubsanated,
+      formatType: 'FORMATO_05_RIO',
+      performedBy: 'Inspector Taller',
+      data: {
+        descripcion: 'Foco posterior roto',
+        subsanacion: 'SI',
+        sugerencia: 'Se reemplazó foco en inventario',
+      },
+    });
+
+    expect(recordSubsanated.observationStatus).toBe('SUBSANADA');
+    expect(recordSubsanated.subsanatedBy).toBe(UID);
+    expect(recordSubsanated.subsanatedByName).toBe('Inspector Taller');
+    expect(recordSubsanated.subsanacionAction).toBe('Se reemplazó foco en inventario');
+
+    const dbRecordSub = await prisma.vehicleOperationalRecord.findUnique({
+      where: { id: recordSubsanated.id },
+    });
+    expect(dbRecordSub?.observationStatus).toBe('SUBSANADA');
+
+    // Vehículo con subsanacion=SI no debe quedar bloqueado
+    const checkSub = await availabilityService.checkAvailability(vehicleIdSubsanated);
+    expect(checkSub.available).toBe(true);
   });
 });
