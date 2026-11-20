@@ -3,6 +3,9 @@ import { PrismaFleetAvailabilityAdapter } from './prisma-fleet-availability.adap
 const findFirstVehicleMock = jest.fn();
 const findManyCommitmentMock = jest.fn();
 const findManyReservationMock = jest.fn();
+const operationalAvailabilityMock = {
+  checkAvailability: jest.fn().mockResolvedValue({ available: true }),
+};
 
 const prisma = {
   vehicle: { findFirst: findFirstVehicleMock },
@@ -28,7 +31,8 @@ describe('PrismaFleetAvailabilityAdapter', () => {
     jest.clearAllMocks();
     findManyCommitmentMock.mockResolvedValue([]);
     findManyReservationMock.mockResolvedValue([]);
-    adapter = new PrismaFleetAvailabilityAdapter(prisma);
+    operationalAvailabilityMock.checkAvailability.mockResolvedValue({ available: true });
+    adapter = new PrismaFleetAvailabilityAdapter(prisma, operationalAvailabilityMock as any);
   });
 
   it('productionReady es true', () => {
@@ -189,5 +193,20 @@ describe('PrismaFleetAvailabilityAdapter', () => {
     expect(endsAt.gt.getTime()).toBeGreaterThanOrEqual(before.getTime());
     expect(endsAt.gt.getTime()).toBeLessThanOrEqual(after.getTime());
     expect(startsAt.lt.getTime() - endsAt.gt.getTime()).toBe(3 * MS_PER_DAY);
+  });
+
+  it('devuelve inelegible cuando el vehículo no está disponible operacionalmente', async () => {
+    findFirstVehicleMock.mockResolvedValue({ id: 'vehicle-1', branchId: 'branch-1', dailyRate: '100.00' });
+    operationalAvailabilityMock.checkAvailability.mockResolvedValue({
+      available: false,
+      primaryMessage: 'No disponible: Incidente GRAVE en vía legal (inc-1)',
+      blockingReasons: ['No disponible: Incidente GRAVE en vía legal (inc-1)'],
+      blockingIncidentId: 'inc-1',
+    });
+
+    const result = await adapter.checkEligibility(BASE_QUERY);
+
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe('No disponible: Incidente GRAVE en vía legal (inc-1)');
   });
 });

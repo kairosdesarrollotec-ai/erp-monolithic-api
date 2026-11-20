@@ -31,6 +31,9 @@ function mocks() {
     rentalReturn: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    vehicleOperationalRecord: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
   };
   const workContext = {
     authorize: jest.fn().mockResolvedValue({
@@ -403,6 +406,16 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
         resolvedAt: new Date('2026-10-04T20:00:00Z'), // 12 horas
       },
     ]);
+    prisma.vehicleOperationalRecord.findMany.mockResolvedValue([
+      {
+        performedAt: new Date('2026-10-02T10:00:00Z'),
+        subsanatedAt: new Date('2026-10-03T10:00:00Z'), // 24 horas
+      },
+      {
+        performedAt: new Date('2026-10-04T08:00:00Z'),
+        subsanatedAt: new Date('2026-10-04T14:00:00Z'), // 6 horas
+      },
+    ]);
 
     const handler = new GetRoleIndicatorsHandler(workContext as any, matrixAuth as any, prisma as any);
     const { dateFrom, dateTo } = resolveReportPeriod({ dateFrom: '2026-10-01', dateTo: '2026-10-10' });
@@ -414,6 +427,8 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
     expect(op.openIncidents).toBe(5);
     // Promedio: (24 + 12) / 2 = 18.0 horas
     expect(op.averageIncidentResolutionHours).toBe(18.0);
+    // Promedio: (24 + 6) / 2 = 15.0 horas
+    expect(op.averageObservationClosureHours).toBe(15.0);
 
     expect(prisma.incident.count).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -2,8 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
 
 export interface ReminderRunSummary {
   created: number;
@@ -80,8 +79,21 @@ export class VehicleFormatReminderScheduler {
         });
 
         const lastDate = lastFivi?.performedAt ?? v.createdAt;
-        if (now.getTime() - lastDate.getTime() >= 2 * MS_PER_DAY) {
-          const dueDate = new Date(now.getTime() + 2 * MS_PER_DAY);
+        const dueDate = computeReminderDueDateLima(lastDate, 2);
+
+        // Deduplicación: no crear si ya existe un recordatorio para este período exacto
+        const existingFiviPeriod = await this.prisma.vehicleFormatReminder.findUnique({
+          where: {
+            vehicleId_formatType_dueDate: {
+              vehicleId: v.id,
+              formatType: 'FORMATO_01_FIVI',
+              dueDate,
+            },
+          },
+        });
+
+        if (!existingFiviPeriod) {
+          const status = dueDate < now ? 'OVERDUE' : 'PENDING';
           const rem = await this.prisma.vehicleFormatReminder.create({
             data: {
               organizationId,
@@ -90,7 +102,7 @@ export class VehicleFormatReminderScheduler {
               vehicleId: v.id,
               formatType: 'FORMATO_01_FIVI',
               dueDate,
-              status: 'PENDING',
+              status,
             },
           });
           created++;
@@ -98,7 +110,7 @@ export class VehicleFormatReminderScheduler {
           await this.outbox.publish({
             aggregateType: 'FLEET',
             aggregateId: v.id,
-            eventType: 'RecordatorioFiviGenerado.v1',
+            eventType: status === 'OVERDUE' ? 'RecordatorioFormatoVencido.v1' : 'RecordatorioFiviGenerado.v1',
             payload: {
               reminderId: rem.id,
               vehicleId: v.id,
@@ -126,8 +138,21 @@ export class VehicleFormatReminderScheduler {
         });
 
         const lastDate = lastFitvm?.performedAt ?? v.createdAt;
-        if (now.getTime() - lastDate.getTime() >= 30 * MS_PER_DAY) {
-          const dueDate = new Date(now.getTime() + 30 * MS_PER_DAY);
+        const dueDate = computeReminderDueDateLima(lastDate, 30);
+
+        // Deduplicación: no crear si ya existe un recordatorio para este período exacto
+        const existingFitvmPeriod = await this.prisma.vehicleFormatReminder.findUnique({
+          where: {
+            vehicleId_formatType_dueDate: {
+              vehicleId: v.id,
+              formatType: 'FORMATO_03_FITVM',
+              dueDate,
+            },
+          },
+        });
+
+        if (!existingFitvmPeriod) {
+          const status = dueDate < now ? 'OVERDUE' : 'PENDING';
           const rem = await this.prisma.vehicleFormatReminder.create({
             data: {
               organizationId,
@@ -136,7 +161,7 @@ export class VehicleFormatReminderScheduler {
               vehicleId: v.id,
               formatType: 'FORMATO_03_FITVM',
               dueDate,
-              status: 'PENDING',
+              status,
             },
           });
           created++;
@@ -144,7 +169,7 @@ export class VehicleFormatReminderScheduler {
           await this.outbox.publish({
             aggregateType: 'FLEET',
             aggregateId: v.id,
-            eventType: 'RecordatorioFitvmGenerado.v1',
+            eventType: status === 'OVERDUE' ? 'RecordatorioFormatoVencido.v1' : 'RecordatorioFitvmGenerado.v1',
             payload: {
               reminderId: rem.id,
               vehicleId: v.id,

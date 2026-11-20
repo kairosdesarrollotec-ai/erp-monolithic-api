@@ -8,6 +8,7 @@ import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/out
 import { InquiryNotTransitionableError, QuotationExpiredError } from '../../../inquiries/domain/inquiry-errors';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { RentalCreationGuard } from '../services/rental-creation.guard';
+import { VehicleOperationalAvailabilityService } from '../../../fleet/application/services/vehicle-operational-availability.service';
 import {
   RentalInquiryCustomerMismatchError,
   RentalInquiryNotFoundError,
@@ -47,6 +48,7 @@ export class CreateRentalHandler {
     private readonly outboxRepository: OutboxEventRepositoryPort,
     private readonly creationGuard: RentalCreationGuard,
     private readonly clock: ClockPort,
+    private readonly availabilityService: VehicleOperationalAvailabilityService,
   ) {}
 
   async execute(command: CreateRentalCommand): Promise<RentalRecord> {
@@ -81,6 +83,20 @@ export class CreateRentalHandler {
       throw new NotFoundException({
         code: 'VEHICLE_NOT_FOUND',
         detail: 'El vehículo indicado no existe en esta empresa.',
+      });
+    }
+
+    // Regla: Bloqueo de vehículo por pendientes operativos o incidentes graves
+    const opCheck = await this.availabilityService.checkAvailability(command.vehicleId);
+    if (!opCheck.available) {
+      throw new UnprocessableEntityException({
+        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+        detail: opCheck.primaryMessage,
+        data: {
+          vehicleId: command.vehicleId,
+          blockingReasons: opCheck.blockingReasons,
+          incidentId: opCheck.blockingIncidentId,
+        },
       });
     }
 
