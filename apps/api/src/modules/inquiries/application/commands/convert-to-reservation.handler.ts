@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { InquiryRepositoryPort, InquiryRecord, QuotationRecord } from '../ports/inquiry-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
@@ -14,6 +14,7 @@ import { assertChannelModeCoherent } from '../../../reservations/domain/channel-
 import { assertReservationWithinGuarantee } from '../../../reservations/domain/reservation-guarantee';
 import { assertValidReservationPeriod } from '../../../reservations/domain/reservation-period';
 import { CustomerBlockedError } from '../../../rentals/domain/rental-errors';
+import { VehicleOperationalAvailabilityService } from '../../../fleet/application/services/vehicle-operational-availability.service';
 import { ConvertToReservationCommand } from './convert-to-reservation.command';
 
 export interface ConvertToReservationResult {
@@ -65,6 +66,7 @@ export class ConvertToReservationHandler {
     private readonly clock: ClockPort,
     private readonly depositPolicy: ReservationDepositPolicyPort,
     private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly availabilityService: VehicleOperationalAvailabilityService,
   ) {}
 
   async execute(command: ConvertToReservationCommand): Promise<ConvertToReservationResult> {
@@ -134,6 +136,20 @@ export class ConvertToReservationHandler {
         // consulta: si falla, la consulta sigue COTIZADA y no se crea reserva.
         const vehicle = await this.reservations.findVehicleById(quotation.vehicleId);
         assertReservationWithinGuarantee(depositPolicy.amount, vehicle?.depositMinimum);
+
+        // Regla: Bloqueo de vehículo por pendientes operativos o incidentes graves
+        const opCheck = await this.availabilityService.checkAvailability(quotation.vehicleId);
+        if (!opCheck.available) {
+          throw new UnprocessableEntityException({
+            code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+            detail: opCheck.primaryMessage,
+            data: {
+              vehicleId: quotation.vehicleId,
+              blockingReasons: opCheck.blockingReasons,
+              incidentId: opCheck.blockingIncidentId,
+            },
+          });
+        }
 
         const startAt = command.startAt;
         const endAt = new Date(startAt.getTime() + quotation.estimatedDays * MS_PER_DAY);

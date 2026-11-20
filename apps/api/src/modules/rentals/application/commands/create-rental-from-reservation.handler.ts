@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
@@ -9,6 +9,7 @@ import { assertReservationWithinGuarantee } from '../../../reservations/domain/r
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { toLimaDateString } from '../../../../common/time/lima-time';
 import { CustomerBlockedError, ReservationStartDatePassedError, ReservationStartNotReachedError } from '../../domain/rental-errors';
+import { VehicleOperationalAvailabilityService } from '../../../fleet/application/services/vehicle-operational-availability.service';
 import { CreateRentalFromReservationCommand } from './create-rental-from-reservation.command';
 
 /**
@@ -45,6 +46,7 @@ export class CreateRentalFromReservationHandler {
     private readonly auditRepository: AuditEventRepositoryPort,
     private readonly outboxRepository: OutboxEventRepositoryPort,
     private readonly clock: ClockPort,
+    private readonly availabilityService: VehicleOperationalAvailabilityService,
   ) {}
 
   async execute(command: CreateRentalFromReservationCommand): Promise<RentalRecord> {
@@ -113,6 +115,20 @@ export class CreateRentalFromReservationHandler {
     ]);
     if (creditSource) {
       assertReservationWithinGuarantee(creditSource.amount, vehicle?.depositMinimum);
+    }
+
+    // Regla: Bloqueo de vehículo por pendientes operativos o incidentes graves
+    const opCheck = await this.availabilityService.checkAvailability(reservation.vehicleId);
+    if (!opCheck.available) {
+      throw new UnprocessableEntityException({
+        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+        detail: opCheck.primaryMessage,
+        data: {
+          vehicleId: reservation.vehicleId,
+          blockingReasons: opCheck.blockingReasons,
+          incidentId: opCheck.blockingIncidentId,
+        },
+      });
     }
 
     return this.transactionManager.run(async (tx) => {

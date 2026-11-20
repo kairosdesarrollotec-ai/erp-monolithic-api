@@ -2498,6 +2498,11 @@ model VehicleOperationalRecord {
   fuelLevelLines     Int?     @map("fuel_level_lines")
   data               Json     @default("{}")
   observations       String?
+  observationStatus  String?   @map("observation_status") @db.VarChar(20)
+  subsanacionAction  String?   @map("subsanacion_action")
+  subsanatedBy       String?   @map("subsanated_by")
+  subsanatedByName   String?   @map("subsanated_by_name")
+  subsanatedAt       DateTime? @map("subsanated_at")
   performedBy        String   @map("performed_by")
   performedAt        DateTime @default(now()) @map("performed_at")
   createdAt          DateTime @default(now()) @map("created_at")

@@ -13,6 +13,7 @@ import { WorkContextAuthorizationService } from '../../src/modules/users/applica
 import { PrismaReservationDepositPolicyRepository } from '../../src/modules/parameters/infrastructure/persistence/prisma-reservation-deposit-policy.repository';
 import { MatrixAuthorizationService } from '../../src/modules/authorization/matrix-authorization.service';
 import { PrismaRolePermissionMatrixRepository } from '../../src/modules/admin/infrastructure/persistence/prisma-role-permission-matrix.repository';
+import { VehicleOperationalAvailabilityService } from '../../src/modules/fleet/application/services/vehicle-operational-availability.service';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 import { PrismaClient } from '@prisma/client';
 
@@ -58,6 +59,10 @@ describe('Consulta -> Reserva (Postgres real)', () => {
     const audit = { recordInquiryEvent: async () => undefined } as any;
     const matrixRepo = new PrismaRolePermissionMatrixRepository(prisma as unknown as PrismaService);
     const matrixAuth = new MatrixAuthorizationService(matrixRepo);
+    const availabilityService = new VehicleOperationalAvailabilityService(
+      prisma as unknown as PrismaService,
+      new FixedClock(),
+    );
     return new ConvertToReservationHandler(
       new PrismaInquiryRepository(prisma as unknown as PrismaService),
       new PrismaReservationRepository(prisma as unknown as PrismaService),
@@ -69,6 +74,7 @@ describe('Consulta -> Reserva (Postgres real)', () => {
       new FixedClock(),
       new PrismaReservationDepositPolicyRepository(prisma as unknown as PrismaService),
       matrixAuth,
+      availabilityService,
     );
   }
 

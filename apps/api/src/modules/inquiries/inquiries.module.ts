@@ -23,6 +23,7 @@ import { OutboxModule } from '../outbox/outbox.module';
 import { ParametersModule } from '../parameters/parameters.module';
 import { AuthorizationModule } from '../authorization/authorization.module';
 import { RentalsModule } from '../rentals/rentals.module';
+import { FleetModule } from '../fleet/fleet.module';
 
 /**
  * HU-26 (Consulta, CON-01..CON-04).
@@ -43,7 +44,7 @@ import { RentalsModule } from '../rentals/rentals.module';
  *   produccion sin variable de entorno.
  */
 @Module({
-  imports: [UsersModule, AuditModule, ReservationsModule, OutboxModule, ParametersModule, AuthorizationModule, RentalsModule],
+  imports: [UsersModule, AuditModule, ReservationsModule, OutboxModule, ParametersModule, AuthorizationModule, RentalsModule, FleetModule],
   controllers: [InquiriesController],
   providers: [
     RegisterInquiryHandler,

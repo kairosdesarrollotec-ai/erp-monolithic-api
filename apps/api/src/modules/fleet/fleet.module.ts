@@ -17,9 +17,11 @@ import { AuthorizationModule } from '../authorization/authorization.module';
 import { OutboxModule } from '../outbox/outbox.module';
 
 import { RecordVehicleOperationalFormatHandler } from './application/commands/record-vehicle-operational-format.handler';
+import { SubsanateOperationalObservationHandler } from './application/commands/subsanate-operational-observation.handler';
 import { ListVehicleOperationalRecordsHandler } from './application/queries/list-vehicle-operational-records.handler';
 import { ListVehicleOperationalRemindersHandler } from './application/queries/list-vehicle-operational-reminders.handler';
 import { VehicleFormatReminderScheduler } from './application/services/vehicle-format-reminder.scheduler';
+import { VehicleOperationalAvailabilityService } from './application/services/vehicle-operational-availability.service';
 
 @Module({
   imports: [UsersModule, AuthorizationModule, AuditModule, OutboxModule],
@@ -33,12 +35,14 @@ import { VehicleFormatReminderScheduler } from './application/services/vehicle-f
     GetVehicleHandler,
     RequestPhotoUploadSessionHandler,
     RecordVehicleOperationalFormatHandler,
+    SubsanateOperationalObservationHandler,
     ListVehicleOperationalRecordsHandler,
     ListVehicleOperationalRemindersHandler,
     VehicleFormatReminderScheduler,
+    VehicleOperationalAvailabilityService,
     { provide: FleetVehicleRepositoryPort, useClass: PrismaFleetVehicleRepository },
     { provide: VehiclePhotoStoragePort, useClass: GcsVehiclePhotoService },
   ],
-  exports: [FleetVehicleRepositoryPort, VehiclePhotoStoragePort, VehicleFormatReminderScheduler],
+  exports: [FleetVehicleRepositoryPort, VehiclePhotoStoragePort, VehicleFormatReminderScheduler, VehicleOperationalAvailabilityService],
 })
 export class FleetModule {}

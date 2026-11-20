@@ -118,8 +118,11 @@ describe('CreateRentalHandler', () => {
 
     const clock: ClockPort = { now: () => new Date('2026-10-05T15:00:00Z') };
     const creationGuard = new RentalCreationGuard(rentals, clock);
+    const availabilityService = {
+      checkAvailability: jest.fn().mockResolvedValue({ available: true }),
+    };
 
-    return { rentals, workContext, matrixAuth, transactionManager, auditRepository, outboxRepository, creationGuard, clock };
+    return { rentals, workContext, matrixAuth, transactionManager, auditRepository, outboxRepository, creationGuard, clock, availabilityService };
   }
 
   function buildHandler(deps: ReturnType<typeof buildDeps>) {
@@ -132,6 +135,7 @@ describe('CreateRentalHandler', () => {
       deps.outboxRepository,
       deps.creationGuard,
       deps.clock,
+      deps.availabilityService as any,
     );
   }
 
@@ -337,6 +341,32 @@ describe('CreateRentalHandler', () => {
       });
       await expect(create(deps, 'inq-1')).rejects.toBeInstanceOf(InquiryNotTransitionableError);
       expect(deps.rentals.create).not.toHaveBeenCalled();
+    });
+
+    it('bloquea la creación del alquiler si el vehículo tiene pendientes operativos o incidentes graves', async () => {
+      const deps = buildDeps();
+      deps.availabilityService.checkAvailability.mockResolvedValueOnce({
+        available: false,
+        primaryMessage: 'No disponible: Formato 05 (RIO) con observación pendiente de subsanación',
+        blockingReasons: ['No disponible: Formato 05 (RIO) con observación pendiente de subsanación'],
+        blockingIncidentId: null,
+      });
+      const handler = buildHandler(deps);
+
+      await expect(
+        handler.execute(
+          new CreateRentalCommand(
+            'uid-1', 'comp-1', 'branch-1', 'cust-1', 'veh-1',
+            new Date('2026-10-06T10:00:00Z'), new Date('2026-10-08T10:00:00Z'),
+            100, 200, 300, 0,
+          ),
+        ),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+          detail: 'No disponible: Formato 05 (RIO) con observación pendiente de subsanación',
+        }),
+      });
     });
   });
 });

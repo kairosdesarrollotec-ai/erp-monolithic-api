@@ -16,7 +16,7 @@ describe('TR-07 - Despacho Externo de Notificaciones (Postgres real)', () => {
   let dispatcherMock: jest.Mocked<NotificationDispatcherPort>;
 
   beforeAll(async () => {
-    db = await getTestDatabase();
+    db = await getTestDatabase('notifications');
     prisma = db.prisma;
 
     const prismaService = prisma as unknown as PrismaService;
@@ -50,8 +50,11 @@ describe('TR-07 - Despacho Externo de Notificaciones (Postgres real)', () => {
     }
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await prisma.$executeRaw`DELETE FROM outbox_events`;
+    await prisma.$executeRaw`DELETE FROM notifications_read_model`;
+    await prisma.$executeRaw`DELETE FROM notification_template_versions`;
   });
 
   it('procesa el evento outbox, proyecta in-app y despacha a canales configurados en la plantilla vigente', async () => {

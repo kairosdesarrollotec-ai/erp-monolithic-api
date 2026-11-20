@@ -124,3 +124,15 @@ export function parseLimaLocalDateTime(value: string): Date {
 export function toLimaLocalDateTimeString(instant: Date): string {
   return new Date(instant.getTime() + LIMA_OFFSET_MS).toISOString().slice(0, 19);
 }
+
+/**
+ * Calcula el vencimiento al final del día (23:59:59.999) en hora de Lima
+ * sumando `daysToAdd` días calendario a la fecha Lima del instante base.
+ */
+export function computeReminderDueDateLima(baseInstant: Date, daysToAdd: number): Date {
+  const baseLimaStr = toLimaDateString(baseInstant);
+  const { y, m, d } = parseDateOnlyParts(baseLimaStr);
+  const targetUtcDate = new Date(Date.UTC(y, m - 1, d + daysToAdd));
+  const targetDateOnly = targetUtcDate.toISOString().slice(0, 10);
+  return limaDateEndToUtc(targetDateOnly);
+}

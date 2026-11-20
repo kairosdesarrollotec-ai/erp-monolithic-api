@@ -3,7 +3,8 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { FleetAccessService } from '../services/fleet-access.service';
-import { isValidOperationalFormat } from '../../domain/vehicle-operational-format';
+import { FORMAT_REMINDER_CADENCE_DAYS, isValidOperationalFormat, VehicleOperationalFormatType } from '../../domain/vehicle-operational-format';
+import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
 import { RecordVehicleOperationalFormatCommand } from './record-vehicle-operational-format.command';
 
 export interface VehicleOperationalRecordResult {
@@ -16,6 +17,10 @@ export interface VehicleOperationalRecordResult {
   fuelLevelLines: number | null;
   data: Record<string, unknown>;
   observations: string | null;
+  observationStatus?: string | null;
+  subsanacionAction?: string | null;
+  subsanatedBy?: string | null;
+  subsanatedAt?: Date | null;
   performedBy: string;
   performedAt: Date;
   createdAt: Date;
@@ -63,6 +68,10 @@ export class RecordVehicleOperationalFormatHandler {
     const now = this.clock.now();
     const performedAt = command.performedAt ?? now;
 
+    const isRio = command.formatType === 'FORMATO_05_RIO';
+    const hasObservation = Boolean(command.observations && command.observations.trim().length > 0);
+    const observationStatus = isRio && hasObservation ? 'PENDIENTE' : null;
+
     const result = await this.prisma.$transaction(async (tx) => {
       const record = await tx.vehicleOperationalRecord.create({
         data: {
@@ -77,6 +86,7 @@ export class RecordVehicleOperationalFormatHandler {
           fuelLevelLines: command.fuelLevelLines ?? null,
           data: (command.data ?? {}) as Prisma.InputJsonValue,
           observations: command.observations ?? null,
+          observationStatus,
           performedBy: command.performedBy,
           performedAt,
         },
@@ -96,6 +106,24 @@ export class RecordVehicleOperationalFormatHandler {
         },
       });
 
+      // Al registrar Formato 01 (FIVI, 2 días) o 03 (FITVM, 30 días), crea el siguiente en la misma transacción
+      // con vencimiento al final del día de vencimiento en hora de Lima (23:59:59.999)
+      const cadenceDays = FORMAT_REMINDER_CADENCE_DAYS[command.formatType as VehicleOperationalFormatType];
+      if (cadenceDays) {
+        const nextDueDate = computeReminderDueDateLima(performedAt, cadenceDays);
+        await tx.vehicleFormatReminder.create({
+          data: {
+            organizationId: scope.organizationId,
+            operatingCompanyId: scope.operatingCompanyId,
+            branchId: vehicle.branchId ?? scope.branchId,
+            vehicleId: command.vehicleId,
+            formatType: command.formatType,
+            dueDate: nextDueDate,
+            status: 'PENDING',
+          },
+        });
+      }
+
       return record;
     });
 
@@ -109,6 +137,10 @@ export class RecordVehicleOperationalFormatHandler {
       fuelLevelLines: result.fuelLevelLines,
       data: result.data as Record<string, unknown>,
       observations: result.observations,
+      observationStatus: result.observationStatus,
+      subsanacionAction: result.subsanacionAction,
+      subsanatedBy: result.subsanatedBy,
+      subsanatedAt: result.subsanatedAt,
       performedBy: result.performedBy,
       performedAt: result.performedAt,
       createdAt: result.createdAt,

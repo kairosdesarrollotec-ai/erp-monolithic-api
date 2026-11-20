@@ -106,6 +106,16 @@ export function assertFleetViewOperationalFormat(role: WorkerRole | null): void 
   }
 }
 
+/** Fase 2: subsanar observaciones operativas de Formato 05 (RIO) — exclusivo Gerencia y Platform Admin. */
+export function assertFleetSubsanateOperationalObservation(role: WorkerRole | null): void {
+  if (role !== 'GERENCIA' && role !== 'PLATFORM_ADMIN') {
+    throw new ForbiddenException({
+      code: 'FLEET_SUBSANATE_NOT_ALLOWED',
+      detail: `El rol "${role ?? 'sin clave de sistema'}" no tiene permiso para subsanar observaciones operativas (solo Gerencia).`,
+    });
+  }
+}
+
 /**
  * Valida que el usuario tenga permiso para operar sobre una sede distinta a
  * la de su contexto de trabajo (IDOR por sede - Finding #2, PR#34).

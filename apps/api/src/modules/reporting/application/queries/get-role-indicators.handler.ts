@@ -444,9 +444,9 @@ export class GetRoleIndicatorsHandler {
       };
     }
 
-    // 3. OPERATIVO: incidencias abiertas (ABIERTA y VIA_LEGAL) y tiempo de cierre de incidencias
+    // 3. OPERATIVO: incidencias abiertas (ABIERTA y VIA_LEGAL), tiempo de cierre de incidencias y tiempo de cierre de observaciones
     if (computeOperational) {
-      const [openIncidents, resolvedIncidents] = await Promise.all([
+      const [openIncidents, resolvedIncidents, subsanatedObservations] = await Promise.all([
         this.prisma.incident.count({
           where: {
             operatingCompanyId,
@@ -467,6 +467,20 @@ export class GetRoleIndicatorsHandler {
             resolvedAt: true,
           },
         }),
+        this.prisma.vehicleOperationalRecord.findMany({
+          where: {
+            operatingCompanyId,
+            ...branchFilter,
+            formatType: 'FORMATO_05_RIO',
+            observationStatus: 'SUBSANADA',
+            subsanatedAt: { gte: query.dateFrom, lte: query.dateTo },
+            ...(effectiveTargetUserId ? { subsanatedBy: effectiveTargetUserId } : {}),
+          },
+          select: {
+            performedAt: true,
+            subsanatedAt: true,
+          },
+        }),
       ]);
 
       let averageIncidentResolutionHours: number | null = null;
@@ -483,9 +497,24 @@ export class GetRoleIndicatorsHandler {
         );
       }
 
+      let averageObservationClosureHours: number | null = null;
+      if (subsanatedObservations.length > 0) {
+        const totalHours = subsanatedObservations.reduce((sum, obs) => {
+          const diff = Math.max(
+            0,
+            (obs.subsanatedAt!.getTime() - obs.performedAt.getTime()) / (1000 * 3600),
+          );
+          return sum + diff;
+        }, 0);
+        averageObservationClosureHours = Number(
+          (totalHours / subsanatedObservations.length).toFixed(1),
+        );
+      }
+
       operational = {
         openIncidents,
         averageIncidentResolutionHours,
+        averageObservationClosureHours,
       };
     }
 
