@@ -7,6 +7,8 @@ import {
   InquirySummaryRecord,
   InquiryScope,
   CreateInquiryInput,
+  CreateQuickInquiryInput,
+  CompleteQuickInquiryInput,
   CreateCustomerInput,
   ListInquiriesFilter,
   QuoteInquiryInput,
@@ -18,6 +20,7 @@ import {
 } from '../../application/ports/inquiry-repository.port';
 import { InquiryStatus } from '../../domain/inquiry-status';
 import { InquiryVersionConflictError } from '../../domain/inquiry-errors';
+import { normalizePeruvianPhone } from '../../domain/phone-normalization';
 
 /**
  * Hallazgo MEDIO de revision PR#6/PR#7 ("casts `as unknown as` ocultan la
@@ -58,6 +61,10 @@ function toSummary(row: InquiryRow): InquirySummaryRecord {
     dataOrigin: row.dataOrigin,
     status: row.status,
     closedReason: row.closedReason,
+    contactName: row.contactName,
+    contactPhone: row.contactPhone,
+    inquiryDetails: row.inquiryDetails,
+    quickCompletedAt: row.quickCompletedAt,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
     version: row.version,
@@ -145,6 +152,76 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
     return toRecord(created);
   }
 
+  async createQuick(input: CreateQuickInquiryInput): Promise<InquiryRecord> {
+    const created = await this.prisma.inquiry.create({
+      data: {
+        organizationId: input.organizationId,
+        operatingCompanyId: input.operatingCompanyId,
+        branchId: input.branchId,
+        channel: input.channel,
+        contactName: input.contactName ?? null,
+        contactPhone: input.contactPhone,
+        inquiryDetails: input.inquiryDetails,
+        touristUse: true,
+        dataOrigin: 'CON02',
+        status: 'SOLO_PRECIO',
+        createdAt: input.inquiryDate ?? new Date(),
+        createdBy: input.createdBy,
+        interactions: {
+          create: {
+            channel: input.channel,
+            outcome: 'SOLO_PRECIO',
+            note: input.inquiryDetails,
+            occurredAt: input.inquiryDate ?? new Date(),
+          },
+        },
+      },
+      include: DETAIL_INCLUDE,
+    });
+    return toRecord(created);
+  }
+
+  async completeQuick(input: CompleteQuickInquiryInput): Promise<InquiryRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.inquiry.findFirst({
+        where: scopeWhere(input.id, input),
+        select: { id: true, channel: true },
+      });
+      const result = await tx.inquiry.updateMany({
+        where: {
+          ...scopeWhere(input.id, input),
+          version: input.expectedVersion,
+          status: 'SOLO_PRECIO',
+        },
+        data: {
+          status: 'REGISTRADA',
+          customerId: input.customerId,
+          destination: input.destination,
+          estimatedDays: input.estimatedDays,
+          touristUse: input.touristUse ?? true,
+          travelStartDate: input.travelStartDate ?? null,
+          partySize: input.partySize ?? null,
+          isDirtRoad: input.isDirtRoad ?? false,
+          quickCompletedAt: input.quickCompletedAt,
+          version: { increment: 1 },
+        },
+      });
+      if (result.count === 0) {
+        throw new InquiryVersionConflictError();
+      }
+      await appendInteraction(tx, input.id, {
+        channel: existing?.channel ?? 'WHATSAPP',
+        outcome: 'REGISTRADA',
+        note: 'Consulta completada desde Solo precio',
+      });
+      const updated = await tx.inquiry.findFirstOrThrow({
+        where: scopeWhere(input.id, input),
+        include: DETAIL_INCLUDE,
+      });
+      return toRecord(updated);
+    });
+  }
+
   async findById(id: string, scope: InquiryScope, tx?: Prisma.TransactionClient): Promise<InquiryRecord | null> {
     const client = tx ?? this.prisma;
     const row = await client.inquiry.findFirst({ where: scopeWhere(id, scope), include: DETAIL_INCLUDE });
@@ -193,6 +270,29 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
     return this.prisma.customer.findUnique({
       where: { id },
       select: { id: true, organizationId: true, operatingCompanyId: true, fullName: true, nationality: true, countryEntryDate: true, status: true },
+    });
+  }
+
+  async findCustomerByPhone(phone: string, operatingCompanyId: string): Promise<CustomerRecord | null> {
+    const { normalized, localDigits } = normalizePeruvianPhone(phone);
+    return this.prisma.customer.findFirst({
+      where: {
+        operatingCompanyId,
+        OR: [
+          { phone: normalized },
+          { phone: localDigits },
+          { phone: { endsWith: localDigits } },
+        ],
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        operatingCompanyId: true,
+        fullName: true,
+        nationality: true,
+        countryEntryDate: true,
+        status: true,
+      },
     });
   }
 

@@ -64,6 +64,27 @@ info:
     - `inquiries-openapi.contract.spec.ts` (apps/api) verifica que este
       archivo coincide con los DTO/constantes del backend.
 paths:
+  /inquiries/quick:
+    post:
+      operationId: createQuickInquiry
+      summary: Registro rápido manual de consulta (Solo precio)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateQuickInquiryRequest' }
+      responses:
+        '201':
+          description: Consulta registrada en SOLO_PRECIO
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InquiryResponse' }
+        '400': { description: 'Validación' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '422': { description: 'CUSTOMER_BLOCKED (cliente en ROJO)' }
   /inquiries:
     post:
       operationId: registerInquiry
@@ -161,6 +182,31 @@ paths:
         '422': { description: 'INQUIRY_NOT_TRANSITIONABLE, INQUIRY_NOT_TOURIST_USE (touristUse=false: solo se puede cerrar), VEHICLE_NOT_SUITABLE_FOR_TROCHA (isDirtRoad=true pero el vehículo no es apto para trocha), PLAN_RATE_NOT_CONFIGURED (falta tarifa para el plan elegido), o VEHICLE_NOT_ELIGIBLE (no existe en la empresa / no elegible segun Flota / ocupado en las fechas del viaje; el detail indica las fechas)' }
         '428': { description: IF_MATCH_REQUIRED }
         '503': { $ref: '#/components/responses/QuotingNotProductionReady' }
+  /inquiries/{id}/commands/complete-quick:
+    post:
+      operationId: completeQuickInquiry
+      summary: Completa una consulta en SOLO_PRECIO pasando a REGISTRADA
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/InquiryId' }
+        - { $ref: '#/components/parameters/IfMatch' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteQuickInquiryRequest' }
+      responses:
+        '200':
+          description: Consulta completada y transicionada a REGISTRADA
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InquiryResponse' }
+        '400': { description: 'Validación' }
+        '404': { description: 'INQUIRY_NOT_FOUND o CUSTOMER_NOT_FOUND' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '412': { description: 'INQUIRY_VERSION_CONFLICT' }
+        '422': { description: 'INQUIRY_NOT_TRANSITIONABLE o CUSTOMER_BLOCKED' }
   /inquiries/{id}/commands/close:
     post:
       operationId: closeInquiry
@@ -323,7 +369,7 @@ components:
         detail: { type: string }
     InquiryStatus:
       type: string
-      enum: [REGISTRADA, COTIZADA, CONVERTIDA, CERRADA_SIN_CONVERSION, CANCELADA]
+      enum: [SOLO_PRECIO, REGISTRADA, COTIZADA, CONVERTIDA, CERRADA_SIN_CONVERSION, CANCELADA]
     InquiryChannel:
       type: string
       enum: [WHATSAPP, LLAMADA, PRESENCIAL, WEB, REDES]
@@ -372,6 +418,39 @@ components:
             estimatedDays: { type: integer, minimum: 1, description: 'DAT-CON-003 - tiempo estimado' }
             travelStartDate: { type: string, format: date, description: 'CON-02 periodo (opcional)' }
             partySize: { type: integer, minimum: 1, description: 'CON-02 personas (opcional)' }
+    CreateQuickInquiryRequest:
+      allOf:
+        - { $ref: '#/components/schemas/CommandScopeRequest' }
+        - type: object
+          required: [channel, contactPhone, inquiryDetails]
+          properties:
+            channel: { $ref: '#/components/schemas/InquiryChannel' }
+            contactPhone: { type: string, maxLength: 40 }
+            inquiryDetails: { type: string }
+            contactName: { type: string, maxLength: 150 }
+            inquiryDate: { type: string, format: date-time }
+    CompleteQuickInquiryRequest:
+      allOf:
+        - { $ref: '#/components/schemas/CommandScopeRequest' }
+        - type: object
+          required: [destination, estimatedDays]
+          properties:
+            customerId: { type: string, format: uuid }
+            prospect:
+              type: object
+              required: [fullName, documentType, documentNumber, nationality]
+              properties:
+                fullName: { type: string, maxLength: 200 }
+                documentType: { type: string, maxLength: 30 }
+                documentNumber: { type: string, maxLength: 30 }
+                nationality: { $ref: '#/components/schemas/InquiryNationality' }
+                countryEntryDate: { type: string, format: date }
+            destination: { type: string, minLength: 1, maxLength: 200 }
+            estimatedDays: { type: integer, minimum: 1 }
+            touristUse: { type: boolean }
+            travelStartDate: { type: string, format: date }
+            partySize: { type: integer, minimum: 1 }
+            isDirtRoad: { type: boolean }
     QuoteRequest:
       allOf:
         - { $ref: '#/components/schemas/CommandScopeRequest' }
@@ -411,7 +490,8 @@ components:
       required:
         [id, companyId, branchId, status, channel, touristUse, customerId,
          destination, estimatedDays, isDirtRoad, travelStartDate, partySize,
-         dataOrigin, closedReason, version, createdAt]
+         dataOrigin, closedReason, contactName, contactPhone, inquiryDetails,
+         quickCompletedAt, version, createdAt]
       properties:
         id: { type: string, format: uuid }
         companyId: { type: string, format: uuid }
@@ -429,6 +509,10 @@ components:
         partySize: { type: [integer, 'null'] }
         dataOrigin: { $ref: '#/components/schemas/InquiryDataOrigin' }
         closedReason: { type: [string, 'null'] }
+        contactName: { type: [string, 'null'] }
+        contactPhone: { type: [string, 'null'] }
+        inquiryDetails: { type: [string, 'null'] }
+        quickCompletedAt: { type: [string, 'null'], format: date-time }
         version: { type: integer }
         createdAt: { type: string, format: date-time }
     InquiryResponse:

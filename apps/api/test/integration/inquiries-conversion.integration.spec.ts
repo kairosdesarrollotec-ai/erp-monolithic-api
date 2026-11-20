@@ -212,4 +212,54 @@ describe('Consulta -> Reserva (Postgres real)', () => {
       }),
     ).rejects.toThrow();
   });
+
+  it('Fase 2 Ítem F: la base permite una consulta SOLO_PRECIO con datos mínimos (CHECK relajado)', async () => {
+    const quickInquiry = await prisma.inquiry.create({
+      data: {
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        channel: 'WHATSAPP',
+        status: 'SOLO_PRECIO',
+        contactPhone: '+51987654321',
+        contactName: 'Juan Pérez',
+        inquiryDetails: 'Preguntó por precio de camioneta para fin de mes',
+        touristUse: false,
+        createdBy: 'uid-integration',
+      },
+    });
+
+    expect(quickInquiry.id).toBeDefined();
+    expect(quickInquiry.status).toBe('SOLO_PRECIO');
+    expect(quickInquiry.contactPhone).toBe('+51987654321');
+
+    // Al completarse sobre el mismo id pasa a REGISTRADA vinculando customerId
+    const customer = await prisma.customer.create({
+      data: {
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Juan Pérez',
+        documentType: 'DNI',
+        documentNumber: '12345678',
+        nationality: 'PERUANO',
+        phone: '+51987654321',
+      },
+    });
+
+    const completed = await prisma.inquiry.update({
+      where: { id: quickInquiry.id },
+      data: {
+        status: 'REGISTRADA',
+        customerId: customer.id,
+        destination: 'Cusco',
+        estimatedDays: 4,
+        touristUse: true,
+        quickCompletedAt: new Date(),
+      },
+    });
+
+    expect(completed.status).toBe('REGISTRADA');
+    expect(completed.customerId).toBe(customer.id);
+    expect(completed.quickCompletedAt).not.toBeNull();
+  });
 });

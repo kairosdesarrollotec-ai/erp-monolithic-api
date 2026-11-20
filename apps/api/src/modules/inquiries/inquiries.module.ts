@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { InquiriesController } from './presentation/http/inquiries.controller';
 import { RegisterInquiryHandler } from './application/commands/register-inquiry.handler';
+import { CreateQuickInquiryHandler } from './application/commands/create-quick-inquiry.handler';
+import { CompleteQuickInquiryHandler } from './application/commands/complete-quick-inquiry.handler';
 import { QuoteHandler } from './application/commands/quote.handler';
 import { CloseInquiryHandler } from './application/commands/close-inquiry.handler';
 import { ConvertToReservationHandler } from './application/commands/convert-to-reservation.handler';
@@ -47,6 +49,8 @@ import { RentalsModule } from '../rentals/rentals.module';
   controllers: [InquiriesController],
   providers: [
     RegisterInquiryHandler,
+    CreateQuickInquiryHandler,
+    CompleteQuickInquiryHandler,
     QuoteHandler,
     CloseInquiryHandler,
     ConvertToReservationHandler,

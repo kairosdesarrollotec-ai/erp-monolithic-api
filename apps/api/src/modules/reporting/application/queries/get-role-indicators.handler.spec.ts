@@ -168,6 +168,53 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
     expect(cs.conversionRate).toBe(0.5);
   });
 
+  it('SC-REP-ROL-CS-02: Consulta SOLO_PRECIO suma en atendidas y no entra en convertidas ni en sin seguimiento', async () => {
+    const { prisma, workContext, matrixAuth } = mocks();
+    matrixAuth.isAllowed.mockResolvedValue(true);
+
+    prisma.inquiry.findMany.mockResolvedValue([
+      {
+        id: 'inq-quick-1',
+        createdAt: new Date('2026-10-02T10:00:00Z'),
+        status: 'SOLO_PRECIO',
+        reservations: [],
+        rentals: [],
+        interactions: [], // Solo precio no cuenta como abierta sin seguimiento
+        quickCompletedAt: null,
+      },
+      {
+        id: 'inq-quick-2',
+        createdAt: new Date('2026-10-03T11:00:00Z'),
+        status: 'REGISTRADA',
+        reservations: [],
+        rentals: [],
+        interactions: [], // Completada a REGISTRADA sin seguimiento -> sí suma
+        quickCompletedAt: new Date('2026-10-03T15:00:00Z'),
+      },
+      {
+        id: 'inq-normal-1',
+        createdAt: new Date('2026-10-04T09:00:00Z'),
+        status: 'CONVERTIDA',
+        reservations: [{ id: 'res-1' }],
+        rentals: [],
+        interactions: [{ id: 'int-1' }],
+        quickCompletedAt: null,
+      },
+    ]);
+
+    const handler = new GetRoleIndicatorsHandler(workContext as any, matrixAuth as any, prisma as any);
+    const { dateFrom, dateTo } = resolveReportPeriod({ dateFrom: '2026-10-01', dateTo: '2026-10-10' });
+    const res = await handler.execute(
+      new GetRoleIndicatorsQuery('uid-1', 'comp-1', 'branch-1', dateFrom, dateTo, 'CUSTOMER_SERVICE'),
+    );
+
+    const cs = res.indicators.customerService!;
+    expect(cs.inquiriesAttended).toBe(3); // Las 3 cuentan como atendidas
+    expect(cs.convertedInquiries).toBe(1); // Solo inq-normal-1
+    expect(cs.unfollowedOpenInquiries).toBe(1); // Solo inq-quick-2 (inq-quick-1 en SOLO_PRECIO está excluida)
+    expect(cs.conversionRate).toBe(0.3333);
+  });
+
   it('SC-REP-ROL-05: Administrativo: formalizados por persona (formalizedBy) y equipo, expedientes completos 100%, devoluciones 24h y pagos pendientes', async () => {
     const { prisma, workContext, matrixAuth } = mocks();
     matrixAuth.isAllowed.mockResolvedValue(true);

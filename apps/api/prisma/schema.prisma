@@ -593,6 +593,7 @@ enum InquiryChannel {
 /// REGISTRADA -> COTIZADA -> CONVERTIDA | CERRADA_SIN_CONVERSION
 /// (terminales, BR-CON-002: nunca ambos a la vez).
 enum InquiryStatus {
+  SOLO_PRECIO
   REGISTRADA
   COTIZADA
   CONVERTIDA
@@ -656,6 +657,11 @@ model Inquiry {
   /// CON-02 "periodo" / "fecha" y "personas" (opcionales en el contrato).
   travelStartDate        DateTime?           @map("travel_start_date") @db.Date
   partySize              Int?                @map("party_size")
+  /// Registro rápido «Solo precio» (Fase 2 Ítem F)
+  contactName            String?             @map("contact_name") @db.VarChar(150)
+  contactPhone           String?             @map("contact_phone") @db.VarChar(40)
+  inquiryDetails         String?             @map("inquiry_details")
+  quickCompletedAt       DateTime?           @map("quick_completed_at")
   dataOrigin             InquiryDataOrigin   @default(CON02) @map("data_origin")
   status                 InquiryStatus       @default(REGISTRADA)
   /// CHECK `inquiries_closed_reason_check` (TDD seccion 9).

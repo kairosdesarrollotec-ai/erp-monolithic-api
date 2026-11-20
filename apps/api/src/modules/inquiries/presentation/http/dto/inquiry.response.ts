@@ -24,6 +24,10 @@ export interface InquirySummaryResponse {
   isDirtRoad?: boolean;
   dataOrigin: InquiryDataOrigin;
   closedReason: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  inquiryDetails?: string | null;
+  quickCompletedAt?: string | null;
   version: number;
   createdAt: string;
 }

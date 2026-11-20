@@ -55,6 +55,10 @@ export interface InquirySummaryRecord extends InquirySnapshot {
   dataOrigin: InquiryDataOrigin;
   status: InquiryStatus;
   closedReason: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  inquiryDetails?: string | null;
+  quickCompletedAt?: Date | null;
   createdAt: Date;
   createdBy: string;
   version: number;
@@ -82,6 +86,31 @@ export interface CreateInquiryInput {
   partySize?: number;
   isDirtRoad?: boolean;
   createdBy: string;
+}
+
+export interface CreateQuickInquiryInput {
+  organizationId: string;
+  operatingCompanyId: string;
+  branchId: string;
+  channel: InquiryChannel;
+  contactName?: string | null;
+  contactPhone: string;
+  inquiryDetails: string;
+  inquiryDate?: Date;
+  createdBy: string;
+}
+
+export interface CompleteQuickInquiryInput extends InquiryScope {
+  id: string;
+  expectedVersion: number;
+  customerId: string;
+  destination: string;
+  estimatedDays: number;
+  touristUse?: boolean;
+  travelStartDate?: Date | null;
+  partySize?: number | null;
+  isDirtRoad?: boolean;
+  quickCompletedAt: Date;
 }
 
 /**
@@ -183,10 +212,13 @@ export interface CreateCustomerInput {
  */
 export abstract class InquiryRepositoryPort {
   abstract create(input: CreateInquiryInput): Promise<InquiryRecord>;
+  abstract createQuick(input: CreateQuickInquiryInput): Promise<InquiryRecord>;
+  abstract completeQuick(input: CompleteQuickInquiryInput): Promise<InquiryRecord>;
   abstract findById(id: string, scope: InquiryScope, tx?: Prisma.TransactionClient): Promise<InquiryRecord | null>;
   abstract list(filter: ListInquiriesFilter): Promise<InquirySummaryRecord[]>;
 
   abstract findCustomerById(id: string): Promise<CustomerRecord | null>;
+  abstract findCustomerByPhone(phone: string, operatingCompanyId: string): Promise<CustomerRecord | null>;
   abstract createCustomer(input: CreateCustomerInput): Promise<CustomerRecord>;
 
   abstract quote(input: QuoteInquiryInput, fromStatuses: InquiryStatus[]): Promise<InquiryRecord>;

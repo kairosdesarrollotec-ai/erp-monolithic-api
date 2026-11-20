@@ -19,6 +19,10 @@ import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
 import { RegisterInquiryHandler } from '../../application/commands/register-inquiry.handler';
 import { RegisterInquiryCommand } from '../../application/commands/register-inquiry.command';
+import { CreateQuickInquiryHandler } from '../../application/commands/create-quick-inquiry.handler';
+import { CreateQuickInquiryCommand } from '../../application/commands/create-quick-inquiry.command';
+import { CompleteQuickInquiryHandler } from '../../application/commands/complete-quick-inquiry.handler';
+import { CompleteQuickInquiryCommand } from '../../application/commands/complete-quick-inquiry.command';
 import { QuoteHandler } from '../../application/commands/quote.handler';
 import { QuoteCommand } from '../../application/commands/quote.command';
 import { CloseInquiryHandler } from '../../application/commands/close-inquiry.handler';
@@ -33,6 +37,8 @@ import { ListInquiriesHandler } from '../../application/queries/list-inquiries.h
 import { ListInquiriesQuery } from '../../application/queries/list-inquiries.query';
 import { INQUIRY_LIST_DEFAULT_LIMIT } from '../../domain/inquiry-pagination';
 import { RegisterInquiryDto } from './dto/register-inquiry.dto';
+import { CreateQuickInquiryDto } from './dto/create-quick-inquiry.dto';
+import { CompleteQuickInquiryDto } from './dto/complete-quick-inquiry.dto';
 import { QuoteDto } from './dto/quote.dto';
 import { CloseInquiryDto } from './dto/close-inquiry.dto';
 import { ConvertToReservationDto } from './dto/convert-to-reservation.dto';
@@ -69,6 +75,8 @@ function toUtcDate(dateOnly: string | undefined): Date | undefined {
 export class InquiriesController {
   constructor(
     private readonly registerInquiry: RegisterInquiryHandler,
+    private readonly createQuickInquiry: CreateQuickInquiryHandler,
+    private readonly completeQuickInquiry: CompleteQuickInquiryHandler,
     private readonly quote: QuoteHandler,
     private readonly closeInquiry: CloseInquiryHandler,
     private readonly convertToReservation: ConvertToReservationHandler,
@@ -76,6 +84,66 @@ export class InquiriesController {
     private readonly getInquiry: GetInquiryHandler,
     private readonly listInquiries: ListInquiriesHandler,
   ) {}
+
+  @Post('quick')
+  @UseInterceptors(IdempotencyInterceptor)
+  async quickRegister(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: CreateQuickInquiryDto,
+  ): Promise<InquiryResponse> {
+    const created = await this.createQuickInquiry.execute(
+      new CreateQuickInquiryCommand(
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        dto.channel,
+        dto.contactPhone,
+        dto.inquiryDetails,
+        dto.contactName,
+        dto.inquiryDate ? new Date(dto.inquiryDate) : undefined,
+      ),
+    );
+    return toInquiryResponse(created);
+  }
+
+  @Post(':id/commands/complete-quick')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(IdempotencyInterceptor)
+  async completeQuickCommand(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CompleteQuickInquiryDto,
+    @Headers('if-match') ifMatch: string,
+  ): Promise<InquiryResponse> {
+    const completed = await this.completeQuickInquiry.execute(
+      new CompleteQuickInquiryCommand(
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        id,
+        parseVersionIfMatch(ifMatch),
+        {
+          destination: dto.destination,
+          estimatedDays: dto.estimatedDays,
+          touristUse: dto.touristUse,
+          travelStartDate: toUtcDate(dto.travelStartDate),
+          partySize: dto.partySize,
+          isDirtRoad: dto.isDirtRoad,
+        },
+        dto.customerId,
+        dto.prospect
+          ? {
+              fullName: dto.prospect.fullName,
+              documentType: dto.prospect.documentType,
+              documentNumber: dto.prospect.documentNumber,
+              nationality: dto.prospect.nationality,
+              countryEntryDate: toUtcDate(dto.prospect.countryEntryDate),
+            }
+          : undefined,
+      ),
+    );
+    return toInquiryResponse(completed);
+  }
 
   @Post()
   @UseInterceptors(IdempotencyInterceptor)
