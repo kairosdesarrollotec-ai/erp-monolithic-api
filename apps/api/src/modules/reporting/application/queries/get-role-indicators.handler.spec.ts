@@ -438,4 +438,108 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
       }),
     );
   });
+
+  it('Fase 2 Ítem D: ámbito individual (READ_OWN_INDICATORS) filtra devoluciones por closedBy = actor; NULL queda excluido', async () => {
+    const { prisma, workContext, matrixAuth } = mocks();
+    matrixAuth.isAllowed.mockImplementation(async (_org, _role, _res, act) => {
+      if (act === 'READ_OWN_INDICATORS') return true;
+      if (act === 'READ_TEAM_INDICATORS') return false;
+      return false;
+    });
+
+    prisma.rentalContract.count.mockResolvedValue(0);
+    prisma.rental.findMany.mockResolvedValue([]);
+    prisma.rentalReturn.findMany.mockResolvedValue([
+      {
+        receivedAt: new Date('2026-10-03T10:00:00Z'),
+        closedAt: new Date('2026-10-03T20:00:00Z'),
+      },
+    ]);
+    prisma.reservation.findMany.mockResolvedValue([]);
+    prisma.rentalDeposit.findMany.mockResolvedValue([]);
+    prisma.reservationResolution.findMany.mockResolvedValue([]);
+
+    const handler = new GetRoleIndicatorsHandler(workContext as any, matrixAuth as any, prisma as any);
+    const { dateFrom, dateTo } = resolveReportPeriod({ dateFrom: '2026-10-01', dateTo: '2026-10-10' });
+    const res = await handler.execute(
+      new GetRoleIndicatorsQuery('user-agent-1', 'comp-1', 'branch-1', dateFrom, dateTo, 'ADMINISTRATIVE'),
+    );
+
+    expect(res.scope).toBe('OWN');
+    expect(prisma.rentalReturn.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          closedBy: 'user-agent-1',
+          closedAt: { gte: dateFrom, lte: dateTo },
+        }),
+      }),
+    );
+    expect(res.indicators.administrative?.returnsClosedWithin24h).toBe(1);
+  });
+
+  it('Fase 2 Ítem D: ámbito equipo (READ_TEAM_INDICATORS) NO filtra por closedBy, incluye registros históricos con closed_by NULL', async () => {
+    const { prisma, workContext, matrixAuth } = mocks();
+    matrixAuth.isAllowed.mockImplementation(async (_org, _role, _res, act) => {
+      if (act === 'READ_TEAM_INDICATORS') return true;
+      return false;
+    });
+
+    prisma.rentalContract.count.mockResolvedValue(0);
+    prisma.rental.findMany.mockResolvedValue([]);
+    prisma.rentalReturn.findMany.mockResolvedValue([
+      {
+        receivedAt: new Date('2026-10-03T10:00:00Z'),
+        closedAt: new Date('2026-10-03T20:00:00Z'),
+      },
+      {
+        receivedAt: new Date('2026-10-02T10:00:00Z'),
+        closedAt: new Date('2026-10-02T15:00:00Z'),
+      },
+    ]);
+    prisma.reservation.findMany.mockResolvedValue([]);
+    prisma.rentalDeposit.findMany.mockResolvedValue([]);
+    prisma.reservationResolution.findMany.mockResolvedValue([]);
+
+    const handler = new GetRoleIndicatorsHandler(workContext as any, matrixAuth as any, prisma as any);
+    const { dateFrom, dateTo } = resolveReportPeriod({ dateFrom: '2026-10-01', dateTo: '2026-10-10' });
+    const res = await handler.execute(
+      new GetRoleIndicatorsQuery('user-manager', 'comp-1', 'branch-1', dateFrom, dateTo, 'ADMINISTRATIVE'),
+    );
+
+    expect(res.scope).toBe('TEAM');
+    const returnCallWhere = prisma.rentalReturn.findMany.mock.calls[0][0].where;
+    expect(returnCallWhere.closedBy).toBeUndefined();
+    expect(returnCallWhere.closedAt).toBeDefined();
+    expect(res.indicators.administrative?.returnsClosedWithin24h).toBe(2);
+  });
+
+  it('Fase 2 Ítem D: con READ_TEAM_INDICATORS y targetUserId explícito, filtra por closedBy del targetUserId', async () => {
+    const { prisma, workContext, matrixAuth } = mocks();
+    matrixAuth.isAllowed.mockImplementation(async (_org, _role, _res, act) => {
+      if (act === 'READ_TEAM_INDICATORS') return true;
+      return false;
+    });
+
+    prisma.rentalContract.count.mockResolvedValue(0);
+    prisma.rental.findMany.mockResolvedValue([]);
+    prisma.rentalReturn.findMany.mockResolvedValue([]);
+    prisma.reservation.findMany.mockResolvedValue([]);
+    prisma.rentalDeposit.findMany.mockResolvedValue([]);
+    prisma.reservationResolution.findMany.mockResolvedValue([]);
+
+    const handler = new GetRoleIndicatorsHandler(workContext as any, matrixAuth as any, prisma as any);
+    const { dateFrom, dateTo } = resolveReportPeriod({ dateFrom: '2026-10-01', dateTo: '2026-10-10' });
+    const res = await handler.execute(
+      new GetRoleIndicatorsQuery('user-manager', 'comp-1', 'branch-1', dateFrom, dateTo, 'ADMINISTRATIVE', 'target-agent-9'),
+    );
+
+    expect(res.scope).toBe('OWN');
+    expect(prisma.rentalReturn.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          closedBy: 'target-agent-9',
+        }),
+      }),
+    );
+  });
 });

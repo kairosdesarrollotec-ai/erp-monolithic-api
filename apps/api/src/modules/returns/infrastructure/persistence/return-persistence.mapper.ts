@@ -148,6 +148,7 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
     receivedAt: row.receivedAt,
     inspectedAt: row.inspectedAt,
     closedAt: row.closedAt,
+    closedBy: row.closedBy,
     finalSettlementAmount: decimalToNumber(row.finalSettlementAmount),
     notes: row.notes,
     createdAt: row.createdAt,

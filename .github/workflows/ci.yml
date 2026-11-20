@@ -116,6 +116,13 @@ jobs:
       - name: Prueba de upgrade de roles dinamicos sobre datos poblados
         run: bash apps/api/test/migrations/roles-upgrade.test.sh
 
+      - name: Bases de datos aisladas para tests de integracion
+        run: |
+          psql -d postgres -c "CREATE DATABASE kairos_ci_notifications"
+          psql -d postgres -c "CREATE DATABASE kairos_ci_retention"
+          DATABASE_URL="postgresql://kairos:kairos@localhost:5432/kairos_ci_notifications" DIRECT_URL="postgresql://kairos:kairos@localhost:5432/kairos_ci_notifications" npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
+          DATABASE_URL="postgresql://kairos:kairos@localhost:5432/kairos_ci_retention" DIRECT_URL="postgresql://kairos:kairos@localhost:5432/kairos_ci_retention" npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
+
       - name: Tests de integracion (concurrencia y aislamiento)
         run: npm run test:integration:api
         env:

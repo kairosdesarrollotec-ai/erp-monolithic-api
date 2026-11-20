@@ -6,7 +6,12 @@ import { TransactionManagerPort } from '../../../../common/application/ports/tra
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
-import { InquiryNotTouristUseError, InquiryNotTransitionableError, QuotationExpiredError } from '../../domain/inquiry-errors';
+import {
+  InquiryAlreadyConvertedError,
+  InquiryNotTouristUseError,
+  InquiryNotTransitionableError,
+  QuotationExpiredError,
+} from '../../domain/inquiry-errors';
 import { ProvisionalQuotingGuard } from '../services/provisional-quoting.guard';
 import { ReservationRepositoryPort, ReservationRecord } from '../../../reservations/application/ports/reservation-repository.port';
 import { ReservationDepositPolicyPort } from '../../../parameters/application/ports/reservation-deposit-policy.port';
@@ -105,149 +110,171 @@ export class ConvertToReservationHandler {
     // en codigo, ver ReservationDepositPolicyPort).
     const depositPolicy = await this.depositPolicy.getCurrent(scope.organizationId);
 
-    return this.transactionManager.run(
-      async (tx) => {
-        const current = await this.inquiries.findById(command.id, scope, tx);
-        if (!current) {
-          throw new NotFoundException('Consulta no encontrada.');
-        }
-        this.assertConvertible(current);
+    try {
+      return await this.transactionManager.run(
+        async (tx) => {
+          const current = await this.inquiries.findById(command.id, scope, tx);
+          if (!current) {
+            throw new NotFoundException('Consulta no encontrada.');
+          }
+          this.assertConvertible(current);
 
-        const quotation = this.currentValidQuotation(current, this.clock.now());
+          const quotation = this.currentValidQuotation(current, this.clock.now());
 
-        // P-13: cliente ROJO bloqueado tambien al reservar (igual que convert-to-rental).
-        const customer = await this.reservations.findCustomerById(current.customerId!);
-        if (
-          !customer ||
-          customer.organizationId !== scope.organizationId ||
-          customer.operatingCompanyId !== scope.operatingCompanyId
-        ) {
-          throw new NotFoundException({
-            code: 'CUSTOMER_NOT_FOUND',
-            detail: 'El cliente de la consulta no existe en esta empresa.',
-          });
-        }
-        if (customer.status === 'ROJO') {
-          throw new CustomerBlockedError('reserva');
-        }
+          // P-13: cliente ROJO bloqueado tambien al reservar (igual que convert-to-rental).
+          const customer = await this.reservations.findCustomerById(current.customerId!);
+          if (
+            !customer ||
+            customer.organizationId !== scope.organizationId ||
+            customer.operatingCompanyId !== scope.operatingCompanyId
+          ) {
+            throw new NotFoundException({
+              code: 'CUSTOMER_NOT_FOUND',
+              detail: 'El cliente de la consulta no existe en esta empresa.',
+            });
+          }
+          if (customer.status === 'ROJO') {
+            throw new CustomerBlockedError('reserva');
+          }
 
-        // F-01: el monto de la reserva (politica ADM-03) no puede superar la
-        // garantia del vehiculo cotizado. Se valida ANTES de transicionar la
-        // consulta: si falla, la consulta sigue COTIZADA y no se crea reserva.
-        const vehicle = await this.reservations.findVehicleById(quotation.vehicleId);
-        assertReservationWithinGuarantee(depositPolicy.amount, vehicle?.depositMinimum);
+          // F-01: el monto de la reserva (politica ADM-03) no puede superar la
+          // garantia del vehiculo cotizado. Se valida ANTES de transicionar la
+          // consulta: si falla, la consulta sigue COTIZADA y no se crea reserva.
+          const vehicle = await this.reservations.findVehicleById(quotation.vehicleId);
+          assertReservationWithinGuarantee(depositPolicy.amount, vehicle?.depositMinimum);
 
-        // Regla: Bloqueo de vehículo por pendientes operativos o incidentes graves
-        const opCheck = await this.availabilityService.checkAvailability(quotation.vehicleId);
-        if (!opCheck.available) {
-          throw new UnprocessableEntityException({
-            code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
-            detail: opCheck.primaryMessage,
-            data: {
-              vehicleId: quotation.vehicleId,
-              blockingReasons: opCheck.blockingReasons,
-              incidentId: opCheck.blockingIncidentId,
+          // Regla: Bloqueo de vehículo por pendientes operativos o incidentes graves
+          const opCheck = await this.availabilityService.checkAvailability(quotation.vehicleId);
+          if (!opCheck.available) {
+            throw new UnprocessableEntityException({
+              code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+              detail: opCheck.primaryMessage,
+              data: {
+                vehicleId: quotation.vehicleId,
+                blockingReasons: opCheck.blockingReasons,
+                incidentId: opCheck.blockingIncidentId,
+              },
+            });
+          }
+
+          const startAt = command.startAt;
+          const endAt = new Date(startAt.getTime() + quotation.estimatedDays * MS_PER_DAY);
+          assertValidReservationPeriod(startAt, endAt);
+
+          const converted = await this.inquiries.convertToReservation(
+            {
+              id: command.id,
+              ...scope,
+              expectedVersion: command.expectedVersion,
+              interaction: { channel: current.channel, outcome: 'CONVERTIDA_A_RESERVA', note: `Reserva ${startAt.toISOString()}` },
             },
-          });
-        }
+            ['COTIZADA'],
+            tx,
+          );
 
-        const startAt = command.startAt;
-        const endAt = new Date(startAt.getTime() + quotation.estimatedDays * MS_PER_DAY);
-        assertValidReservationPeriod(startAt, endAt);
-
-        const converted = await this.inquiries.convertToReservation(
-          {
-            id: command.id,
-            ...scope,
-            expectedVersion: command.expectedVersion,
-            interaction: { channel: current.channel, outcome: 'CONVERTIDA_A_RESERVA', note: `Reserva ${startAt.toISOString()}` },
-          },
-          ['COTIZADA'],
-          tx,
-        );
-
-        const reservation = await this.reservations.create(
-          {
-            organizationId: scope.organizationId,
-            operatingCompanyId: scope.operatingCompanyId,
-            branchId: scope.branchId,
-            inquiryId: command.id,
-            customerId: current.customerId!,
-            vehicleId: quotation.vehicleId,
-            channelMode: command.channelMode,
-            canComeToOffice: command.canComeToOffice,
-            customerLocation: command.customerLocation,
-            startAt,
-            endAt,
-            requiredPaymentAmount: depositPolicy.amount,
-            currency: depositPolicy.currency,
-            paymentPolicyVersion: depositPolicy.version,
-            createdBy: command.firebaseUid,
-          },
-          tx,
-        );
-
-        await this.auditRepository.recordInquiryEvent(
-          {
-            organizationId: scope.organizationId,
-            actorUserId: command.firebaseUid,
-            inquiryId: converted.id,
-            action: 'INQUIRY_CONVERTED_TO_RESERVATION',
-            changes: {
-              reservationId: reservation.id,
-              quotationId: quotation.id,
-              vehicleId: quotation.vehicleId,
-              startAt,
-              endAt,
-            },
-          },
-          tx,
-        );
-
-        await this.outboxRepository.publish(
-          {
-            aggregateType: 'Reservation',
-            aggregateId: reservation.id,
-            eventType: 'ReservationCreated',
-            payload: {
+          const reservation = await this.reservations.create(
+            {
               organizationId: scope.organizationId,
               operatingCompanyId: scope.operatingCompanyId,
               branchId: scope.branchId,
-              customerId: reservation.customerId,
-              vehicleId: reservation.vehicleId,
               inquiryId: command.id,
+              customerId: current.customerId!,
+              vehicleId: quotation.vehicleId,
+              channelMode: command.channelMode,
+              canComeToOffice: command.canComeToOffice,
+              customerLocation: command.customerLocation,
               startAt,
               endAt,
+              requiredPaymentAmount: depositPolicy.amount,
+              currency: depositPolicy.currency,
+              paymentPolicyVersion: depositPolicy.version,
               createdBy: command.firebaseUid,
             },
-          },
-          tx,
-        );
+            tx,
+          );
 
-        // P-07: ConsultaConvertida.v1 (mismo evento y forma que publica rentals/create-rental) en la misma tx.
-        await this.outboxRepository.publish(
-          {
-            aggregateType: 'inquiry',
-            aggregateId: converted.id,
-            eventType: 'ConsultaConvertida.v1',
-            payload: {
-              inquiryId: converted.id,
+          await this.auditRepository.recordInquiryEvent(
+            {
               organizationId: scope.organizationId,
-              operatingCompanyId: scope.operatingCompanyId,
-              branchId: scope.branchId,
-              target: 'RESERVATION',
-              reservationId: reservation.id,
-              quotationId: quotation.id,
-              convertedBy: command.firebaseUid,
+              actorUserId: command.firebaseUid,
+              inquiryId: converted.id,
+              action: 'INQUIRY_CONVERTED_TO_RESERVATION',
+              changes: {
+                reservationId: reservation.id,
+                quotationId: quotation.id,
+                vehicleId: quotation.vehicleId,
+                startAt,
+                endAt,
+              },
             },
-          },
-          tx,
-        );
+            tx,
+          );
 
-        return { inquiry: converted, reservation };
-      },
-      { isolationLevel: 'Serializable' },
-    );
+          await this.outboxRepository.publish(
+            {
+              aggregateType: 'Reservation',
+              aggregateId: reservation.id,
+              eventType: 'ReservationCreated',
+              payload: {
+                organizationId: scope.organizationId,
+                operatingCompanyId: scope.operatingCompanyId,
+                branchId: scope.branchId,
+                customerId: reservation.customerId,
+                vehicleId: reservation.vehicleId,
+                inquiryId: command.id,
+                startAt,
+                endAt,
+                createdBy: command.firebaseUid,
+              },
+            },
+            tx,
+          );
+
+          // P-07: ConsultaConvertida.v1 (mismo evento y forma que publica rentals/create-rental) en la misma tx.
+          await this.outboxRepository.publish(
+            {
+              aggregateType: 'inquiry',
+              aggregateId: converted.id,
+              eventType: 'ConsultaConvertida.v1',
+              payload: {
+                inquiryId: converted.id,
+                organizationId: scope.organizationId,
+                operatingCompanyId: scope.operatingCompanyId,
+                branchId: scope.branchId,
+                target: 'RESERVATION',
+                reservationId: reservation.id,
+                quotationId: quotation.id,
+                convertedBy: command.firebaseUid,
+              },
+            },
+            tx,
+          );
+
+          return { inquiry: converted, reservation };
+        },
+        { isolationLevel: 'Serializable' },
+      );
+    } catch (error: unknown) {
+      const err = error as { code?: string; meta?: { target?: unknown } };
+      if (err?.code === 'P2034') {
+        throw new InquiryAlreadyConvertedError();
+      }
+      if (err?.code === 'P2002') {
+        const target = err.meta?.target;
+        const targets = Array.isArray(target)
+          ? target.map(String)
+          : typeof target === 'string'
+            ? [target]
+            : [];
+        const isTargetInquiryId = targets.some((t) =>
+          t.includes('inquiry_id') || t.includes('inquiryId') || t.includes('reservations_inquiry_id_key'),
+        );
+        if (isTargetInquiryId) {
+          throw new InquiryAlreadyConvertedError();
+        }
+      }
+      throw error;
+    }
   }
 
   private assertConvertible(inquiry: InquiryRecord): void {

@@ -146,6 +146,7 @@ export class PrismaReturnRepository implements ReturnRepositoryPort {
         receivedAt: input.receivedAt,
         inspectedAt: input.inspectedAt,
         closedAt: input.closedAt,
+        closedBy: input.closedBy,
         finalSettlementAmount: input.finalSettlementAmount,
         notes: input.notes,
         updatedBy: input.updatedBy,

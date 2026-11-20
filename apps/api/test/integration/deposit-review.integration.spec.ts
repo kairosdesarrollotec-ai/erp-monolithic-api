@@ -153,4 +153,37 @@ describe('DepositReview — unicidad y aislamiento multiempresa (Postgres real)'
     expect(await prisma.depositManualDeduction.count({ where: { returnId: returnB } })).toBe(0);
     expect(await prisma.depositReview.count({ where: { returnId: returnA } })).toBe(1);
   });
+
+  it('Fase 2 Ítem D: el repositorio de devoluciones persiste closed_by y closed_at al actualizar el cierre', async () => {
+    const ps = prisma as unknown as PrismaService;
+    const repo = new PrismaReturnRepository(
+      ps,
+      new PrismaReturnDamagePersistence(ps),
+      new PrismaImmobilizationChargePersistence(ps),
+      new PrismaReturnEvidencePersistence(ps),
+    );
+
+    const now = new Date('2026-11-10T12:00:00.000Z');
+    const updated = await repo.update({
+      id: returnA,
+      scope: scopeA,
+      expectedVersion: 1,
+      status: 'CERRADA',
+      closedAt: now,
+      closedBy: UID_A,
+      updatedBy: UID_A,
+    });
+
+    expect(updated.closedBy).toBe(UID_A);
+    expect(updated.closedAt).toEqual(now);
+
+    // Verificar persistencia directa en PostgreSQL
+    const raw = await prisma.rentalReturn.findUnique({
+      where: { id: returnA },
+      select: { closedAt: true, closedBy: true, status: true },
+    });
+    expect(raw?.status).toBe('CERRADA');
+    expect(raw?.closedBy).toBe(UID_A);
+    expect(raw?.closedAt).toEqual(now);
+  });
 });

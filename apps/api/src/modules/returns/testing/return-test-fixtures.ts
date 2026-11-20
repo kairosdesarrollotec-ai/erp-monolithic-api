@@ -74,6 +74,7 @@ export function buildReturnRecord(overrides: Partial<ReturnRecord> = {}): Return
     receivedAt: null,
     inspectedAt: null,
     closedAt: null,
+    closedBy: null,
     finalSettlementAmount: null,
     notes: null,
     createdAt: new Date('2026-10-05T09:00:00.000Z'),
