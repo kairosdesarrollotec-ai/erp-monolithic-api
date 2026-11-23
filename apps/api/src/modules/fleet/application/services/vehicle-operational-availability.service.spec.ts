@@ -193,4 +193,36 @@ describe('VehicleOperationalAvailabilityService', () => {
     expect(result.available).toBe(false);
     expect(result.blockingReasons.some(r => r.includes('Formato 03 (FITVM) sin registrar desde'))).toBe(true);
   });
+
+  it('combines multiple blocking reasons in primaryMessage joined by "; "', async () => {
+    const prisma = createMocks();
+    prisma.vehicle.findUnique.mockResolvedValue({
+      id: 'veh-1',
+      createdAt: new Date('2026-10-01T10:00:00Z'),
+      status: 'AVAILABLE',
+    });
+    // Formato 05 pendiente
+    prisma.vehicleOperationalRecord.findFirst
+      .mockResolvedValueOnce({
+        id: 'rio-1',
+        observations: 'Luces quemadas',
+        performedAt: new Date('2026-11-18T10:00:00Z'),
+      })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+
+    // Open FIVI overdue
+    prisma.vehicleFormatReminder.findFirst
+      .mockResolvedValueOnce({ dueDate: new Date('2026-11-15T04:59:59.999Z') })
+      .mockResolvedValueOnce(null);
+
+    const service = new VehicleOperationalAvailabilityService(prisma as any, clock);
+    const result = await service.checkAvailability('veh-1');
+
+    expect(result.available).toBe(false);
+    expect(result.blockingReasons.length).toBeGreaterThanOrEqual(2);
+    expect(result.primaryMessage).toContain('Formato 05 (RIO) con observación pendiente');
+    expect(result.primaryMessage).toContain('Formato 01 (FIVI) vencido desde');
+    expect(result.primaryMessage).toContain('; ');
+  });
 });

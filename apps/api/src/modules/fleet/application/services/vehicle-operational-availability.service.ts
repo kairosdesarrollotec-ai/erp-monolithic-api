@@ -153,7 +153,7 @@ export class VehicleOperationalAvailabilityService {
       blockingReasons,
       warnings,
       blockingIncidentId,
-      primaryMessage: blockingReasons.length > 0 ? blockingReasons[0] : undefined,
+      primaryMessage: blockingReasons.length > 0 ? blockingReasons.join('; ') : undefined,
     };
   }
 }

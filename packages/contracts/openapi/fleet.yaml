@@ -1000,6 +1000,18 @@ components:
         photoUrl:
           type: string
           nullable: true
+        operationalAvailable:
+          type: boolean
+          description: Indica si el vehículo está disponible operativamente (sin incidencias graves ni formatos vencidos).
+        operationalBlockReason:
+          type: string
+          nullable: true
+          description: Motivo de bloqueo operativo si operationalAvailable es false.
+        blockingIncidentId:
+          type: string
+          format: uuid
+          nullable: true
+          description: ID de la incidencia grave bloqueante, si aplica.
         createdAt:
           type: string
           format: date-time
@@ -1033,6 +1045,13 @@ components:
           type: string
           enum: [COMMITMENT, RESERVATION]
           description: COMMITMENT = alquiler o reserva confirmada (vehicle_commitments); RESERVATION = reserva no terminal.
+        reason:
+          type: string
+          description: Motivo por el cual no está disponible en la ventana o por pendientes operativos.
+        blockingIncidentId:
+          type: string
+          format: uuid
+          description: ID del incidente grave bloqueante, si aplica.
 
     ListVehiclesResponse:
       type: object

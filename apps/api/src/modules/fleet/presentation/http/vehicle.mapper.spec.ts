@@ -90,4 +90,19 @@ describe('toVehicleResponse - availability', () => {
       conflictSource: 'RESERVATION',
     });
   });
+
+  it('incluye operationalAvailable, operationalBlockReason y availability.reason cuando existen', () => {
+    const res = toVehicleResponse({
+      ...base,
+      operationalAvailable: false,
+      operationalBlockReason: 'Formato 01 vencido',
+      availability: {
+        available: false,
+        reason: 'Formato 01 vencido',
+      },
+    });
+    expect(res.operationalAvailable).toBe(false);
+    expect(res.operationalBlockReason).toBe('Formato 01 vencido');
+    expect(res.availability?.reason).toBe('Formato 01 vencido');
+  });
 });

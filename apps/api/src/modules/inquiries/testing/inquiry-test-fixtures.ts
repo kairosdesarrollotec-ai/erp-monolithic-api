@@ -95,6 +95,7 @@ export function buildInquiryRepository(existing: InquiryRecord | null = buildInq
       countryEntryDate: null,
     }),
     findCustomerByPhone: jest.fn().mockResolvedValue(null),
+    findCustomerByDocument: jest.fn().mockResolvedValue(null),
     createCustomer: jest.fn().mockResolvedValue({
       id: 'cust-new',
       organizationId: ORG,
