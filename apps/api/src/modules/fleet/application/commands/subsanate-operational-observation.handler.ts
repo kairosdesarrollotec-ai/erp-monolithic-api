@@ -112,10 +112,10 @@ export class SubsanateOperationalObservationHandler {
       vehicleId: record.vehicleId,
       action: 'OPERATIONAL_OBSERVATION_SUBSANATED',
       changes: {
-        detail: `Observación de Formato 05 (RIO) subsanada por ${actorDisplayName}: ${subsanacionAction}`,
-        recordId: record.id,
+        detail: subsanacionAction
+          ? `Observación de Formato 05 (RIO) subsanada · ${subsanacionAction}`
+          : 'Observación de Formato 05 (RIO) subsanada',
         subsanacionAction,
-        subsanatedBy: command.firebaseUid,
         subsanatedByName: actorDisplayName,
         subsanatedAt: now.toISOString(),
       },

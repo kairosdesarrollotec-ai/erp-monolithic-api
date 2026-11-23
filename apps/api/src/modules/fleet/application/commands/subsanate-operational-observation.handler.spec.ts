@@ -74,10 +74,8 @@ describe('SubsanateOperationalObservationHandler', () => {
       vehicleId: 'veh-1',
       action: 'OPERATIONAL_OBSERVATION_SUBSANATED',
       changes: {
-        detail: 'Observación de Formato 05 (RIO) subsanada por Carlos Gerente: Se envió al taller autorizado y se reparó la fisura',
-        recordId: 'rec-rio-1',
+        detail: 'Observación de Formato 05 (RIO) subsanada · Se envió al taller autorizado y se reparó la fisura',
         subsanacionAction: 'Se envió al taller autorizado y se reparó la fisura',
-        subsanatedBy: 'uid-gerente',
         subsanatedByName: 'Carlos Gerente',
         subsanatedAt: clock.now().toISOString(),
       },
@@ -105,7 +103,7 @@ describe('SubsanateOperationalObservationHandler', () => {
     expect(auditMock.recordFleetEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         changes: expect.objectContaining({
-          detail: 'Observación de Formato 05 (RIO) subsanada por Ana Administradora: Subsanado por administración de plataforma',
+          detail: 'Observación de Formato 05 (RIO) subsanada · Subsanado por administración de plataforma',
         }),
       }),
     );
