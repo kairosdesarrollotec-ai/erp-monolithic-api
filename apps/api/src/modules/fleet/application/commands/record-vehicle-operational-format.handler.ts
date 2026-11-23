@@ -20,6 +20,7 @@ export interface VehicleOperationalRecordResult {
   observationStatus?: string | null;
   subsanacionAction?: string | null;
   subsanatedBy?: string | null;
+  subsanatedByName?: string | null;
   subsanatedAt?: Date | null;
   performedBy: string;
   performedAt: Date;
@@ -69,8 +70,29 @@ export class RecordVehicleOperationalFormatHandler {
     const performedAt = command.performedAt ?? now;
 
     const isRio = command.formatType === 'FORMATO_05_RIO';
-    const hasObservation = Boolean(command.observations && command.observations.trim().length > 0);
-    const observationStatus = isRio && hasObservation ? 'PENDIENTE' : null;
+    const rawData = (command.data ?? {}) as Record<string, unknown>;
+    const rioDesc = (typeof rawData.descripcion === 'string' && rawData.descripcion.trim()) || null;
+    const finalObservations = command.observations?.trim() || rioDesc || null;
+
+    let observationStatus: string | null = null;
+    let subsanatedBy: string | null = null;
+    let subsanatedByName: string | null = null;
+    let subsanatedAt: Date | null = null;
+    let subsanacionAction: string | null = null;
+
+    if (isRio) {
+      const isSubsanated = String(rawData.subsanacion ?? '').toUpperCase() === 'SI';
+      const hasObservation = Boolean(finalObservations || String(rawData.subsanacion ?? '').toUpperCase() === 'NO');
+      if (isSubsanated) {
+        observationStatus = 'SUBSANADA';
+        subsanatedBy = command.firebaseUid;
+        subsanatedByName = command.performedBy;
+        subsanatedAt = rawData.fechaSubsanacion ? new Date(String(rawData.fechaSubsanacion)) : performedAt;
+        subsanacionAction = (typeof rawData.sugerencia === 'string' && rawData.sugerencia.trim()) || 'Subsanado al registro';
+      } else if (hasObservation) {
+        observationStatus = 'PENDIENTE';
+      }
+    }
 
     const result = await this.prisma.$transaction(async (tx) => {
       const record = await tx.vehicleOperationalRecord.create({
@@ -85,8 +107,12 @@ export class RecordVehicleOperationalFormatHandler {
           odometerKm: command.odometerKm ?? null,
           fuelLevelLines: command.fuelLevelLines ?? null,
           data: (command.data ?? {}) as Prisma.InputJsonValue,
-          observations: command.observations ?? null,
+          observations: finalObservations,
           observationStatus,
+          subsanatedBy,
+          subsanatedByName,
+          subsanatedAt,
+          subsanacionAction,
           performedBy: command.performedBy,
           performedAt,
         },
@@ -140,6 +166,7 @@ export class RecordVehicleOperationalFormatHandler {
       observationStatus: result.observationStatus,
       subsanacionAction: result.subsanacionAction,
       subsanatedBy: result.subsanatedBy,
+      subsanatedByName: result.subsanatedByName,
       subsanatedAt: result.subsanatedAt,
       performedBy: result.performedBy,
       performedAt: result.performedAt,
