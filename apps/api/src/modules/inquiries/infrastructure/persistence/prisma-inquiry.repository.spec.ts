@@ -33,6 +33,22 @@ describe('PrismaInquiryRepository', () => {
 
       expect(findMany.mock.calls[0][0].where.AND).toEqual([]);
     });
+
+    it('findCustomerByDocument busca cliente por tipo, numero y operatingCompanyId', async () => {
+      const findFirst = jest.fn().mockResolvedValue({ id: 'c-1', fullName: 'Pedro' });
+      const repo = new PrismaInquiryRepository({ customer: { findFirst } } as any);
+
+      const res = await repo.findCustomerByDocument('DNI', '12345678', 'company-1');
+      expect(findFirst).toHaveBeenCalledWith({
+        where: {
+          operatingCompanyId: 'company-1',
+          documentType: 'DNI',
+          documentNumber: '12345678',
+        },
+        select: expect.objectContaining({ id: true, status: true }),
+      });
+      expect(res).toEqual({ id: 'c-1', fullName: 'Pedro' });
+    });
   });
 
   describe('quote', () => {

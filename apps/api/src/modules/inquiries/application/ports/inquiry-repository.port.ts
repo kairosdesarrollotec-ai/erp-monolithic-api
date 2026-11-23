@@ -219,6 +219,11 @@ export abstract class InquiryRepositoryPort {
 
   abstract findCustomerById(id: string): Promise<CustomerRecord | null>;
   abstract findCustomerByPhone(phone: string, operatingCompanyId: string): Promise<CustomerRecord | null>;
+  abstract findCustomerByDocument(
+    documentType: string,
+    documentNumber: string,
+    operatingCompanyId: string,
+  ): Promise<CustomerRecord | null>;
   abstract createCustomer(input: CreateCustomerInput): Promise<CustomerRecord>;
 
   abstract quote(input: QuoteInquiryInput, fromStatuses: InquiryStatus[]): Promise<InquiryRecord>;

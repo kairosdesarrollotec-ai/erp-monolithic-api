@@ -296,6 +296,29 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
     });
   }
 
+  async findCustomerByDocument(
+    documentType: string,
+    documentNumber: string,
+    operatingCompanyId: string,
+  ): Promise<CustomerRecord | null> {
+    return this.prisma.customer.findFirst({
+      where: {
+        operatingCompanyId,
+        documentType,
+        documentNumber,
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        operatingCompanyId: true,
+        fullName: true,
+        nationality: true,
+        countryEntryDate: true,
+        status: true,
+      },
+    });
+  }
+
   async createCustomer(input: CreateCustomerInput): Promise<CustomerRecord> {
     const { randomUUID } = await import('crypto');
     const created = await this.prisma.customer.create({

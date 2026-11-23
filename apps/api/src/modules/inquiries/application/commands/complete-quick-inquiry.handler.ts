@@ -107,16 +107,29 @@ export class CompleteQuickInquiryHandler {
       customerId = customer.id;
     } else {
       const prospect = command.prospect!;
-      const created = await this.inquiries.createCustomer({
-        organizationId: context.organizationId,
-        operatingCompanyId: context.companyId,
-        fullName: prospect.fullName.trim(),
-        documentType: prospect.documentType,
-        documentNumber: prospect.documentNumber,
-        nationality: prospect.nationality,
-        countryEntryDate: prospect.countryEntryDate,
-      });
-      customerId = created.id;
+      const existingCustomer = await this.inquiries.findCustomerByDocument(
+        prospect.documentType,
+        prospect.documentNumber,
+        context.companyId,
+      );
+
+      if (existingCustomer) {
+        if (existingCustomer.status === 'ROJO') {
+          throw new InquiryCustomerRedError();
+        }
+        customerId = existingCustomer.id;
+      } else {
+        const created = await this.inquiries.createCustomer({
+          organizationId: context.organizationId,
+          operatingCompanyId: context.companyId,
+          fullName: prospect.fullName.trim(),
+          documentType: prospect.documentType,
+          documentNumber: prospect.documentNumber,
+          nationality: prospect.nationality,
+          countryEntryDate: prospect.countryEntryDate,
+        });
+        customerId = created.id;
+      }
     }
 
     const now = this.clock.now();

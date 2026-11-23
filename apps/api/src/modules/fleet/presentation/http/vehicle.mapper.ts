@@ -8,11 +8,17 @@ export function toAvailabilityResponse(availability: VehicleAvailability): Vehic
     conflictFrom: availability.conflictFrom?.toISOString(),
     conflictTo: availability.conflictTo?.toISOString(),
     conflictSource: availability.conflictSource,
+    reason: availability.reason,
+    blockingIncidentId: availability.blockingIncidentId,
   };
 }
 
 export function toVehicleResponse(vehicle: FleetVehicle | FleetVehicleWithAvailability): VehicleResponse {
   const availability = 'availability' in vehicle ? vehicle.availability : undefined;
+  const withAvail = vehicle as FleetVehicleWithAvailability;
+  const operationalAvailable = 'operationalAvailable' in vehicle ? withAvail.operationalAvailable : undefined;
+  const operationalBlockReason = 'operationalBlockReason' in vehicle ? withAvail.operationalBlockReason : undefined;
+  const blockingIncidentId = 'blockingIncidentId' in vehicle ? withAvail.blockingIncidentId : undefined;
   return {
     id: vehicle.id,
     organizationId: vehicle.organizationId,
@@ -36,6 +42,9 @@ export function toVehicleResponse(vehicle: FleetVehicle | FleetVehicleWithAvaila
     ratePlus: vehicle.ratePlus ?? null,
     rateLibre: vehicle.rateLibre ?? null,
     fuelPenaltyPerLine: vehicle.fuelPenaltyPerLine ?? null,
+    operationalAvailable,
+    operationalBlockReason,
+    blockingIncidentId,
     createdAt: vehicle.createdAt.toISOString(),
     updatedAt: vehicle.updatedAt.toISOString(),
     ...(availability ? { availability: toAvailabilityResponse(availability) } : {}),

@@ -198,6 +198,7 @@ describe('CompleteQuickInquiryHandler (Fase 2 Ítem F)', () => {
         status: 'SOLO_PRECIO',
         version: 1,
       }),
+      findCustomerByDocument: jest.fn().mockResolvedValue(null),
       createCustomer: jest.fn().mockResolvedValue({
         id: 'cust-new',
         organizationId: ORG,
@@ -234,5 +235,91 @@ describe('CompleteQuickInquiryHandler (Fase 2 Ítem F)', () => {
     expect(inquiries.completeQuick).toHaveBeenCalledWith(
       expect.objectContaining({ customerId: 'cust-new' }),
     );
+  });
+
+  it('si el prospecto ya existe como cliente por documento y está activo, vincula el cliente existente sin crear uno nuevo', async () => {
+    const inquiries = {
+      findById: jest.fn().mockResolvedValue({
+        id: 'inq-quick-3',
+        status: 'SOLO_PRECIO',
+        version: 1,
+      }),
+      findCustomerByDocument: jest.fn().mockResolvedValue({
+        id: 'cust-existing-1',
+        organizationId: ORG,
+        operatingCompanyId: COMPANY,
+        status: 'NORMAL',
+      }),
+      createCustomer: jest.fn(),
+      completeQuick: jest.fn().mockResolvedValue({
+        id: 'inq-quick-3',
+        status: 'REGISTRADA',
+        customerId: 'cust-existing-1',
+      }),
+    } as any;
+
+    const handler = new CompleteQuickInquiryHandler(inquiries, workContext, matrixAuth, clock);
+    const command = new CompleteQuickInquiryCommand(
+      UID,
+      COMPANY,
+      BRANCH,
+      'inq-quick-3',
+      1,
+      { destination: 'Ayacucho', estimatedDays: 4 },
+      undefined,
+      {
+        fullName: 'Juan Existente',
+        documentType: 'DNI',
+        documentNumber: '87654321',
+        nationality: 'PERUANO',
+      },
+    );
+
+    const res = await handler.execute(command);
+    expect(res.id).toBe('inq-quick-3');
+    expect(inquiries.findCustomerByDocument).toHaveBeenCalledWith('DNI', '87654321', COMPANY);
+    expect(inquiries.createCustomer).not.toHaveBeenCalled();
+    expect(inquiries.completeQuick).toHaveBeenCalledWith(
+      expect.objectContaining({ customerId: 'cust-existing-1' }),
+    );
+  });
+
+  it('si el prospecto ya existe como cliente por documento y está en ROJO, rechaza con 422 CUSTOMER_BLOCKED', async () => {
+    const inquiries = {
+      findById: jest.fn().mockResolvedValue({
+        id: 'inq-quick-4',
+        status: 'SOLO_PRECIO',
+        version: 1,
+      }),
+      findCustomerByDocument: jest.fn().mockResolvedValue({
+        id: 'cust-existing-rojo',
+        organizationId: ORG,
+        operatingCompanyId: COMPANY,
+        status: 'ROJO',
+      }),
+      createCustomer: jest.fn(),
+      completeQuick: jest.fn(),
+    } as any;
+
+    const handler = new CompleteQuickInquiryHandler(inquiries, workContext, matrixAuth, clock);
+    const command = new CompleteQuickInquiryCommand(
+      UID,
+      COMPANY,
+      BRANCH,
+      'inq-quick-4',
+      1,
+      { destination: 'Ayacucho', estimatedDays: 4 },
+      undefined,
+      {
+        fullName: 'Malo Maloso',
+        documentType: 'DNI',
+        documentNumber: '99999999',
+        nationality: 'PERUANO',
+      },
+    );
+
+    await expect(handler.execute(command)).rejects.toBeInstanceOf(InquiryCustomerRedError);
+    expect(inquiries.createCustomer).not.toHaveBeenCalled();
+    expect(inquiries.completeQuick).not.toHaveBeenCalled();
   });
 });

@@ -161,5 +161,49 @@ describe('ListVehiclesHandler', () => {
       expect((error as BadRequestException).getResponse()).toMatchObject({ code: 'INVALID_AVAILABILITY_WINDOW' });
       expect(repository.list).not.toHaveBeenCalled();
     });
+
+    it('evalúa la disponibilidad operativa y marca operationalAvailable: false y operationalBlockReason cuando el vehículo tiene bloqueos', async () => {
+      const vehicle = buildFleetVehicle({ id: 'veh-bloqueado' });
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService();
+      const operationalAvailability = {
+        checkAvailability: jest.fn().mockResolvedValue({
+          available: false,
+          blockingReasons: ['No disponible: Formato 01 (FIVI) vencido desde 20/11/2026'],
+          warnings: [],
+          primaryMessage: 'No disponible: Formato 01 (FIVI) vencido desde 20/11/2026',
+        }),
+      } as any;
+      const handler = new ListVehiclesHandler(repository, access, operationalAvailability);
+      const query = new ListVehiclesQuery('uid-1', COMPANY, BRANCH, undefined, undefined, undefined, 50, 0);
+
+      const result = await handler.execute(query);
+
+      expect(operationalAvailability.checkAvailability).toHaveBeenCalledWith('veh-bloqueado');
+      expect(result.items[0].operationalAvailable).toBe(false);
+      expect(result.items[0].operationalBlockReason).toBe('No disponible: Formato 01 (FIVI) vencido desde 20/11/2026');
+    });
+
+    it('cuando se envían fechas y el vehículo tiene bloqueo operativo, availability.available es false y reason indica el motivo', async () => {
+      const vehicle = buildFleetVehicle({ id: 'veh-bloqueado' });
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService();
+      const operationalAvailability = {
+        checkAvailability: jest.fn().mockResolvedValue({
+          available: false,
+          blockingReasons: ['No disponible: Formato 01 (FIVI) vencido desde 20/11/2026'],
+          warnings: [],
+          primaryMessage: 'No disponible: Formato 01 (FIVI) vencido desde 20/11/2026',
+        }),
+      } as any;
+      const handler = new ListVehiclesHandler(repository, access, operationalAvailability);
+      const query = new ListVehiclesQuery('uid-1', COMPANY, BRANCH, undefined, undefined, undefined, 50, 0, FROM, TO);
+
+      const result = await handler.execute(query);
+
+      expect(result.items[0].operationalAvailable).toBe(false);
+      expect(result.items[0].availability?.available).toBe(false);
+      expect(result.items[0].availability?.reason).toBe('No disponible: Formato 01 (FIVI) vencido desde 20/11/2026');
+    });
   });
 });

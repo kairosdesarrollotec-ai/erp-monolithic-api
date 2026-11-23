@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { parseBusinessInstant } from '../../../../common/time/lima-time';
 import { ListVehiclesQuery } from './list-vehicles.query';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { FleetVehicleWithAvailability } from '../../domain/vehicle';
+import { VehicleOperationalAvailabilityService } from '../services/vehicle-operational-availability.service';
 
 /**
  * availableFrom/availableTo: ambos o ninguno, ISO 8601 (date o date-time),
@@ -43,6 +44,7 @@ export class ListVehiclesHandler {
   constructor(
     private readonly vehicles: FleetVehicleRepositoryPort,
     private readonly access: FleetAccessService,
+    @Optional() private readonly operationalAvailability?: VehicleOperationalAvailabilityService,
   ) {}
 
   async execute(query: ListVehiclesQuery): Promise<{ items: FleetVehicleWithAvailability[]; total: number }> {
@@ -64,7 +66,24 @@ export class ListVehiclesHandler {
       offset: Math.max(query.offset, 0),
     });
 
-    if (!window) return result;
+    const opChecks = this.operationalAvailability
+      ? await Promise.all(result.items.map((v) => this.operationalAvailability!.checkAvailability(v.id)))
+      : result.items.map(() => ({ available: true, blockingReasons: [] as string[], warnings: [] as string[], primaryMessage: undefined, blockingIncidentId: undefined }));
+
+    if (!window) {
+      return {
+        total: result.total,
+        items: result.items.map((v, i) => {
+          const op = opChecks[i];
+          return {
+            ...v,
+            operationalAvailable: op.available,
+            operationalBlockReason: op.available ? null : (op.primaryMessage ?? null),
+            blockingIncidentId: op.blockingIncidentId,
+          };
+        }),
+      };
+    }
 
     // Una query por fuente para toda la pagina (sin N+1).
     const conflicts = await this.vehicles.findConflicts(
@@ -74,13 +93,27 @@ export class ListVehiclesHandler {
     );
     return {
       total: result.total,
-      items: result.items.map((v) => {
+      items: result.items.map((v, i) => {
         const c = conflicts.get(v.id);
+        const op = opChecks[i];
+        const isAvailable = !c && op.available;
+        const reason = !op.available
+          ? op.primaryMessage
+          : c
+            ? undefined
+            : undefined;
+
         return {
           ...v,
-          availability: c
-            ? { available: false, conflictFrom: c.from, conflictTo: c.to, conflictSource: c.source }
-            : { available: true },
+          operationalAvailable: op.available,
+          operationalBlockReason: op.available ? null : (op.primaryMessage ?? null),
+          blockingIncidentId: op.blockingIncidentId,
+          availability: {
+            available: isAvailable,
+            ...(c ? { conflictFrom: c.from, conflictTo: c.to, conflictSource: c.source } : {}),
+            ...(reason ? { reason } : {}),
+            ...(op.blockingIncidentId ? { blockingIncidentId: op.blockingIncidentId } : {}),
+          },
         };
       }),
     };
