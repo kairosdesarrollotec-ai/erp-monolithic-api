@@ -5,5 +5,7 @@ export class VoidExpenseCommand {
     public readonly companyId: string,
     public readonly ifMatchVersion: number,
     public readonly reason: string,
+    public readonly actorName?: string | null,
+    public readonly actorEmail?: string | null,
   ) {}
 }

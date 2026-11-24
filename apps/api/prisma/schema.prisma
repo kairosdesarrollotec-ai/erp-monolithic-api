@@ -2701,11 +2701,14 @@ model Expense {
   status                 String    @default("ACTIVE") @db.VarChar(20)
   voidedAt               DateTime? @map("voided_at") @db.Timestamptz(6)
   voidedBy               String?   @map("voided_by") @db.VarChar(128)
+  voidedByName           String?   @map("voided_by_name")
   voidReason             String?   @map("void_reason") @db.Text
   createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   createdBy              String    @map("created_by") @db.VarChar(128)
+  createdByName          String?   @map("created_by_name")
   updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedBy              String    @map("updated_by") @db.VarChar(128)
+  updatedByName          String?   @map("updated_by_name")
   version                Int       @default(1)
 
   operatingCompany Company         @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId], onDelete: Restrict)
