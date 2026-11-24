@@ -25,7 +25,7 @@ function mocks() {
     },
     reservation: { count: jest.fn().mockResolvedValue(0) },
     rentalReturn: { count: jest.fn().mockResolvedValue(0) },
-    vehicle: { count: jest.fn().mockResolvedValue(0) },
+    vehicle: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
     incident: { count: jest.fn().mockResolvedValue(0) },
     expense: { findMany: jest.fn().mockResolvedValue([]) },
     companyExpense: { findMany: jest.fn().mockResolvedValue([]) },
@@ -60,6 +60,9 @@ function createHandlers(
     expensesAggregator,
     revenueAggregator,
   );
+  const mockAvailability = {
+    checkAvailabilityBatch: jest.fn().mockResolvedValue(new Map()),
+  };
   const exportHandler = new ExportReportHandler(
     m.workContext as any,
     m.matrixAuth as any,
@@ -68,6 +71,7 @@ function createHandlers(
     mockVehicleMonthly,
     expensesAggregator,
     revenueAggregator,
+    mockAvailability as any,
   );
   return { financialHandler, exportHandler, expensesAggregator, revenueAggregator };
 }

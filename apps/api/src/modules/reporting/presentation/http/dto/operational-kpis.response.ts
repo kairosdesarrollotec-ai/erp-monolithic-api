@@ -12,6 +12,7 @@ export interface OperationalKpis {
   activeReservations: number;
   pendingReturns: number;
   availableVehicles: number;
+  blockedVehicles: number;
   openIncidents: number;
   fleetOccupancyRate: number;
   dailyRentals: DailyRentalEntry[];

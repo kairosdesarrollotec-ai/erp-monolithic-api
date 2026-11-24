@@ -2,6 +2,7 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { VehicleOperationalAvailabilityService } from '../../../fleet/application/services/vehicle-operational-availability.service';
 import { ExportReportQuery } from './export-report.query';
 import { validateDateRange } from './reporting.utils';
 import { toLimaDateString } from '../../../../common/time/lima-time';
@@ -36,6 +37,7 @@ export class ExportReportHandler {
     private readonly getVehicleMonthly: GetVehicleMonthlyHandler,
     private readonly expensesAggregator: FinancialExpensesAggregatorService,
     private readonly revenueAggregator: FinancialRevenueAggregatorService,
+    private readonly availabilityService: VehicleOperationalAvailabilityService,
   ) {}
 
   async execute(query: ExportReportQuery): Promise<ExportReportResult> {
@@ -136,7 +138,7 @@ export class ExportReportHandler {
         rentalsCount,
         activeReservations,
         pendingReturns,
-        availableVehicles,
+        availableCandidateVehicles,
         openIncidents,
       ] = await Promise.all([
         this.prisma.rental.count({
@@ -160,12 +162,13 @@ export class ExportReportHandler {
             status: { in: ['PROGRAMADA', 'RECEPCION_PROVISIONAL'] },
           },
         }),
-        this.prisma.vehicle.count({
+        this.prisma.vehicle.findMany({
           where: {
             operatingCompanyId,
             ...branchFilter,
             status: 'AVAILABLE',
           },
+          select: { id: true },
         }),
         this.prisma.incident.count({
           where: {
@@ -176,11 +179,25 @@ export class ExportReportHandler {
         }),
       ]);
 
+      const candidateIds = availableCandidateVehicles.map((v) => v.id);
+      const availabilityMap = await this.availabilityService.checkAvailabilityBatch(candidateIds);
+      let availableVehicles = 0;
+      let blockedVehicles = 0;
+      for (const v of availableCandidateVehicles) {
+        const check = availabilityMap.get(v.id);
+        if (check && check.available) {
+          availableVehicles++;
+        } else {
+          blockedVehicles++;
+        }
+      }
+
       const periodo = `${toLimaDateString(query.dateFrom)}_${toLimaDateString(query.dateTo)}`;
       rows.push(['Alquileres activos', String(rentalsCount), periodo, operatingCompanyId]);
       rows.push(['Reservas activas', String(activeReservations), periodo, operatingCompanyId]);
       rows.push(['Devoluciones pendientes', String(pendingReturns), periodo, operatingCompanyId]);
       rows.push(['Vehiculos disponibles', String(availableVehicles), periodo, operatingCompanyId]);
+      rows.push(['Vehiculos bloqueados por pendientes', String(blockedVehicles), periodo, operatingCompanyId]);
       rows.push(['Incidencias abiertas', String(openIncidents), periodo, operatingCompanyId]);
     }
 

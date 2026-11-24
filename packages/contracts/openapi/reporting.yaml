@@ -348,6 +348,7 @@ components:
             - activeReservations
             - pendingReturns
             - availableVehicles
+            - blockedVehicles
             - openIncidents
             - fleetOccupancyRate
           properties:
@@ -365,8 +366,12 @@ components:
               example: 7
             availableVehicles:
               type: integer
-              description: Vehículos en estado DISPONIBLE en la flota
+              description: Vehículos en estado DISPONIBLE y sin bloqueos operativos en la flota
               example: 14
+            blockedVehicles:
+              type: integer
+              description: Vehículos en estado AVAILABLE pero con observaciones operativas pendientes
+              example: 2
             openIncidents:
               type: integer
               description: Incidencias en estado abierto
