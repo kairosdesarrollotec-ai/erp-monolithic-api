@@ -41,4 +41,25 @@ describe('GetVehicleHandler', () => {
 
     await expect(handler.execute(query)).rejects.toThrow(NotFoundException);
   });
+
+  it('devuelve operationalAvailable = false y el motivo cuando el vehículo tiene Formato 05 pendiente', async () => {
+    const vehicle = buildFleetVehicle({ status: 'AVAILABLE' });
+    const repository = buildFleetVehicleRepository(vehicle);
+    const { access } = buildFleetAccessService();
+    const operationalAvailability = {
+      checkAvailability: jest.fn().mockResolvedValue({
+        available: false,
+        blockingReasons: ['Formato 05 RIO con observación pendiente de subsanar.'],
+        warnings: [],
+        primaryMessage: 'Formato 05 RIO con observación pendiente de subsanar.',
+      }),
+    };
+    const handler = new GetVehicleHandler(repository, access, operationalAvailability as any);
+
+    const query = new GetVehicleQuery('uid-1', 'veh-1', COMPANY, BRANCH);
+    const result = await handler.execute(query);
+
+    expect(result.operationalAvailable).toBe(false);
+    expect(result.operationalBlockReason).toBe('Formato 05 RIO con observación pendiente de subsanar.');
+  });
 });
