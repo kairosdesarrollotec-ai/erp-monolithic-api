@@ -205,5 +205,33 @@ describe('ListVehiclesHandler', () => {
       expect(result.items[0].availability?.available).toBe(false);
       expect(result.items[0].availability?.reason).toBe('No disponible: Formato 01 (FIVI) vencido desde 20/11/2026');
     });
+
+    it('utiliza checkAvailabilityBatch cuando está disponible para consultar el lote sin N+1', async () => {
+      const v1 = buildFleetVehicle({ id: 'veh-1' });
+      const v2 = buildFleetVehicle({ id: 'veh-2' });
+      const repository = {
+        list: jest.fn().mockResolvedValue({ items: [v1, v2], total: 2 }),
+        findConflicts: jest.fn().mockResolvedValue(new Map()),
+      } as any;
+      const { access } = buildFleetAccessService();
+      const batchMap = new Map([
+        ['veh-1', { available: true, blockingReasons: [], warnings: [] }],
+        ['veh-2', { available: false, blockingReasons: ['Formato vencido'], warnings: [], primaryMessage: 'Formato vencido' }],
+      ]);
+      const operationalAvailability = {
+        checkAvailabilityBatch: jest.fn().mockResolvedValue(batchMap),
+        checkAvailability: jest.fn(),
+      } as any;
+      const handler = new ListVehiclesHandler(repository, access, operationalAvailability);
+      const query = new ListVehiclesQuery('uid-1', COMPANY, BRANCH, undefined, undefined, undefined, 50, 0);
+
+      const result = await handler.execute(query);
+
+      expect(operationalAvailability.checkAvailabilityBatch).toHaveBeenCalledWith(['veh-1', 'veh-2']);
+      expect(operationalAvailability.checkAvailability).not.toHaveBeenCalled();
+      expect(result.items[0].operationalAvailable).toBe(true);
+      expect(result.items[1].operationalAvailable).toBe(false);
+      expect(result.items[1].operationalBlockReason).toBe('Formato vencido');
+    });
   });
 });

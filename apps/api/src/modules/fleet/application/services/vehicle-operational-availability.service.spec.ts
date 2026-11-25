@@ -225,4 +225,155 @@ describe('VehicleOperationalAvailabilityService', () => {
     expect(result.primaryMessage).toContain('Formato 01 (FIVI) vencido desde');
     expect(result.primaryMessage).toContain('; ');
   });
+
+  describe('checkAvailabilityBatch (Batching / Sin N+1)', () => {
+    const createBatchMocks = () => ({
+      vehicle: {
+        findMany: jest.fn(),
+      },
+      incident: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      vehicleOperationalRecord: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      vehicleFormatReminder: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    });
+
+    it('returns empty Map when empty array is passed without querying DB', async () => {
+      const prisma = createBatchMocks();
+      const service = new VehicleOperationalAvailabilityService(prisma as any, clock);
+      const result = await service.checkAvailabilityBatch([]);
+
+      expect(result.size).toBe(0);
+      expect(prisma.vehicle.findMany).not.toHaveBeenCalled();
+      expect(prisma.incident.findMany).not.toHaveBeenCalled();
+    });
+
+    it('marks non-existent vehicle as not found in batch', async () => {
+      const prisma = createBatchMocks();
+      prisma.vehicle.findMany.mockResolvedValue([]);
+
+      const service = new VehicleOperationalAvailabilityService(prisma as any, clock);
+      const result = await service.checkAvailabilityBatch(['veh-ghost']);
+
+      expect(result.size).toBe(1);
+      const check = result.get('veh-ghost')!;
+      expect(check.available).toBe(false);
+      expect(check.primaryMessage).toBe('Vehículo no encontrado.');
+    });
+
+    it('ejecuta exactamente un número fijo de queries a la base independientemente del tamaño del lote (1, 5, 20 vehículos)', async () => {
+      for (const count of [1, 5, 20]) {
+        const prisma = createBatchMocks();
+        const ids = Array.from({ length: count }, (_, i) => `veh-${i + 1}`);
+        prisma.vehicle.findMany.mockResolvedValue(
+          ids.map(id => ({ id, createdAt: new Date('2026-11-19T10:00:00Z'), status: 'AVAILABLE' })),
+        );
+        prisma.vehicleFormatReminder.findMany.mockResolvedValue(
+          ids.flatMap(id => [
+            { vehicleId: id, formatType: 'FORMATO_01_FIVI', dueDate: new Date('2026-11-21T04:59:59.999Z') },
+            { vehicleId: id, formatType: 'FORMATO_03_FITVM', dueDate: new Date('2026-12-19T04:59:59.999Z') },
+          ]),
+        );
+
+        const service = new VehicleOperationalAvailabilityService(prisma as any, clock);
+        const result = await service.checkAvailabilityBatch(ids);
+
+        expect(result.size).toBe(count);
+        // Debe ejecutar exactamente:
+        // 1 query a vehicle
+        // 1 query a incident
+        // 1 query a vehicleOperationalRecord (RIO)
+        // 1 query a vehicleFormatReminder (FIVI/FITVM)
+        // 1 query a vehicleOperationalRecord (formatos anteriores)
+        expect(prisma.vehicle.findMany).toHaveBeenCalledTimes(1);
+        expect(prisma.incident.findMany).toHaveBeenCalledTimes(1);
+        expect(prisma.vehicleOperationalRecord.findMany).toHaveBeenCalledTimes(2);
+        expect(prisma.vehicleFormatReminder.findMany).toHaveBeenCalledTimes(1);
+        const totalQueries =
+          prisma.vehicle.findMany.mock.calls.length +
+          prisma.incident.findMany.mock.calls.length +
+          prisma.vehicleOperationalRecord.findMany.mock.calls.length +
+          prisma.vehicleFormatReminder.findMany.mock.calls.length;
+        expect(totalQueries).toBe(5);
+      }
+    });
+
+    it('produce exactamente los mismos resultados y mensajes que la evaluación individual', async () => {
+      // Configuramos 3 vehículos con distintas condiciones:
+      // veh-ok: disponible con recordatorios al día
+      // veh-grave: bloqueado por incidente GRAVE
+      // veh-rio: bloqueado por observación pendiente Formato 05 RIO
+      const prismaIndividual = createMocks();
+      const prismaBatch = createBatchMocks();
+
+      const vehOk = { id: 'veh-ok', createdAt: new Date('2026-11-19T10:00:00Z'), status: 'AVAILABLE' };
+      const vehGrave = { id: 'veh-grave', createdAt: new Date('2026-11-19T10:00:00Z'), status: 'AVAILABLE' };
+      const vehRio = { id: 'veh-rio', createdAt: new Date('2026-11-19T10:00:00Z'), status: 'AVAILABLE' };
+
+      // Configuración individual para veh-ok
+      prismaIndividual.vehicle.findUnique.mockResolvedValueOnce(vehOk);
+      prismaIndividual.incident.findMany.mockResolvedValueOnce([]);
+      prismaIndividual.vehicleOperationalRecord.findFirst.mockResolvedValueOnce(null); // RIO
+      prismaIndividual.vehicleFormatReminder.findFirst
+        .mockResolvedValueOnce({ dueDate: new Date('2026-11-21T04:59:59.999Z') }) // FIVI
+        .mockResolvedValueOnce({ dueDate: new Date('2026-12-19T04:59:59.999Z') }); // FITVM
+
+      const serviceInd = new VehicleOperationalAvailabilityService(prismaIndividual as any, clock);
+      const resIndOk = await serviceInd.checkAvailability('veh-ok');
+
+      // Configuración individual para veh-grave
+      prismaIndividual.vehicle.findUnique.mockResolvedValueOnce(vehGrave);
+      prismaIndividual.incident.findMany.mockResolvedValueOnce([
+        { id: 'inc-1', severity: 'GRAVE', status: 'ABIERTA', description: 'Choque múltiple' },
+      ]);
+      prismaIndividual.vehicleOperationalRecord.findFirst.mockResolvedValueOnce(null); // RIO
+      prismaIndividual.vehicleFormatReminder.findFirst
+        .mockResolvedValueOnce({ dueDate: new Date('2026-11-21T04:59:59.999Z') })
+        .mockResolvedValueOnce({ dueDate: new Date('2026-12-19T04:59:59.999Z') });
+
+      const resIndGrave = await serviceInd.checkAvailability('veh-grave');
+
+      // Configuración individual para veh-rio
+      prismaIndividual.vehicle.findUnique.mockResolvedValueOnce(vehRio);
+      prismaIndividual.incident.findMany.mockResolvedValueOnce([]);
+      prismaIndividual.vehicleOperationalRecord.findFirst
+        .mockResolvedValueOnce({ id: 'rio-1', observations: 'Fuga de aceite' }) // RIO pendiente
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      prismaIndividual.vehicleFormatReminder.findFirst
+        .mockResolvedValueOnce({ dueDate: new Date('2026-11-21T04:59:59.999Z') })
+        .mockResolvedValueOnce({ dueDate: new Date('2026-12-19T04:59:59.999Z') });
+
+      const resIndRio = await serviceInd.checkAvailability('veh-rio');
+
+      // Ahora ejecutamos la consulta agrupada batch con los 3 vehículos
+      prismaBatch.vehicle.findMany.mockResolvedValue([vehOk, vehGrave, vehRio]);
+      prismaBatch.incident.findMany.mockResolvedValue([
+        { id: 'inc-1', severity: 'GRAVE', status: 'ABIERTA', description: 'Choque múltiple', rental: { vehicleId: 'veh-grave' } },
+      ]);
+      prismaBatch.vehicleOperationalRecord.findMany
+        .mockResolvedValueOnce([{ vehicleId: 'veh-rio', id: 'rio-1', observations: 'Fuga de aceite' }]) // RIO query
+        .mockResolvedValueOnce([]); // past records query
+      prismaBatch.vehicleFormatReminder.findMany.mockResolvedValue([
+        { vehicleId: 'veh-ok', formatType: 'FORMATO_01_FIVI', dueDate: new Date('2026-11-21T04:59:59.999Z') },
+        { vehicleId: 'veh-ok', formatType: 'FORMATO_03_FITVM', dueDate: new Date('2026-12-19T04:59:59.999Z') },
+        { vehicleId: 'veh-grave', formatType: 'FORMATO_01_FIVI', dueDate: new Date('2026-11-21T04:59:59.999Z') },
+        { vehicleId: 'veh-grave', formatType: 'FORMATO_03_FITVM', dueDate: new Date('2026-12-19T04:59:59.999Z') },
+        { vehicleId: 'veh-rio', formatType: 'FORMATO_01_FIVI', dueDate: new Date('2026-11-21T04:59:59.999Z') },
+        { vehicleId: 'veh-rio', formatType: 'FORMATO_03_FITVM', dueDate: new Date('2026-12-19T04:59:59.999Z') },
+      ]);
+
+      const serviceBatch = new VehicleOperationalAvailabilityService(prismaBatch as any, clock);
+      const batchMap = await serviceBatch.checkAvailabilityBatch(['veh-ok', 'veh-grave', 'veh-rio']);
+
+      // Verificamos equivalencia exacta
+      expect(batchMap.get('veh-ok')).toEqual(resIndOk);
+      expect(batchMap.get('veh-grave')).toEqual(resIndGrave);
+      expect(batchMap.get('veh-rio')).toEqual(resIndRio);
+    });
+  });
 });

@@ -80,18 +80,11 @@ export class RecordVehicleOperationalFormatHandler {
     let subsanatedAt: Date | null = null;
     let subsanacionAction: string | null = null;
 
-    if (isRio) {
-      const isSubsanated = String(rawData.subsanacion ?? '').toUpperCase() === 'SI';
-      const hasObservation = Boolean(finalObservations || String(rawData.subsanacion ?? '').toUpperCase() === 'NO');
-      if (isSubsanated) {
-        observationStatus = 'SUBSANADA';
-        subsanatedBy = command.firebaseUid;
-        subsanatedByName = command.performedBy;
-        subsanatedAt = rawData.fechaSubsanacion ? new Date(String(rawData.fechaSubsanacion)) : performedAt;
-        subsanacionAction = (typeof rawData.sugerencia === 'string' && rawData.sugerencia.trim()) || 'Subsanado al registro';
-      } else if (hasObservation) {
-        observationStatus = 'PENDIENTE';
-      }
+    if (isRio && finalObservations) {
+      // Propuesta A: Toda observación de Formato 05 entra siempre como PENDIENTE.
+      // Se ignora cualquier valor de data.subsanacion o campo de subsanación enviado al registrar.
+      // La subsanación solo se hace mediante el comando SubsanateOperationalObservation con permisos GERENCIA/PLATFORM_ADMIN.
+      observationStatus = 'PENDIENTE';
     }
 
     const result = await this.prisma.$transaction(async (tx) => {

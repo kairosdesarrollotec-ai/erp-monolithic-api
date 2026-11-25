@@ -66,15 +66,29 @@ export class ListVehiclesHandler {
       offset: Math.max(query.offset, 0),
     });
 
-    const opChecks = this.operationalAvailability
-      ? await Promise.all(result.items.map((v) => this.operationalAvailability!.checkAvailability(v.id)))
-      : result.items.map(() => ({ available: true, blockingReasons: [] as string[], warnings: [] as string[], primaryMessage: undefined, blockingIncidentId: undefined }));
+    let opChecksMap = new Map<string, { available: boolean; blockingReasons: string[]; warnings: string[]; primaryMessage?: string; blockingIncidentId?: string }>();
+    if (this.operationalAvailability && result.items.length > 0) {
+      if (typeof this.operationalAvailability.checkAvailabilityBatch === 'function') {
+        opChecksMap = await this.operationalAvailability.checkAvailabilityBatch(result.items.map((v) => v.id));
+      } else {
+        const checks = await Promise.all(result.items.map((v) => this.operationalAvailability!.checkAvailability(v.id)));
+        result.items.forEach((v, i) => opChecksMap.set(v.id, checks[i]));
+      }
+    }
+
+    const defaultCheck = {
+      available: true,
+      blockingReasons: [] as string[],
+      warnings: [] as string[],
+      primaryMessage: undefined,
+      blockingIncidentId: undefined,
+    };
 
     if (!window) {
       return {
         total: result.total,
-        items: result.items.map((v, i) => {
-          const op = opChecks[i];
+        items: result.items.map((v) => {
+          const op = opChecksMap.get(v.id) ?? defaultCheck;
           return {
             ...v,
             operationalAvailable: op.available,
@@ -93,9 +107,9 @@ export class ListVehiclesHandler {
     );
     return {
       total: result.total,
-      items: result.items.map((v, i) => {
+      items: result.items.map((v) => {
         const c = conflicts.get(v.id);
-        const op = opChecks[i];
+        const op = opChecksMap.get(v.id) ?? defaultCheck;
         const isAvailable = !c && op.available;
         const reason = !op.available
           ? op.primaryMessage

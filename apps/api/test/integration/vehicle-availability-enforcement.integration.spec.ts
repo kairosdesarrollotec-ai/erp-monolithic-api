@@ -714,7 +714,7 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
     });
   });
 
-  it('5. Defecto 2: creación de Formato 05 RIO vía RecordVehicleOperationalFormatHandler mapea subsanacion=NO a PENDIENTE y subsanacion=SI a SUBSANADA, y bloquea los 5 puntos', async () => {
+  it('5. Defecto 2: creación de Formato 05 RIO vía RecordVehicleOperationalFormatHandler siempre registra PENDIENTE (ignora subsanacion=SI), bloquea los 5 puntos y se desbloquea al subsanar', async () => {
     const ps = buildPrismaService();
     const access = new FleetAccessService(buildWorkContext('CAMPO'), buildMatrixAuth());
     const recordFormatHandler = new RecordVehicleOperationalFormatHandler(access, ps, clock);
@@ -902,7 +902,7 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       status: 422,
     });
 
-    // 5.2 Registrar Formato 05 RIO con subsanacion = 'SI' -> observation_status debe ser SUBSANADA
+    // 5.2 Registrar Formato 05 RIO con data.subsanacion = 'SI' -> servidor ignora subsanacion y registra PENDIENTE
     const vehicleIdSubsanated = await createTestVehicle('D2S');
     const recordSubsanated = await recordFormatHandler.execute({
       firebaseUid: UID,
@@ -918,18 +918,66 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       },
     });
 
-    expect(recordSubsanated.observationStatus).toBe('SUBSANADA');
-    expect(recordSubsanated.subsanatedBy).toBe(UID);
-    expect(recordSubsanated.subsanatedByName).toBe('Inspector Taller');
-    expect(recordSubsanated.subsanacionAction).toBe('Se reemplazó foco en inventario');
+    // a) Verificar que queda PENDIENTE y campos de subsanación en null (en devuelto y DB)
+    expect(recordSubsanated.observationStatus).toBe('PENDIENTE');
+    expect(recordSubsanated.subsanatedBy).toBeNull();
+    expect(recordSubsanated.subsanatedByName).toBeNull();
+    expect(recordSubsanated.subsanatedAt).toBeNull();
+    expect(recordSubsanated.subsanacionAction).toBeNull();
+
+    const dbRecordPending = await prisma.vehicleOperationalRecord.findUnique({
+      where: { id: recordSubsanated.id },
+    });
+    expect(dbRecordPending?.observationStatus).toBe('PENDIENTE');
+    expect(dbRecordPending?.subsanatedBy).toBeNull();
+    expect(dbRecordPending?.subsanatedByName).toBeNull();
+    expect(dbRecordPending?.subsanatedAt).toBeNull();
+    expect(dbRecordPending?.subsanacionAction).toBeNull();
+
+    // b) Verificar que el vehículo queda bloqueado con motivo de Formato 05 pendiente
+    const checkBlocked = await availabilityService.checkAvailability(vehicleIdSubsanated);
+    expect(checkBlocked.available).toBe(false);
+    expect(checkBlocked.blockingReasons).toContain(
+      'No disponible: Formato 05 (RIO) con observación pendiente de subsanación',
+    );
+
+    // c) Subsanar con el handler de subsanación con una acción correctiva
+    const fleetAccessGerencia = new FleetAccessService(buildWorkContext('GERENCIA'), buildMatrixAuth());
+    const subsanateHandler = new SubsanateOperationalObservationHandler(
+      fleetAccessGerencia,
+      ps,
+      clock,
+      audit,
+    );
+    const subsanatedResult = await subsanateHandler.execute(
+      new SubsanateOperationalObservationCommand(
+        UID,
+        company,
+        branch,
+        recordSubsanated.id,
+        'Se reemplazó foco en inventario',
+        'Carlos Gerente',
+      ),
+    );
+
+    expect(subsanatedResult.observationStatus).toBe('SUBSANADA');
+    expect(subsanatedResult.subsanatedBy).toBe(UID);
+    expect(subsanatedResult.subsanatedByName).toBe('Carlos Gerente');
+    expect(subsanatedResult.subsanatedAt).toEqual(fixedDate);
+    expect(subsanatedResult.subsanacionAction).toBe('Se reemplazó foco en inventario');
 
     const dbRecordSub = await prisma.vehicleOperationalRecord.findUnique({
       where: { id: recordSubsanated.id },
     });
     expect(dbRecordSub?.observationStatus).toBe('SUBSANADA');
+    expect(dbRecordSub?.subsanatedBy).toBe(UID);
+    expect(dbRecordSub?.subsanatedByName).toBe('Carlos Gerente');
+    expect(dbRecordSub?.subsanatedAt).toEqual(fixedDate);
+    expect(dbRecordSub?.subsanacionAction).toBe('Se reemplazó foco en inventario');
 
-    // Vehículo con subsanacion=SI no debe quedar bloqueado
+    // d) Verificar que el vehículo vuelve a estar disponible
     const checkSub = await availabilityService.checkAvailability(vehicleIdSubsanated);
     expect(checkSub.available).toBe(true);
+    expect(checkSub.blockingReasons).toEqual([]);
   });
 });

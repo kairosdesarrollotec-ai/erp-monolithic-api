@@ -411,7 +411,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     expect(capturedCreateData.observations).toBe('Parachoques flojo');
   });
 
-  it('creating Formato 05 (RIO) with data.subsanacion = "SI" sets observationStatus to SUBSANADA', async () => {
+  it('creating Formato 05 (RIO) with data.subsanacion = "SI" ignores subsanacion and sets observationStatus to PENDIENTE', async () => {
     const { access } = buildFleetAccessService('CAMPO');
     let capturedCreateData: any = null;
     const txMock = {
@@ -447,9 +447,10 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       },
     });
 
-    expect(capturedCreateData.observationStatus).toBe('SUBSANADA');
-    expect(capturedCreateData.subsanatedBy).toBe('uid-admin-1');
-    expect(capturedCreateData.subsanatedByName).toBe('Gerente Operaciones');
-    expect(capturedCreateData.subsanacionAction).toBe('Se reemplazó foco en almacén');
+    expect(capturedCreateData.observationStatus).toBe('PENDIENTE');
+    expect(capturedCreateData.subsanatedBy).toBeNull();
+    expect(capturedCreateData.subsanatedByName).toBeNull();
+    expect(capturedCreateData.subsanatedAt).toBeNull();
+    expect(capturedCreateData.subsanacionAction).toBeNull();
   });
 });
