@@ -101,6 +101,66 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      # --- Preflight de produccion (solo lectura, solo main) ---
+      # Corre despues de la aprobacion manual y ANTES de migrate deploy. No modifica datos.
+      # Falla (y por tanto no migra ni despliega) si:
+      #   - hay migraciones a medio aplicar en _prisma_migrations;
+      #   - alguna organizacion tiene su ultima version de la matriz de permisos solo en capa
+      #     empresa/sede (la migracion de matriz v5 la dejaria con casi todo denegado);
+      #   - DATABASE_URL usa connection_limit=1 (provoca 500 por agotar el pool en transacciones).
+      # Solo informa (no bloquea): version de Postgres, tamano de tablas y cuantos vehiculos
+      # quedarian NO disponibles por la regla FIVI (2 dias) / FITVM (30 dias).
+      - name: Preflight de produccion (solo lectura)
+        if: github.ref_name == 'main'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+        run: |
+          set -euo pipefail
+          Q() { psql "$DIRECT_URL" -X -v ON_ERROR_STOP=1 -t -A -c "$1"; }
+
+          echo "== Pool (DATABASE_URL, sin credenciales) =="
+          PARAMS=""
+          case "$DATABASE_URL" in *\?*) PARAMS="${DATABASE_URL#*\?}" ;; esac
+          echo "parametros: ${PARAMS:-<ninguno>}"
+          if echo "$PARAMS" | grep -Eq '(^|&)connection_limit=1(&|$)'; then
+            echo "::error::DATABASE_URL tiene connection_limit=1: la conversion a reserva puede dar 500 por agotar el pool."
+            exit 1
+          fi
+          echo "$PARAMS" | grep -q 'connection_limit=' || echo "::warning::DATABASE_URL no define connection_limit (Prisma usa num_cpus*2+1)."
+          case "$DATABASE_URL" in *pooler*) echo "$PARAMS" | grep -q 'pgbouncer=true' || echo "::warning::DATABASE_URL apunta al pooler pero no tiene pgbouncer=true." ;; esac
+
+          echo "== Base de datos =="
+          Q "select current_database() || ' / ' || current_setting('server_version')"
+
+          echo "== Migraciones a medio aplicar (debe ser 0) =="
+          PENDING=$(Q "select count(*) from _prisma_migrations where finished_at is null and rolled_back_at is null")
+          echo "$PENDING"
+          if [ "$PENDING" != "0" ]; then
+            echo "::error::Hay migraciones a medio aplicar en produccion. Resolver con prisma migrate resolve antes de desplegar."
+            Q "select migration_name from _prisma_migrations where finished_at is null and rolled_back_at is null"
+            exit 1
+          fi
+
+          echo "== Matriz de permisos: organizaciones cuya ultima version NO tiene capa organizacion (debe ser 0) =="
+          BAD=$(Q "select count(*) from (select organization_id, max(version) mv from role_permission_matrix_versions group by 1) m where not exists (select 1 from role_permission_matrix_versions r where r.organization_id = m.organization_id and r.version = m.mv and r.company_id is null and r.branch_id is null)")
+          echo "$BAD"
+          if [ "$BAD" != "0" ]; then
+            echo "::error::Hay organizaciones con la ultima version de la matriz solo en capa empresa/sede. No correr la migracion 20261120160000 sin ajustarla."
+            exit 1
+          fi
+
+          echo "== Tamano de tablas tocadas (informativo) =="
+          Q "select relname || ': ' || n_live_tup from pg_stat_user_tables where relname in ('returns','inquiries','vehicle_operational_records','expenses','role_permission_matrix_versions','employees') order by 1"
+
+          echo "== Flota: vehiculos que quedarian NO disponibles por FIVI/FITVM (informativo) =="
+          if [ -n "$(Q "select to_regclass('public.vehicle_operational_records')")" ]; then
+            Q "select count(*) filter (where not disp) || ' no disponibles de ' || count(*) || ' vehiculos' from (select (coalesce((select max(performed_at) from vehicle_operational_records r where r.vehicle_id = v.id and r.format_type = 'FORMATO_01_FIVI'), v.created_at) >= now() - interval '2 days' and coalesce((select max(performed_at) from vehicle_operational_records r where r.vehicle_id = v.id and r.format_type = 'FORMATO_03_FITVM'), v.created_at) >= now() - interval '30 days') as disp from vehicles v) t"
+            echo "::notice::Si casi todos quedan no disponibles, registrar FIVI/FITVM de la flota tras el deploy antes de operar."
+          else
+            echo "La tabla vehicle_operational_records aun no existe en produccion."
+          fi
+
       # --- Resolución automática de migraciones fallidas (solo develop) ---
       # Si una migración anterior falló (P3018, P3009, etc.) y fue corregida en
       # el código, la marcamos como rolled-back para que migrate deploy pueda
