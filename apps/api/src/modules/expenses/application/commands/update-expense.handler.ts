@@ -22,6 +22,13 @@ export class UpdateExpenseHandler {
       action: 'CREATE',
     });
 
+    const actorDisplayName = await this.resolveActorName(
+      command.firebaseUid,
+      ctx.companyId,
+      command.actorName,
+      command.actorEmail,
+    );
+
     return this.prisma.$transaction(async (tx) => {
       const updated = await this.expenseRepository.updateMinorData(
         command.id,
@@ -34,6 +41,7 @@ export class UpdateExpenseHandler {
             ? { paymentOperationNumber: command.operationNumber?.trim() || null }
             : {}),
           updatedBy: command.firebaseUid,
+          updatedByName: actorDisplayName,
         },
         command.ifMatchVersion,
         tx,
@@ -51,6 +59,7 @@ export class UpdateExpenseHandler {
             provider: command.provider,
             paymentMethod: command.paymentMethod,
             operationNumber: command.operationNumber,
+            updatedByName: actorDisplayName,
             newVersion: updated.version,
           },
         },
@@ -59,5 +68,32 @@ export class UpdateExpenseHandler {
 
       return updated;
     });
+  }
+
+  private async resolveActorName(
+    firebaseUid: string,
+    operatingCompanyId: string,
+    actorName?: string | null,
+    actorEmail?: string | null,
+  ): Promise<string | null> {
+    let employee: { fullName: string; email: string | null } | null = null;
+    try {
+      if (this.prisma?.employee?.findFirst) {
+        employee = await this.prisma.employee.findFirst({
+          where: {
+            firebaseUid,
+            operatingCompanyId,
+          },
+          select: { fullName: true, email: true },
+        });
+      }
+    } catch {
+      // Ignorar error si no está disponible la tabla
+    }
+
+    const name = actorName?.trim() || employee?.fullName?.trim();
+    if (name) return name;
+    const email = actorEmail?.trim() || employee?.email?.trim();
+    return email || null;
   }
 }

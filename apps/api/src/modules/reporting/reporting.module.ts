@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { UsersModule } from '../users/users.module';
 import { AuthorizationModule } from '../authorization/authorization.module';
+import { FleetModule } from '../fleet/fleet.module';
 import { ReportingController } from './presentation/http/reporting.controller';
 import { GetOperationalKpisHandler } from './application/queries/get-operational-kpis.handler';
 import { GetFinancialKpisHandler } from './application/queries/get-financial-kpis.handler';
@@ -24,7 +25,7 @@ import { FinancialRevenueAggregatorService } from './application/services/financ
  * PrismaModule es @Global — no requiere importación explícita.
  */
 @Module({
-  imports: [UsersModule, AuthorizationModule],
+  imports: [UsersModule, AuthorizationModule, FleetModule],
   controllers: [ReportingController],
   providers: [
     FinancialExpensesAggregatorService,

@@ -64,6 +64,26 @@ export function buildInquiry(overrides: Partial<InquiryRecord> = {}): InquiryRec
 export function buildInquiryRepository(existing: InquiryRecord | null = buildInquiry()): jest.Mocked<InquiryRepositoryPort> {
   return {
     create: jest.fn().mockImplementation(async (input) => buildInquiry({ ...input })),
+    createQuick: jest.fn().mockImplementation(async (input) =>
+      buildInquiry({
+        status: 'SOLO_PRECIO',
+        contactName: input.contactName,
+        contactPhone: input.contactPhone,
+        inquiryDetails: input.inquiryDetails,
+        channel: input.channel,
+        createdAt: input.inquiryDate ?? new Date(),
+      }),
+    ),
+    completeQuick: jest.fn().mockImplementation(async (input) =>
+      buildInquiry({
+        status: 'REGISTRADA',
+        customerId: input.customerId,
+        destination: input.destination,
+        estimatedDays: input.estimatedDays,
+        quickCompletedAt: new Date(),
+        version: 2,
+      }),
+    ),
     findById: jest.fn().mockResolvedValue(existing),
     list: jest.fn().mockResolvedValue([]),
     findCustomerById: jest.fn().mockResolvedValue({
@@ -74,6 +94,8 @@ export function buildInquiryRepository(existing: InquiryRecord | null = buildInq
       nationality: 'PERUANO',
       countryEntryDate: null,
     }),
+    findCustomerByPhone: jest.fn().mockResolvedValue(null),
+    findCustomerByDocument: jest.fn().mockResolvedValue(null),
     createCustomer: jest.fn().mockResolvedValue({
       id: 'cust-new',
       organizationId: ORG,

@@ -83,11 +83,14 @@ export interface ExpenseRecord {
   status: ExpenseStatus;
   voidReason: string | null;
   voidedBy: string | null;
+  voidedByName?: string | null;
   voidedAt: Date | null;
   createdAt: Date;
   createdBy: string;
+  createdByName?: string | null;
   updatedAt: Date;
   updatedBy: string;
+  updatedByName?: string | null;
   version: number;
 }
 

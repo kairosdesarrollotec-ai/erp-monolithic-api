@@ -93,6 +93,29 @@ Feature: Exportación con rango máximo
     When solicita exportación con rango de 120 días
     Then el sistema devuelve error de validación
     And indica que el máximo permitido es 90 días
+
+Feature: Indicadores de desempeño por rol — Devoluciones cerradas en 24 h (Fase 2 Ítem D)
+  Scenario: Vista individual filtra devoluciones cerradas por el propio usuario
+    Given el usuario tiene permiso REPORT.READ_OWN_INDICATORS
+    And está consultando indicadores de rol ADMINISTRATIVO en ámbito individual
+    When solicita los indicadores del período
+    Then el indicador "Cerradas por el usuario" contabiliza solo las devoluciones donde closed_by coincide con su usuario
+    And las devoluciones cerradas por otros usuarios quedan excluidas
+    And las devoluciones históricas con closed_by nulo quedan excluidas de la vista individual
+
+  Scenario: Vista de equipo contabiliza todas las devoluciones cerradas en el período
+    Given el usuario tiene permiso REPORT.READ_TEAM_INDICATORS
+    And está consultando indicadores de rol ADMINISTRATIVO en ámbito de equipo
+    When solicita los indicadores del período
+    Then el indicador "Devoluciones cerradas en 24 h" contabiliza todas las devoluciones de la sede en el período
+    And incluye devoluciones históricas con closed_by nulo
+
+  Scenario: Cierre de devolución persiste closed_by con el UID del actor
+    Given una devolución en estado CIERRE_FINANCIERO
+    When el usuario formaliza el cierre de la devolución
+    Then la devolución transiciona a estado CERRADA
+    And se registra closed_at con la fecha y hora de cierre
+    And se persiste closed_by con el UID del usuario que cerró la devolución
 ```
 
 ---

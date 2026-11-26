@@ -348,6 +348,7 @@ components:
             - activeReservations
             - pendingReturns
             - availableVehicles
+            - blockedVehicles
             - openIncidents
             - fleetOccupancyRate
           properties:
@@ -365,8 +366,20 @@ components:
               example: 7
             availableVehicles:
               type: integer
-              description: Vehículos en estado DISPONIBLE en la flota
+              description: Vehículos en estado DISPONIBLE y sin bloqueos operativos en la flota
               example: 14
+            blockedVehicles:
+              type: integer
+              description: Vehículos en estado AVAILABLE pero con observaciones operativas pendientes
+              example: 2
+            totalVehicles:
+              type: integer
+              description: Total de vehículos de la empresa en cualquier estado (AVAILABLE, RENTED, mantenimiento, etc.)
+              example: 4
+            rentedVehicles:
+              type: integer
+              description: Vehículos en estado RENTED
+              example: 1
             openIncidents:
               type: integer
               description: Incidencias en estado abierto
@@ -527,6 +540,12 @@ components:
           nullable: true
           description: Tiempo de cierre promedio de incidencias (resolved_at menos reported_at en horas)
           example: 18.5
+        averageObservationClosureHours:
+          type: number
+          format: float
+          nullable: true
+          description: Tiempo promedio de cierre/subsanación de observaciones de Formato 05 (RIO) en horas
+          example: 24.0
 
     RoleIndicatorsGroup:
       type: object

@@ -392,11 +392,14 @@ components:
         status: { $ref: '#/components/schemas/ExpenseStatus' }
         voidReason: { type: string, nullable: true, minLength: 5, maxLength: 500 }
         voidedBy: { type: string, nullable: true }
+        voidedByName: { type: string, nullable: true, description: 'Nombre de quien anuló el gasto' }
         voidedAt: { type: string, format: date-time, nullable: true }
         version: { type: integer, example: 1 }
         createdBy: { type: string }
+        createdByName: { type: string, nullable: true, description: 'Nombre de quien registró el gasto' }
         createdAt: { type: string, format: date-time }
         updatedBy: { type: string, nullable: true }
+        updatedByName: { type: string, nullable: true, description: 'Nombre de quien editó por última vez el gasto' }
         updatedAt: { type: string, format: date-time }
 
     CreateExpenseRequest:

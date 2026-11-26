@@ -23,7 +23,9 @@ export interface CreateExpenseData {
   paymentOperationNumber?: string | null;
   status?: ExpenseStatus;
   createdBy: string;
+  createdByName?: string | null;
   updatedBy: string;
+  updatedByName?: string | null;
 }
 
 export interface UpdateExpenseMinorData {
@@ -32,13 +34,16 @@ export interface UpdateExpenseMinorData {
   paymentMethod?: ExpensePaymentMethod | null;
   paymentOperationNumber?: string | null;
   updatedBy: string;
+  updatedByName?: string | null;
 }
 
 export interface VoidExpenseData {
   voidReason: string;
   voidedBy: string;
+  voidedByName?: string | null;
   voidedAt: Date;
   updatedBy: string;
+  updatedByName?: string | null;
 }
 
 export interface ExpenseListResult {

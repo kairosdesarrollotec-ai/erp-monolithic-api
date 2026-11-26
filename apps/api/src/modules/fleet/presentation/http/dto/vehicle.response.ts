@@ -7,6 +7,8 @@ export interface VehicleAvailabilityResponse {
   /** Fin del compromiso/reserva que choca (ISO 8601). Solo si available = false. */
   conflictTo?: string;
   conflictSource?: 'COMMITMENT' | 'RESERVATION';
+  reason?: string;
+  blockingIncidentId?: string;
 }
 
 export interface VehicleResponse {
@@ -33,6 +35,9 @@ export interface VehicleResponse {
   ratePlus?: number | null;
   rateLibre?: number | null;
   fuelPenaltyPerLine?: number | null;
+  operationalAvailable?: boolean;
+  operationalBlockReason?: string | null;
+  blockingIncidentId?: string | null;
   createdAt: string;
   updatedAt: string;
   /** Solo presente en GET /fleet/vehicles cuando se envian availableFrom y availableTo. */

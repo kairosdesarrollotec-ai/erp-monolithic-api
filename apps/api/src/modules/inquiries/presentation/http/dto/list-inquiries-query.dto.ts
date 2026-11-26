@@ -27,8 +27,8 @@ export class ListInquiriesQueryDto {
   channel?: 'WHATSAPP' | 'LLAMADA' | 'PRESENCIAL' | 'WEB' | 'REDES';
 
   @IsOptional()
-  @IsIn(['REGISTRADA', 'COTIZADA', 'CONVERTIDA', 'CERRADA_SIN_CONVERSION', 'CANCELADA'])
-  status?: 'REGISTRADA' | 'COTIZADA' | 'CONVERTIDA' | 'CERRADA_SIN_CONVERSION' | 'CANCELADA';
+  @IsIn(['SOLO_PRECIO', 'REGISTRADA', 'COTIZADA', 'CONVERTIDA', 'CERRADA_SIN_CONVERSION', 'CANCELADA'])
+  status?: 'SOLO_PRECIO' | 'REGISTRADA' | 'COTIZADA' | 'CONVERTIDA' | 'CERRADA_SIN_CONVERSION' | 'CANCELADA';
 
   @IsOptional() @IsISO8601() createdFrom?: string;
   @IsOptional() @IsISO8601() createdTo?: string;

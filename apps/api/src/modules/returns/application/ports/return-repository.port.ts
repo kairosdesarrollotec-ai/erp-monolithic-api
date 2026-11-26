@@ -119,6 +119,7 @@ export interface ReturnRecord {
   receivedAt: Date | null;
   inspectedAt: Date | null;
   closedAt: Date | null;
+  closedBy: string | null;
   finalSettlementAmount: number | null;
   notes: string | null;
   createdAt: Date;
@@ -226,6 +227,7 @@ export interface UpdateReturnInput {
   receivedAt?: Date;
   inspectedAt?: Date;
   closedAt?: Date;
+  closedBy?: string;
   finalSettlementAmount?: number;
   notes?: string;
   updatedBy: string;

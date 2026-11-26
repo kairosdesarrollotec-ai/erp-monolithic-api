@@ -10,10 +10,12 @@ export interface DepositsSummaryResult {
   partiallyRetained: number;
   totalAmount: number;
   heldAmount: number;
-  /** Monto ya liberado al cliente (ajustes RELEASE + garantias devueltas sin ajustes). */
+  /** Monto ya liberado al cliente (ajustes RELEASE + garantias devueltas sin ajustes) de garantias RETURNED. */
   returnedAmount: number;
-  /** Monto retenido por descuentos, retenciones totales y cargos de inmovilizacion. */
+  /** Monto retenido por descuentos, retenciones totales y cargos de inmovilizacion de garantias PARTIALLY_RETAINED. */
   retainedAmount: number;
+  /** Monto total retenido de garantias en estado RETAINED (ajustes de retencion o originalAmount si fue directa). */
+  fullyRetainedAmount: number;
 }
 
 /**
@@ -52,25 +54,57 @@ export class GetDepositsSummaryHandler {
 
     const depositScope = { rental: { operatingCompanyId: scope.companyId, branchId: scope.branchId } };
 
-    const adjustmentGroups = await this.prisma.rentalDepositAdjustment.groupBy({
-      by: ['type'],
-      where: { deposit: depositScope },
+    // 1. «Devueltas» (returnedAmount): sumar solo los RELEASE de garantías que estén en estado RETURNED
+    // (más el originalAmount de las RETURNED que no tengan ajustes RELEASE, por si hay registros históricos directos).
+    // NUNCA sumar RELEASE de garantías en otro estado.
+    const returnedReleaseAdjustments = await this.prisma.rentalDepositAdjustment.aggregate({
+      where: {
+        deposit: { ...depositScope, status: 'RETURNED' },
+        type: 'RELEASE',
+      },
       _sum: { amount: true },
     });
-    const adjustmentTotal = (types: string[]) =>
-      adjustmentGroups
-        .filter((g) => types.includes(g.type))
-        .reduce((acc, g) => acc + (g._sum.amount ? Number(g._sum.amount) : 0), 0);
-
-    // Garantias aprobadas como RETURNED sin ajuste RELEASE (flujo de aprobacion manual): se devolvio el monto original.
     const returnedWithoutRelease = await this.prisma.rentalDeposit.aggregate({
       where: { ...depositScope, status: 'RETURNED', adjustments: { none: { type: 'RELEASE' } } },
       _sum: { originalAmount: true },
     });
     const returnedAmount =
-      adjustmentTotal(['RELEASE']) +
+      (returnedReleaseAdjustments._sum.amount ? Number(returnedReleaseAdjustments._sum.amount) : 0) +
       (returnedWithoutRelease._sum.originalAmount ? Number(returnedWithoutRelease._sum.originalAmount) : 0);
-    const retainedAmount = adjustmentTotal(['DISCOUNT', 'FULL_RETENTION', 'IMMOBILIZATION_CHARGE']);
+
+    // 2. «Parcialmente retenidas» (retainedAmount): sumar solo las retenciones (DISCOUNT, FULL_RETENTION, IMMOBILIZATION_CHARGE)
+    // de garantías que estén en estado PARTIALLY_RETAINED. NUNCA sumar retenciones de garantías RETAINED.
+    const partiallyRetainedAdjustments = await this.prisma.rentalDepositAdjustment.aggregate({
+      where: {
+        deposit: { ...depositScope, status: 'PARTIALLY_RETAINED' },
+        type: { in: ['DISCOUNT', 'FULL_RETENTION', 'IMMOBILIZATION_CHARGE'] },
+      },
+      _sum: { amount: true },
+    });
+    const retainedAmount = partiallyRetainedAdjustments._sum.amount
+      ? Number(partiallyRetainedAdjustments._sum.amount)
+      : 0;
+
+    // 3. «Retenidas definitivas» (fullyRetainedAmount): monto total retenido de las garantías en estado RETAINED:
+    // suma de sus retenciones si las tienen, o su originalAmount si no tienen ajustes de retención porque se retuvieron directas.
+    const retainedAdjustments = await this.prisma.rentalDepositAdjustment.aggregate({
+      where: {
+        deposit: { ...depositScope, status: 'RETAINED' },
+        type: { in: ['DISCOUNT', 'FULL_RETENTION', 'IMMOBILIZATION_CHARGE'] },
+      },
+      _sum: { amount: true },
+    });
+    const retainedWithoutAdjustments = await this.prisma.rentalDeposit.aggregate({
+      where: {
+        ...depositScope,
+        status: 'RETAINED',
+        adjustments: { none: { type: { in: ['DISCOUNT', 'FULL_RETENTION', 'IMMOBILIZATION_CHARGE'] } } },
+      },
+      _sum: { originalAmount: true },
+    });
+    const fullyRetainedAmount =
+      (retainedAdjustments._sum.amount ? Number(retainedAdjustments._sum.amount) : 0) +
+      (retainedWithoutAdjustments._sum.originalAmount ? Number(retainedWithoutAdjustments._sum.originalAmount) : 0);
 
     const totalAmount = Object.values(byStatus).reduce((acc, g) => acc + g.amount, 0);
 
@@ -83,6 +117,7 @@ export class GetDepositsSummaryHandler {
       heldAmount: byStatus['HELD']?.amount ?? 0,
       returnedAmount,
       retainedAmount,
+      fullyRetainedAmount,
     };
   }
 }

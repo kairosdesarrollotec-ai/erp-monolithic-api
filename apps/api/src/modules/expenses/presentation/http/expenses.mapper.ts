@@ -44,11 +44,14 @@ export function toExpenseResponse(
     status: record.status,
     voidReason: record.voidReason,
     voidedBy: record.voidedBy,
+    voidedByName: record.voidedByName ?? null,
     voidedAt: record.voidedAt ? record.voidedAt.toISOString() : null,
     version: record.version,
     createdBy: record.createdBy,
+    createdByName: record.createdByName ?? null,
     createdAt: record.createdAt.toISOString(),
     updatedBy: record.updatedBy,
+    updatedByName: record.updatedByName ?? null,
     updatedAt: record.updatedAt.toISOString(),
   };
 }

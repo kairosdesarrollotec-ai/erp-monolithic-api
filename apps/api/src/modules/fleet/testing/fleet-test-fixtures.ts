@@ -10,6 +10,7 @@ import {
   assertFleetCrossBranchPermission,
   assertFleetRegisterOperationalFormat,
   assertFleetViewOperationalFormat,
+  assertFleetSubsanateOperationalObservation,
 } from '../application/policies/fleet-role.policy';
 import { testRole, roleKeyOfTestRoleId } from '../../users/testing/role-fixtures';
 import type { WorkerRole } from '../../users/domain/worker-role';
@@ -112,6 +113,7 @@ export function buildFleetAccessService(
           else if (action === 'READ') assertFleetRead(r);
           else if (action === 'REGISTER_VEHICLE_OPERATIONAL_FORMAT') assertFleetRegisterOperationalFormat(r);
           else if (action === 'VIEW_VEHICLE_OPERATIONAL_FORMAT') assertFleetViewOperationalFormat(r);
+          else if (action === 'SUBSANATE_OPERATIONAL_OBSERVATION') assertFleetSubsanateOperationalObservation(r);
           else assertFleetCrossBranchPermission(r);
         }
       } catch {

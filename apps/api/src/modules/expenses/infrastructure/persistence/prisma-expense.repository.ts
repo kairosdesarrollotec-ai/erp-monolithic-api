@@ -40,7 +40,9 @@ export class PrismaExpenseRepository implements ExpenseRepositoryPort {
         paymentOperationNumber: data.paymentOperationNumber ?? null,
         status: data.status ?? 'ACTIVE',
         createdBy: data.createdBy,
+        createdByName: data.createdByName ?? null,
         updatedBy: data.updatedBy,
+        updatedByName: data.updatedByName ?? null,
       },
       include: {
         category: true,
@@ -91,6 +93,7 @@ export class PrismaExpenseRepository implements ExpenseRepositoryPort {
           ? { paymentOperationNumber: data.paymentOperationNumber }
           : {}),
         updatedBy: data.updatedBy,
+        ...(data.updatedByName !== undefined ? { updatedByName: data.updatedByName } : {}),
         version: { increment: 1 },
       },
     });
@@ -128,8 +131,10 @@ export class PrismaExpenseRepository implements ExpenseRepositoryPort {
         status: 'VOIDED',
         voidReason: data.voidReason,
         voidedBy: data.voidedBy,
+        voidedByName: data.voidedByName ?? null,
         voidedAt: data.voidedAt,
         updatedBy: data.updatedBy,
+        ...(data.updatedByName !== undefined ? { updatedByName: data.updatedByName } : {}),
         version: { increment: 1 },
       },
     });

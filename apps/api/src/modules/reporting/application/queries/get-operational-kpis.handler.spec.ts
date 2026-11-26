@@ -25,10 +25,17 @@ function buildMockPrisma() {
     },
     vehicle: {
       count: jest.fn().mockResolvedValue(0),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     incident: {
       count: jest.fn().mockResolvedValue(0),
     },
+  };
+}
+
+function buildMockAvailabilityService() {
+  return {
+    checkAvailabilityBatch: jest.fn().mockResolvedValue(new Map()),
   };
 }
 
@@ -73,7 +80,12 @@ describe('GetOperationalKpisHandler (REP-01 / BDD-REP-001)', () => {
       const matrixAuth = buildMatrixAuth(true);
       const prisma = buildMockPrisma();
 
-      const handler = new GetOperationalKpisHandler(workContext as any, matrixAuth as any, prisma as any);
+      const handler = new GetOperationalKpisHandler(
+        workContext as any,
+        matrixAuth as any,
+        prisma as any,
+        buildMockAvailabilityService() as any,
+      );
       const { dateFrom, dateTo } = validDates();
       await handler.execute(new GetOperationalKpisQuery('uid-1', companyId, branchId, dateFrom, dateTo));
 
@@ -121,13 +133,49 @@ describe('GetOperationalKpisHandler (REP-01 / BDD-REP-001)', () => {
     });
   });
 
+  describe('Total de flota', () => {
+    it('totalVehicles cuenta todos los estados y no solo los AVAILABLE', async () => {
+      const prisma = buildMockPrisma();
+      prisma.vehicle.findMany.mockResolvedValue([{ id: 'v1' }, { id: 'v2' }]);
+      prisma.vehicle.count.mockImplementation(({ where }: any) =>
+        Promise.resolve(where.status === 'RENTED' ? 1 : 4),
+      );
+      const availability = {
+        checkAvailabilityBatch: jest.fn().mockResolvedValue(
+          new Map([
+            ['v1', { available: true }],
+            ['v2', { available: true }],
+          ]),
+        ),
+      };
+      const handler = new GetOperationalKpisHandler(
+        buildWorkContext() as any,
+        buildMatrixAuth(true) as any,
+        prisma as any,
+        availability as any,
+      );
+      const { dateFrom, dateTo } = validDates();
+      const res = await handler.execute(
+        new GetOperationalKpisQuery('uid-1', 'comp-1', 'branch-1', dateFrom, dateTo),
+      );
+      expect(res.kpis.availableVehicles + res.kpis.blockedVehicles).toBe(2);
+      expect(res.kpis.totalVehicles).toBe(4);
+      expect(res.kpis.rentedVehicles).toBe(1);
+    });
+  });
+
   describe('BR-REP-005 — Validacion de rango de fechas maximo 90 dias', () => {
     it('lanza DomainBadRequestError con codigo RANGE_EXCEEDS_MAX cuando el rango supera 90 dias', async () => {
       const workContext = buildWorkContext();
       const matrixAuth = buildMatrixAuth(true);
       const prisma = buildMockPrisma();
 
-      const handler = new GetOperationalKpisHandler(workContext as any, matrixAuth as any, prisma as any);
+      const handler = new GetOperationalKpisHandler(
+        workContext as any,
+        matrixAuth as any,
+        prisma as any,
+        buildMockAvailabilityService() as any,
+      );
       const dateFrom = new Date('2026-01-01');
       const dateTo = new Date('2026-05-01'); // 120 dias — supera el limite
 
@@ -145,7 +193,12 @@ describe('GetOperationalKpisHandler (REP-01 / BDD-REP-001)', () => {
       const matrixAuth = buildMatrixAuth(true);
       const prisma = buildMockPrisma();
 
-      const handler = new GetOperationalKpisHandler(workContext as any, matrixAuth as any, prisma as any);
+      const handler = new GetOperationalKpisHandler(
+        workContext as any,
+        matrixAuth as any,
+        prisma as any,
+        buildMockAvailabilityService() as any,
+      );
 
       await expect(
         handler.execute(
@@ -168,7 +221,7 @@ describe('GetOperationalKpisHandler (REP-01 / BDD-REP-001)', () => {
       const workContext = buildWorkContext();
       const matrixAuth = buildMatrixAuth(false); // assertAllowed lanza ForbiddenException
 
-      const handler = new GetOperationalKpisHandler(workContext as any, matrixAuth as any, {} as any);
+      const handler = new GetOperationalKpisHandler(workContext as any, matrixAuth as any, {} as any, {} as any);
       const { dateFrom, dateTo } = validDates();
 
       await expect(
@@ -189,7 +242,12 @@ describe('GetOperationalKpisHandler (REP-01 / BDD-REP-001)', () => {
       const matrixAuth = buildMatrixAuth(true);
       const prisma = buildMockPrisma();
 
-      const handler = new GetOperationalKpisHandler(workContext as any, matrixAuth as any, prisma as any);
+      const handler = new GetOperationalKpisHandler(
+        workContext as any,
+        matrixAuth as any,
+        prisma as any,
+        buildMockAvailabilityService() as any,
+      );
       const { dateFrom, dateTo } = validDates();
       await handler.execute(new GetOperationalKpisQuery('uid-1', 'comp-1', 'branch-1', dateFrom, dateTo));
 
@@ -204,6 +262,51 @@ describe('GetOperationalKpisHandler (REP-01 / BDD-REP-001)', () => {
   });
 
   describe('Estructura de la respuesta', () => {
+    it('Flota con vehículos bloqueados: availableVehicles cuenta solo los no bloqueados y blockedVehicles reporta los pendientes', async () => {
+      const workContext = buildWorkContext('comp-1', 'branch-1');
+      const matrixAuth = buildMatrixAuth(true);
+      const prisma = buildMockPrisma();
+
+      // Flota de 7 vehículos: 3 RENTED, 4 AVAILABLE (2 sin observaciones, 2 bloqueados por Formato 05)
+      prisma.vehicle.count
+        .mockResolvedValueOnce(4)  // AVAILABLE en SQL
+        .mockResolvedValueOnce(7)  // total vehículos
+        .mockResolvedValueOnce(3); // RENTED
+
+      // Mock findMany para los vehículos candidatos AVAILABLE
+      (prisma.vehicle as any).findMany = jest.fn().mockResolvedValue([
+        { id: 'veh-1' },
+        { id: 'veh-2' },
+        { id: 'veh-3' },
+        { id: 'veh-4' },
+      ]);
+
+      const availabilityService = {
+        checkAvailabilityBatch: jest.fn().mockResolvedValue(
+          new Map([
+            ['veh-1', { available: true, blockingReasons: [], warnings: [] }],
+            ['veh-2', { available: true, blockingReasons: [], warnings: [] }],
+            ['veh-3', { available: false, blockingReasons: ['Formato 05 RIO con observación pendiente'], warnings: [] }],
+            ['veh-4', { available: false, blockingReasons: ['Formato 05 RIO con observación pendiente'], warnings: [] }],
+          ]),
+        ),
+      };
+
+      const handler = new GetOperationalKpisHandler(
+        workContext as any,
+        matrixAuth as any,
+        prisma as any,
+        availabilityService as any,
+      );
+      const { dateFrom, dateTo } = validDates();
+      const result = await handler.execute(
+        new GetOperationalKpisQuery('uid-1', 'comp-1', 'branch-1', dateFrom, dateTo),
+      );
+
+      expect(result.kpis.availableVehicles).toBe(2); // NO 4
+      expect(result.kpis.blockedVehicles).toBe(2);
+    });
+
     it('retorna la estructura correcta con valores de conteo del mock', async () => {
       const workContext = buildWorkContext('comp-1', 'branch-1');
       const matrixAuth = buildMatrixAuth(true);
@@ -221,7 +324,12 @@ describe('GetOperationalKpisHandler (REP-01 / BDD-REP-001)', () => {
         .mockResolvedValueOnce(8); // RENTED
       prisma.incident.count.mockResolvedValue(4);
 
-      const handler = new GetOperationalKpisHandler(workContext as any, matrixAuth as any, prisma as any);
+      const handler = new GetOperationalKpisHandler(
+        workContext as any,
+        matrixAuth as any,
+        prisma as any,
+        buildMockAvailabilityService() as any,
+      );
       const { dateFrom, dateTo } = validDates();
       const result = await handler.execute(
         new GetOperationalKpisQuery('uid-1', 'comp-1', 'branch-1', dateFrom, dateTo),

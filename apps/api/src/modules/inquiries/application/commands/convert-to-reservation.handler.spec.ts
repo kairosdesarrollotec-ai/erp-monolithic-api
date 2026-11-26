@@ -3,7 +3,12 @@ import { QuotingNotProductionReadyError } from '../../domain/inquiry-errors';
 import { ConvertToReservationHandler } from './convert-to-reservation.handler';
 import { ConvertToReservationCommand } from './convert-to-reservation.command';
 import { ProvisionalQuotingGuard } from '../services/provisional-quoting.guard';
-import { InquiryNotTouristUseError, InquiryNotTransitionableError, QuotationExpiredError } from '../../domain/inquiry-errors';
+import {
+  InquiryAlreadyConvertedError,
+  InquiryNotTouristUseError,
+  InquiryNotTransitionableError,
+  QuotationExpiredError,
+} from '../../domain/inquiry-errors';
 import { CustomerBlockedError } from '../../../rentals/domain/rental-errors';
 import { ReservationRepositoryPort } from '../../../reservations/application/ports/reservation-repository.port';
 import {
@@ -49,6 +54,7 @@ function build(options: {
   now?: Date;
   depositMinimum?: number | null;
   customerStatus?: string;
+  availabilityService?: any;
 } = {}) {
   const existing = options.existing === undefined ? quotedInquiry() : options.existing;
   const inquiries = buildInquiryRepository(existing);
@@ -69,6 +75,9 @@ function build(options: {
     createVersion: jest.fn(),
   };
   const matrixAuth = buildMatrixAuth();
+  const availabilityService = options.availabilityService ?? {
+    checkAvailability: jest.fn().mockResolvedValue({ available: true }),
+  };
   const handler = new ConvertToReservationHandler(
     inquiries,
     reservations,
@@ -80,8 +89,9 @@ function build(options: {
     clock,
     depositPolicy,
     matrixAuth,
+    availabilityService,
   );
-  return { handler, inquiries, reservations, audit, outbox, transactions, clock, depositPolicy, matrixAuth };
+  return { handler, inquiries, reservations, audit, outbox, transactions, clock, depositPolicy, matrixAuth, availabilityService };
 }
 
 const command = (startAt: Date = START) =>
@@ -393,6 +403,86 @@ describe('ConvertToReservationHandler (caso de uso unico Consulta -> Reserva)', 
         transactions.tx,
       );
       expect(result.reservation.id).toBe('res-1');
+    });
+
+    it('bloquea la conversión a reserva si el vehículo tiene pendientes o incidentes graves', async () => {
+      const { handler } = build({
+        availabilityService: {
+          checkAvailability: jest.fn().mockResolvedValue({
+            available: false,
+            primaryMessage: 'No disponible: Formato 01 (FIVI) vencido desde 20/11/2026',
+            blockingReasons: ['No disponible: Formato 01 (FIVI) vencido desde 20/11/2026'],
+            blockingIncidentId: null,
+          }),
+        },
+      });
+      const cmd = command();
+
+      await expect(handler.execute(cmd)).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+          detail: 'No disponible: Formato 01 (FIVI) vencido desde 20/11/2026',
+        }),
+      });
+    });
+  });
+
+  describe('manejo de conflictos de concurrencia en la transacción', () => {
+    it('captura error de concurrencia Prisma P2034 y lo devuelve como conflicto de negocio InquiryAlreadyConvertedError (409)', async () => {
+      const { handler, transactions } = build();
+      const p2034Error = Object.assign(new Error('Transaction failed due to a write conflict or a deadlock.'), { code: 'P2034' });
+      transactions.run.mockRejectedValue(p2034Error);
+
+      const cmd = new ConvertToReservationCommand('inq-1', 'uid-1', COMPANY, BRANCH, 2, 'PRESENCIAL', START);
+
+      await expect(handler.execute(cmd)).rejects.toBeInstanceOf(InquiryAlreadyConvertedError);
+      await expect(handler.execute(cmd)).rejects.toMatchObject({
+        code: 'INQUIRY_ALREADY_CONVERTED',
+        httpStatus: 409,
+      });
+    });
+
+    it('captura violación de unicidad Prisma P2002 cuando meta.target incluye inquiry_id y lo devuelve como InquiryAlreadyConvertedError (409)', async () => {
+      const { handler, transactions } = build();
+      const p2002Error = Object.assign(new Error('Unique constraint failed on the fields: (inquiry_id)'), {
+        code: 'P2002',
+        meta: { target: ['inquiry_id'] },
+      });
+      transactions.run.mockRejectedValue(p2002Error);
+
+      const cmd = new ConvertToReservationCommand('inq-1', 'uid-1', COMPANY, BRANCH, 2, 'PRESENCIAL', START);
+
+      await expect(handler.execute(cmd)).rejects.toBeInstanceOf(InquiryAlreadyConvertedError);
+      await expect(handler.execute(cmd)).rejects.toMatchObject({
+        code: 'INQUIRY_ALREADY_CONVERTED',
+        httpStatus: 409,
+      });
+    });
+
+    it('captura violación de unicidad Prisma P2002 cuando meta.target incluye el nombre del índice reservations_inquiry_id_key -> 409', async () => {
+      const { handler, transactions } = build();
+      const p2002Error = Object.assign(new Error('Unique constraint failed on the constraint: reservations_inquiry_id_key'), {
+        code: 'P2002',
+        meta: { target: 'reservations_inquiry_id_key' },
+      });
+      transactions.run.mockRejectedValue(p2002Error);
+
+      const cmd = new ConvertToReservationCommand('inq-1', 'uid-1', COMPANY, BRANCH, 2, 'PRESENCIAL', START);
+
+      await expect(handler.execute(cmd)).rejects.toBeInstanceOf(InquiryAlreadyConvertedError);
+    });
+
+    it('relanza el error original sin cambios cuando Prisma P2002 corresponde a otro campo (target diferente)', async () => {
+      const { handler, transactions } = build();
+      const customP2002 = Object.assign(new Error('Unique constraint failed on the fields: (code)'), {
+        code: 'P2002',
+        meta: { target: ['code'] },
+      });
+      transactions.run.mockRejectedValue(customP2002);
+
+      const cmd = new ConvertToReservationCommand('inq-1', 'uid-1', COMPANY, BRANCH, 2, 'PRESENCIAL', START);
+
+      await expect(handler.execute(cmd)).rejects.toBe(customP2002);
     });
   });
 });

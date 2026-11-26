@@ -107,6 +107,7 @@ export class CloseReturnHandler {
           expectedVersion: command.expectedVersion,
           status: 'CERRADA',
           closedAt: now,
+          closedBy: command.firebaseUid,
           notes: appendNotes(current.notes, command.notes),
           updatedBy: command.firebaseUid,
         },

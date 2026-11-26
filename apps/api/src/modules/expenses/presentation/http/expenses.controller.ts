@@ -143,6 +143,8 @@ export class ExpensesController {
         dto.operationNumber,
         dto.vehicleId,
         dto.voucherFileType,
+        req.displayName,
+        req.email,
       ),
     );
 
@@ -199,6 +201,8 @@ export class ExpensesController {
         dto.provider,
         dto.paymentMethod,
         dto.operationNumber,
+        req.displayName,
+        req.email,
       ),
     );
 
@@ -232,6 +236,8 @@ export class ExpensesController {
         existing.operatingCompanyId,
         version,
         dto.reason,
+        req.displayName,
+        req.email,
       ),
     );
 

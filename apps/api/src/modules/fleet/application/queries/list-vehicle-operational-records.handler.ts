@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { FleetAccessService } from '../services/fleet-access.service';
+import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
 import type { VehicleOperationalRecordResult } from '../commands/record-vehicle-operational-format.handler';
 
 export interface ListVehicleOperationalRecordsQuery {
@@ -76,6 +77,12 @@ export class ListVehicleOperationalRecordsHandler {
         fuelLevelLines: r.fuelLevelLines,
         data: r.data as Record<string, unknown>,
         observations: r.observations,
+        detail: deriveOperationalRecordDetail(r.formatType, r.observations, r.data as Record<string, unknown>),
+        observationStatus: r.observationStatus,
+        subsanacionAction: r.subsanacionAction,
+        subsanatedBy: r.subsanatedBy,
+        subsanatedByName: r.subsanatedByName,
+        subsanatedAt: r.subsanatedAt,
         performedBy: r.performedBy,
         performedAt: r.performedAt,
         createdAt: r.createdAt,

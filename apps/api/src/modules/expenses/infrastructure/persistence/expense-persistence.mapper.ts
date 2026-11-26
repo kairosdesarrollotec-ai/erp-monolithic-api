@@ -57,11 +57,14 @@ export function toExpenseRecord(entity: PrismaExpenseWithRelations): ExpenseReco
     status: entity.status as ExpenseStatus,
     voidReason: entity.voidReason,
     voidedBy: entity.voidedBy,
+    voidedByName: entity.voidedByName ?? null,
     voidedAt: entity.voidedAt,
     createdAt: entity.createdAt,
     createdBy: entity.createdBy,
+    createdByName: entity.createdByName ?? null,
     updatedAt: entity.updatedAt,
     updatedBy: entity.updatedBy,
+    updatedByName: entity.updatedByName ?? null,
     version: entity.version,
   };
 }

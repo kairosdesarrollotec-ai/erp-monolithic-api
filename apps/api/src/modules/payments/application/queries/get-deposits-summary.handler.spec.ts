@@ -27,35 +27,133 @@ function buildMockAccess(companyId = 'comp-1', branchId = 'branch-1') {
 
 function buildMockPrisma(
   groupByResult: unknown[] = [],
-  adjustmentGroups: unknown[] = [],
+  adjustmentGroups: { type: string; _sum: { amount: number }; status?: string }[] = [],
   returnedWithoutRelease: number | null = null,
+  retainedWithoutAdjustments: number | null = null,
 ) {
   return {
     rentalDeposit: {
       groupBy: jest.fn().mockResolvedValue(groupByResult),
-      aggregate: jest.fn().mockResolvedValue({ _sum: { originalAmount: returnedWithoutRelease } }),
+      aggregate: jest.fn().mockImplementation((args: any) => {
+        if (args?.where?.status === 'RETURNED') {
+          return Promise.resolve({ _sum: { originalAmount: returnedWithoutRelease } });
+        }
+        if (args?.where?.status === 'RETAINED') {
+          return Promise.resolve({ _sum: { originalAmount: retainedWithoutAdjustments } });
+        }
+        return Promise.resolve({ _sum: { originalAmount: null } });
+      }),
     },
     rentalDepositAdjustment: {
       groupBy: jest.fn().mockResolvedValue(adjustmentGroups),
+      aggregate: jest.fn().mockImplementation((args: any) => {
+        const depositStatus = args?.where?.deposit?.status;
+        const types: string[] = Array.isArray(args?.where?.type?.in)
+          ? args.where.type.in
+          : args?.where?.type
+            ? [args.where.type]
+            : [];
+        const matching = adjustmentGroups.filter(
+          (g) =>
+            (!depositStatus || !g.status || g.status === depositStatus) &&
+            (types.length === 0 || types.includes(g.type)),
+        );
+        const total = matching.reduce((sum, g) => sum + (g._sum.amount ? Number(g._sum.amount) : 0), 0);
+        return Promise.resolve({ _sum: { amount: total } });
+      }),
     },
   };
 }
 
 describe('GetDepositsSummaryHandler (PAG-01 / BR-PAG-007)', () => {
+  it('Escenario develop: cada tarjeta refleja solo sus garantías y no mezcla montos de otros estados', async () => {
+    // Escenario real de develop (24-nov-2026):
+    // - 1 RETURNED de 400 con release de 400
+    // - 3 PARTIALLY_RETAINED de 400, 1000, 1000 con retenciones 200, 200, 2100 y releases 200, 800, 0
+    // - 3 RETAINED de 400, 1000, 1000 (sin ajustes o retención directa de 2400)
+    // - 1 HELD de 400
+    const prisma = {
+      rentalDeposit: {
+        groupBy: jest.fn().mockResolvedValue([
+          { status: 'RETURNED', _count: { id: 1 }, _sum: { originalAmount: 400 } },
+          { status: 'PARTIALLY_RETAINED', _count: { id: 3 }, _sum: { originalAmount: 2400 } },
+          { status: 'RETAINED', _count: { id: 3 }, _sum: { originalAmount: 2400 } },
+          { status: 'HELD', _count: { id: 1 }, _sum: { originalAmount: 400 } },
+        ]),
+        aggregate: jest.fn().mockImplementation((args: any) => {
+          if (args?.where?.status === 'RETURNED') {
+            return Promise.resolve({ _sum: { originalAmount: 0 } });
+          }
+          if (args?.where?.status === 'RETAINED') {
+            return Promise.resolve({ _sum: { originalAmount: 2400 } });
+          }
+          return Promise.resolve({ _sum: { originalAmount: 0 } });
+        }),
+      },
+      rentalDepositAdjustment: {
+        groupBy: jest.fn().mockResolvedValue([
+          { type: 'RELEASE', _sum: { amount: 2400 } },
+          { type: 'DISCOUNT', _sum: { amount: 400 } },
+          { type: 'FULL_RETENTION', _sum: { amount: 2400 } },
+          { type: 'IMMOBILIZATION_CHARGE', _sum: { amount: 2100 } },
+        ]),
+        aggregate: jest.fn().mockImplementation((args: any) => {
+          const status = args?.where?.deposit?.status;
+          if (status === 'RETURNED') {
+            return Promise.resolve({ _sum: { amount: 400 } });
+          }
+          if (status === 'PARTIALLY_RETAINED') {
+            return Promise.resolve({ _sum: { amount: 2500 } });
+          }
+          if (status === 'RETAINED') {
+            return Promise.resolve({ _sum: { amount: 0 } });
+          }
+          return Promise.resolve({ _sum: { amount: 0 } });
+        }),
+      },
+    };
+
+    const handler = new GetDepositsSummaryHandler(buildMockAccess() as any, prisma as any);
+    const result = await handler.execute(new GetDepositsSummaryQuery('uid-1', 'comp-1', 'branch-1'));
+
+    expect(result.held).toBe(1);
+    expect(result.returned).toBe(1);
+    expect(result.partiallyRetained).toBe(3);
+    expect(result.retained).toBe(3);
+    expect(result.heldAmount).toBe(400);
+    expect(result.returnedAmount).toBe(400); // NO 2400
+    expect(result.retainedAmount).toBe(2500); // NO 4900
+    expect((result as any).fullyRetainedAmount).toBe(2400);
+  });
+
   describe('Montos devueltos y retenidos por separado', () => {
-    it('garantia parcial: S/ 860 devueltos y S/ 140 retenidos (sin mezclarlos con el saldo en custodia)', async () => {
+    it('garantia parcial: S/ 140 retenidos en parcialmente retenidas y 0 en devueltas (RELEASE de parcial no va a devueltas)', async () => {
       const prisma = buildMockPrisma(
         [{ status: 'PARTIALLY_RETAINED', _count: { id: 1 }, _sum: { originalAmount: 1000 } }],
         [
-          { type: 'RELEASE', _sum: { amount: 860 } },
-          { type: 'DISCOUNT', _sum: { amount: 140 } },
+          { type: 'RELEASE', _sum: { amount: 860 }, status: 'PARTIALLY_RETAINED' },
+          { type: 'DISCOUNT', _sum: { amount: 140 }, status: 'PARTIALLY_RETAINED' },
         ],
       );
       const handler = new GetDepositsSummaryHandler(buildMockAccess() as any, prisma as any);
       const result = await handler.execute(new GetDepositsSummaryQuery('uid-1', 'comp-1', 'branch-1'));
 
-      expect(result.returnedAmount).toBe(860);
+      expect(result.returnedAmount).toBe(0);
       expect(result.retainedAmount).toBe(140);
+      expect(result.heldAmount).toBe(0);
+      expect(result.fullyRetainedAmount).toBe(0);
+    });
+
+    it('garantia devuelta con ajuste RELEASE suma en returnedAmount', async () => {
+      const prisma = buildMockPrisma(
+        [{ status: 'RETURNED', _count: { id: 1 }, _sum: { originalAmount: 860 } }],
+        [{ type: 'RELEASE', _sum: { amount: 860 }, status: 'RETURNED' }],
+      );
+      const handler = new GetDepositsSummaryHandler(buildMockAccess() as any, prisma as any);
+      const result = await handler.execute(new GetDepositsSummaryQuery('uid-1', 'comp-1', 'branch-1'));
+
+      expect(result.returnedAmount).toBe(860);
+      expect(result.retainedAmount).toBe(0);
       expect(result.heldAmount).toBe(0);
     });
 
@@ -72,16 +170,28 @@ describe('GetDepositsSummaryHandler (PAG-01 / BR-PAG-007)', () => {
       expect(result.retainedAmount).toBe(0);
     });
 
-    it('suma descuentos, retencion total y cargo de inmovilizacion como retenido', async () => {
+    it('suma descuentos, retencion total y cargo de inmovilizacion como retenido de PARTIALLY_RETAINED', async () => {
       const prisma = buildMockPrisma([], [
-        { type: 'DISCOUNT', _sum: { amount: 40 } },
-        { type: 'FULL_RETENTION', _sum: { amount: 300 } },
-        { type: 'IMMOBILIZATION_CHARGE', _sum: { amount: 60 } },
+        { type: 'DISCOUNT', _sum: { amount: 40 }, status: 'PARTIALLY_RETAINED' },
+        { type: 'FULL_RETENTION', _sum: { amount: 300 }, status: 'PARTIALLY_RETAINED' },
+        { type: 'IMMOBILIZATION_CHARGE', _sum: { amount: 60 }, status: 'PARTIALLY_RETAINED' },
       ]);
       const handler = new GetDepositsSummaryHandler(buildMockAccess() as any, prisma as any);
       const result = await handler.execute(new GetDepositsSummaryQuery('uid-1', 'comp-1', 'branch-1'));
 
       expect(result.retainedAmount).toBe(400);
+    });
+
+    it('garantias retenidas definitivas computan en fullyRetainedAmount y no se mezclan en retainedAmount', async () => {
+      const prisma = buildMockPrisma(
+        [{ status: 'RETAINED', _count: { id: 1 }, _sum: { originalAmount: 1200 } }],
+        [{ type: 'FULL_RETENTION', _sum: { amount: 1200 }, status: 'RETAINED' }],
+      );
+      const handler = new GetDepositsSummaryHandler(buildMockAccess() as any, prisma as any);
+      const result = await handler.execute(new GetDepositsSummaryQuery('uid-1', 'comp-1', 'branch-1'));
+
+      expect(result.fullyRetainedAmount).toBe(1200);
+      expect(result.retainedAmount).toBe(0);
     });
   });
 

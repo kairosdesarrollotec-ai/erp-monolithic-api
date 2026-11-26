@@ -194,4 +194,34 @@ describe('VoidExpenseHandler (BR-GAS-006)', () => {
     );
     await expect(handler.execute(cmd)).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('guarda voidedByName y updatedByName resolviendo el nombre desde Employee o correo', async () => {
+    prisma.employee = {
+      findFirst: jest.fn().mockResolvedValue({
+        fullName: 'Carlos Gerente',
+        email: 'carlos@veloxrent.com',
+      }),
+    };
+    const cmd = new VoidExpenseCommand(
+      'uid-void',
+      expenseId,
+      companyId,
+      1,
+      'Gasto duplicado en sistema',
+    );
+    await handler.execute(cmd);
+
+    expect(expenseRepo.voidExpense).toHaveBeenCalledWith(
+      expenseId,
+      expect.anything(),
+      expect.objectContaining({
+        voidedBy: 'uid-void',
+        voidedByName: 'Carlos Gerente',
+        updatedBy: 'uid-void',
+        updatedByName: 'Carlos Gerente',
+      }),
+      1,
+      expect.anything(),
+    );
+  });
 });

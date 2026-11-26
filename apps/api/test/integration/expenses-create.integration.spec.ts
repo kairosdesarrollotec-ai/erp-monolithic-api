@@ -65,6 +65,52 @@ describe('Bloque G — Registro de Gastos (@SC-GAS-001 / E2E Postgres)', () => {
     expect(list.totalActiveAmount).toBeGreaterThanOrEqual(180.5);
   });
 
+  it('@SC-GAS-001.07 Guarda el nombre de quien registró el gasto en DB (Postgres real)', async () => {
+    const stack = fixture.buildHandlers(fixture.companyA, fixture.branchA, 'FINANZAS');
+    const voucherDocId = fixture.registerVoucher(fixture.companyA);
+
+    await fixture.prisma.employee.create({
+      data: {
+        id: randomUUID(),
+        organizationId: fixture.orgId,
+        operatingCompanyId: fixture.companyA,
+        branchId: fixture.branchA,
+        fullName: 'Lucía Tesorería',
+        documentType: 'DNI',
+        documentNumber: `D${randomUUID().slice(0, 7)}`,
+        areaId: 'area-fin',
+        areaName: 'Finanzas',
+        jobTitle: 'Tesorera',
+        hireDate: new Date('2025-01-01'),
+        firebaseUid: 'uid-tesorera-1',
+      },
+    });
+
+    const created = await stack.createExpense.execute(
+      new CreateExpenseCommand(
+        'uid-tesorera-1',
+        fixture.companyA,
+        fixture.branchA,
+        fixture.catLuzId,
+        150.0,
+        'PEN',
+        '2026-11-03',
+        'Pago de internet oficina',
+        voucherDocId,
+        'image/jpeg',
+      ),
+    );
+
+    expect(created.createdByName).toBe('Lucía Tesorería');
+    expect(created.updatedByName).toBe('Lucía Tesorería');
+
+    const dbRow = await fixture.prisma.expense.findUnique({
+      where: { id: created.id },
+    });
+    expect(dbRow?.createdByName).toBe('Lucía Tesorería');
+    expect(dbRow?.updatedByName).toBe('Lucía Tesorería');
+  });
+
   it('@SC-GAS-001.02 Gasto de mantenimiento exige vehículo', async () => {
     const stack = fixture.buildHandlers(fixture.companyA, fixture.branchA, 'FINANZAS');
     const voucherDocId = fixture.registerVoucher(fixture.companyA);

@@ -16,5 +16,7 @@ export class CreateExpenseCommand {
     public readonly operationNumber?: string | null,
     public readonly vehicleId?: string | null,
     public readonly voucherFileType?: string | null,
+    public readonly actorName?: string | null,
+    public readonly actorEmail?: string | null,
   ) {}
 }

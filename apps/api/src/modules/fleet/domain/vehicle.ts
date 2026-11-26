@@ -42,10 +42,17 @@ export interface VehicleAvailability {
   conflictFrom?: Date;
   conflictTo?: Date;
   conflictSource?: VehicleConflictSource;
+  reason?: string;
+  blockingIncidentId?: string;
 }
 
 /** Vehiculo del listado; `availability` solo existe cuando se pidio una ventana de fechas. */
-export type FleetVehicleWithAvailability = FleetVehicle & { availability?: VehicleAvailability };
+export type FleetVehicleWithAvailability = FleetVehicle & {
+  availability?: VehicleAvailability;
+  operationalAvailable?: boolean;
+  operationalBlockReason?: string | null;
+  blockingIncidentId?: string;
+};
 
 /**
  * O-35: Remueve firmas temporales y tokens de URLs de almacenamiento para persistir

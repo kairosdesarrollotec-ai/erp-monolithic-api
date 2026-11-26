@@ -67,6 +67,7 @@ describe('ReturnPersistenceMapper', () => {
       receivedAt: now,
       inspectedAt: now,
       closedAt: null,
+      closedBy: null,
       finalSettlementAmount: new Prisma.Decimal('200.00'),
       notes: 'nota',
       createdAt: now,

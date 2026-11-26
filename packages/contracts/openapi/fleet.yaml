@@ -548,6 +548,55 @@ paths:
         '403':
           description: Permiso insuficiente
 
+  /fleet/operational-records/{id}/commands/subsanate:
+    post:
+      operationId: subsanateOperationalObservation
+      summary: Subsanar observación de Formato 05 (RIO)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID de la ficha operativa (Formato 05 RIO)
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubsanateOperationalObservationRequest'
+      responses:
+        '200':
+          description: Observación subsanada exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleOperationalRecordResponse'
+        '400':
+          description: Solicitud inválida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente (solo Gerencia y Platform Admin)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
+        '404':
+          description: Ficha operativa no encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
+
   /fleet/operational-reminders:
     get:
       operationId: listVehicleOperationalReminders
@@ -951,6 +1000,18 @@ components:
         photoUrl:
           type: string
           nullable: true
+        operationalAvailable:
+          type: boolean
+          description: Indica si el vehículo está disponible operativamente (sin incidencias graves ni formatos vencidos).
+        operationalBlockReason:
+          type: string
+          nullable: true
+          description: Motivo de bloqueo operativo si operationalAvailable es false.
+        blockingIncidentId:
+          type: string
+          format: uuid
+          nullable: true
+          description: ID de la incidencia grave bloqueante, si aplica.
         createdAt:
           type: string
           format: date-time
@@ -984,6 +1045,13 @@ components:
           type: string
           enum: [COMMITMENT, RESERVATION]
           description: COMMITMENT = alquiler o reserva confirmada (vehicle_commitments); RESERVATION = reserva no terminal.
+        reason:
+          type: string
+          description: Motivo por el cual no está disponible en la ventana o por pendientes operativos.
+        blockingIncidentId:
+          type: string
+          format: uuid
+          description: ID del incidente grave bloqueante, si aplica.
 
     ListVehiclesResponse:
       type: object
@@ -1120,14 +1188,61 @@ components:
         observations:
           type: string
           nullable: true
+        detail:
+          type: string
+          nullable: true
+          description: Texto de detalle derivado (observations, descripcion, motivoIngreso o resumen de RLV/Mantenimiento). Aditivo.
         performedBy:
           type: string
         performedAt:
           type: string
           format: date-time
+        observationStatus:
+          type: string
+          nullable: true
+          description: Estado de la observación ('PENDIENTE', 'SUBSANADA') para Formato 05 RIO
+        subsanacionAction:
+          type: string
+          nullable: true
+          description: Acción correctiva o de subsanación realizada
+        subsanatedBy:
+          type: string
+          nullable: true
+          description: UID de quien subsanó la observación
+        subsanatedByName:
+          type: string
+          nullable: true
+          description: Nombre completo del colaborador que subsanó la observación
+        subsanatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Fecha y hora de la subsanación
         createdAt:
           type: string
           format: date-time
+
+    SubsanateOperationalObservationRequest:
+      type: object
+      required:
+        - companyId
+        - branchId
+        - subsanacionAction
+      properties:
+        companyId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        subsanacionAction:
+          type: string
+          minLength: 1
+          description: Descripción de la acción tomada para subsanar la observación
+        actorName:
+          type: string
+          nullable: true
+          description: Nombre visible del actor que subsana para registro y auditoría
 
     VehicleOperationalRecordsListResponse:
       type: object

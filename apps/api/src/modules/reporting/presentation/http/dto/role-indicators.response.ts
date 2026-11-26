@@ -53,6 +53,8 @@ export interface RoleIndicatorsOperational {
   openIncidents: number;
   /** Tiempo promedio de resolución de incidencias resueltas en el período (en horas). */
   averageIncidentResolutionHours: number | null;
+  /** Tiempo promedio de cierre/subsanación de observaciones de Formato 05 (RIO) en el período (en horas). */
+  averageObservationClosureHours: number | null;
 }
 
 export interface RoleIndicatorsGroup {

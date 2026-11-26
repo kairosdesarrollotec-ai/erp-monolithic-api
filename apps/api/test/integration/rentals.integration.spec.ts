@@ -32,6 +32,7 @@ import { CompleteDeliveryHandler } from '../../src/modules/rentals/application/c
 import { CompleteDeliveryCommand } from '../../src/modules/rentals/application/commands/complete-delivery.command';
 import { GetRentalHandler } from '../../src/modules/rentals/application/queries/get-rental.handler';
 import { GetRentalQuery } from '../../src/modules/rentals/application/queries/get-rental.query';
+import { VehicleOperationalAvailabilityService } from '../../src/modules/fleet/application/services/vehicle-operational-availability.service';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 
 /**
@@ -180,6 +181,7 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
     const evidenceRepository = new PrismaRentalEvidenceRepository(ps);
 
     // 1. Crear alquiler
+    const availabilityService = new VehicleOperationalAvailabilityService(ps, new SystemClock());
     const createHandler = new CreateRentalHandler(
       rentalRepo,
       workContext,
@@ -189,6 +191,7 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
       outbox,
       new RentalCreationGuard(rentalRepo, new SystemClock()),
       new SystemClock(),
+      availabilityService,
     );
     // Periodo relativo para que la constraint rental_period_check siga siendo
     // valida independientemente de la fecha en que se ejecute la integracion.
@@ -378,22 +381,17 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
       },
     });
 
+    const availabilityService = new VehicleOperationalAvailabilityService(ps, new SystemClock());
     const createHandler = new CreateRentalHandler(
-
       rentalRepo,
-
       workContext,
-
       matrixAuth,
-
       txManager,
-
       audit,
-
       outbox,
-
       new RentalCreationGuard(rentalRepo, new SystemClock()),
       new SystemClock(),
+      availabilityService,
     );
     const rental = await createHandler.execute(
       new CreateRentalCommand(

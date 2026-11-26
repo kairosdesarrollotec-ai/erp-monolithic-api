@@ -101,12 +101,15 @@ describe('CreateRentalFromReservationHandler (RES-05)', () => {
     // 22-oct-2026 (decision 3): el reloj esta en el dia pactado de la reserva (01-oct-2026, hora de Lima).
     const clock: ClockPort = { now: () => new Date('2026-10-01T15:00:00Z') };
 
-    return { rentals, workContext, matrixAuth, transactionManager, auditRepository, outboxRepository, clock };
+    const availabilityService = {
+      checkAvailability: jest.fn().mockResolvedValue({ available: true }),
+    };
+
+    return { rentals, workContext, matrixAuth, transactionManager, auditRepository, outboxRepository, clock, availabilityService };
   }
 
-  it('crea alquiler exitosamente a partir de reserva confirmada (RES-05)', async () => {
-    const deps = buildDeps();
-    const handler = new CreateRentalFromReservationHandler(
+  function buildHandler(deps: ReturnType<typeof buildDeps>) {
+    return new CreateRentalFromReservationHandler(
       deps.rentals,
       deps.workContext,
       deps.matrixAuth,
@@ -114,7 +117,13 @@ describe('CreateRentalFromReservationHandler (RES-05)', () => {
       deps.auditRepository,
       deps.outboxRepository,
       deps.clock,
+      deps.availabilityService as any,
     );
+  }
+
+  it('crea alquiler exitosamente a partir de reserva confirmada (RES-05)', async () => {
+    const deps = buildDeps();
+    const handler = buildHandler(deps);
 
     const result = await handler.execute(
       new CreateRentalFromReservationCommand('uid-1', 'comp-1', 'branch-1', 'res-1'),
@@ -137,18 +146,6 @@ describe('CreateRentalFromReservationHandler (RES-05)', () => {
   });
 
   const SCOPE = { organizationId: 'org-1', operatingCompanyId: 'comp-1', branchId: 'branch-1' };
-
-  function buildHandler(deps: ReturnType<typeof buildDeps>) {
-    return new CreateRentalFromReservationHandler(
-      deps.rentals,
-      deps.workContext,
-      deps.matrixAuth,
-      deps.transactionManager,
-      deps.auditRepository,
-      deps.outboxRepository,
-      deps.clock,
-    );
-  }
 
   it('marca la reserva CONVERTED y traslada su vehicle_commitment al alquiler, en la misma transaccion (UC-RES-005)', async () => {
     const deps = buildDeps();
@@ -249,15 +246,7 @@ describe('CreateRentalFromReservationHandler (RES-05)', () => {
       status: 'DRAFT',
     });
 
-    const handler = new CreateRentalFromReservationHandler(
-      deps.rentals,
-      deps.workContext,
-      deps.matrixAuth,
-      deps.transactionManager,
-      deps.auditRepository,
-      deps.outboxRepository,
-      deps.clock,
-    );
+    const handler = buildHandler(deps);
 
     await expect(
       handler.execute(new CreateRentalFromReservationCommand('uid-1', 'comp-1', 'branch-1', 'res-1')),
@@ -268,18 +257,31 @@ describe('CreateRentalFromReservationHandler (RES-05)', () => {
     const deps = buildDeps();
     deps.rentals.findReservationById.mockResolvedValueOnce(null);
 
-    const handler = new CreateRentalFromReservationHandler(
-      deps.rentals,
-      deps.workContext,
-      deps.matrixAuth,
-      deps.transactionManager,
-      deps.auditRepository,
-      deps.outboxRepository,
-      deps.clock,
-    );
+    const handler = buildHandler(deps);
 
     await expect(
       handler.execute(new CreateRentalFromReservationCommand('uid-1', 'comp-1', 'branch-1', 'res-inexistente')),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('bloquea la creación del alquiler si el vehículo tiene pendientes operativos o incidentes graves', async () => {
+    const deps = buildDeps();
+    deps.availabilityService.checkAvailability.mockResolvedValueOnce({
+      available: false,
+      primaryMessage: 'No disponible: Incidente GRAVE abierto (inc-1)',
+      blockingReasons: ['No disponible: Incidente GRAVE abierto (inc-1)'],
+      blockingIncidentId: 'inc-1',
+    });
+
+    const handler = buildHandler(deps);
+
+    await expect(
+      handler.execute(new CreateRentalFromReservationCommand('uid-1', 'comp-1', 'branch-1', 'res-1')),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+        detail: 'No disponible: Incidente GRAVE abierto (inc-1)',
+      }),
+    });
   });
 });

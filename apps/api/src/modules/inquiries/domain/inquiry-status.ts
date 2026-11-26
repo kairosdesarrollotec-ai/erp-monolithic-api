@@ -7,4 +7,4 @@
  * son terminales). No se expone `PATCH status`: cada transicion es un
  * metodo propio del agregado invocado por un handler dedicado.
  */
-export type InquiryStatus = 'REGISTRADA' | 'COTIZADA' | 'CONVERTIDA' | 'CERRADA_SIN_CONVERSION' | 'CANCELADA';
+export type InquiryStatus = 'SOLO_PRECIO' | 'REGISTRADA' | 'COTIZADA' | 'CONVERTIDA' | 'CERRADA_SIN_CONVERSION' | 'CANCELADA';

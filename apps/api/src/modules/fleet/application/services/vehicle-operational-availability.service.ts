@@ -1,0 +1,371 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../../../common/persistence/prisma.service';
+import { ClockPort } from '../../../../common/application/ports/clock.port';
+import { computeReminderDueDateLima, formatLimaDMY } from '../../../../common/time/lima-time';
+
+export interface VehicleAvailabilityCheck {
+  available: boolean;
+  blockingReasons: string[];
+  warnings: string[];
+  blockingIncidentId?: string;
+  primaryMessage?: string;
+}
+
+@Injectable()
+export class VehicleOperationalAvailabilityService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly clock: ClockPort,
+  ) {}
+
+  async checkAvailability(vehicleId: string): Promise<VehicleAvailabilityCheck> {
+    const now = this.clock.now();
+    const blockingReasons: string[] = [];
+    const warnings: string[] = [];
+    let blockingIncidentId: string | undefined;
+
+    const vehicle = await this.prisma.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: {
+        id: true,
+        createdAt: true,
+        status: true,
+      },
+    });
+
+    if (!vehicle) {
+      return {
+        available: false,
+        blockingReasons: ['Vehículo no encontrado.'],
+        warnings: [],
+        primaryMessage: 'Vehículo no encontrado.',
+      };
+    }
+
+    // 1. Incidencias abiertas o en vía legal ligadas a cualquier alquiler del vehículo
+    const activeIncidents = await this.prisma.incident.findMany({
+      where: {
+        rental: { vehicleId },
+        status: { in: ['ABIERTA', 'VIA_LEGAL'] },
+      },
+      select: {
+        id: true,
+        severity: true,
+        status: true,
+        description: true,
+      },
+    });
+
+    for (const inc of activeIncidents) {
+      if (inc.severity === 'GRAVE') {
+        const stateStr = inc.status === 'VIA_LEGAL' ? 'en vía legal' : 'abierta';
+        blockingReasons.push(`No disponible: Incidente GRAVE ${stateStr} (${inc.description})`);
+        if (!blockingIncidentId) {
+          blockingIncidentId = inc.id;
+        }
+      } else if (inc.severity === 'LEVE') {
+        warnings.push(`Advertencia: Incidente LEVE abierto (${inc.description})`);
+      }
+    }
+
+    // 2. Formato 05 (RIO) con observación pendiente de subsanación
+    const pendingRio = await this.prisma.vehicleOperationalRecord.findFirst({
+      where: {
+        vehicleId,
+        formatType: 'FORMATO_05_RIO',
+        observationStatus: 'PENDIENTE',
+      },
+      orderBy: { performedAt: 'desc' },
+      select: { id: true, observations: true, performedAt: true },
+    });
+
+    if (pendingRio) {
+      blockingReasons.push('No disponible: Formato 05 (RIO) con observación pendiente de subsanación');
+    }
+
+    // 3. Formato 01 (FIVI - 2 días)
+    const openFivi = await this.prisma.vehicleFormatReminder.findFirst({
+      where: {
+        vehicleId,
+        formatType: 'FORMATO_01_FIVI',
+        status: { in: ['PENDING', 'OVERDUE'] },
+      },
+      orderBy: { dueDate: 'asc' },
+      select: { dueDate: true },
+    });
+
+    if (openFivi) {
+      if (openFivi.dueDate < now) {
+        blockingReasons.push(`No disponible: Formato 01 (FIVI) vencido desde ${formatLimaDMY(openFivi.dueDate)}`);
+      }
+    } else {
+      const lastFivi = await this.prisma.vehicleOperationalRecord.findFirst({
+        where: { vehicleId, formatType: 'FORMATO_01_FIVI' },
+        orderBy: { performedAt: 'desc' },
+        select: { performedAt: true },
+      });
+      const baseDate = lastFivi?.performedAt ?? vehicle.createdAt;
+      const dueDate = computeReminderDueDateLima(baseDate, 2);
+      if (dueDate < now) {
+        if (lastFivi) {
+          blockingReasons.push(`No disponible: Formato 01 (FIVI) vencido desde ${formatLimaDMY(dueDate)}`);
+        } else {
+          blockingReasons.push(`No disponible: Formato 01 (FIVI) sin registrar desde ${formatLimaDMY(vehicle.createdAt)}`);
+        }
+      }
+    }
+
+    // 4. Formato 03 (FITVM - 30 días)
+    const openFitvm = await this.prisma.vehicleFormatReminder.findFirst({
+      where: {
+        vehicleId,
+        formatType: 'FORMATO_03_FITVM',
+        status: { in: ['PENDING', 'OVERDUE'] },
+      },
+      orderBy: { dueDate: 'asc' },
+      select: { dueDate: true },
+    });
+
+    if (openFitvm) {
+      if (openFitvm.dueDate < now) {
+        blockingReasons.push(`No disponible: Formato 03 (FITVM) vencido desde ${formatLimaDMY(openFitvm.dueDate)}`);
+      }
+    } else {
+      const lastFitvm = await this.prisma.vehicleOperationalRecord.findFirst({
+        where: { vehicleId, formatType: 'FORMATO_03_FITVM' },
+        orderBy: { performedAt: 'desc' },
+        select: { performedAt: true },
+      });
+      const baseDate = lastFitvm?.performedAt ?? vehicle.createdAt;
+      const dueDate = computeReminderDueDateLima(baseDate, 30);
+      if (dueDate < now) {
+        if (lastFitvm) {
+          blockingReasons.push(`No disponible: Formato 03 (FITVM) vencido desde ${formatLimaDMY(dueDate)}`);
+        } else {
+          blockingReasons.push(`No disponible: Formato 03 (FITVM) sin registrar desde ${formatLimaDMY(vehicle.createdAt)}`);
+        }
+      }
+    }
+
+    const available = blockingReasons.length === 0;
+    return {
+      available,
+      blockingReasons,
+      warnings,
+      blockingIncidentId,
+      primaryMessage: blockingReasons.length > 0 ? blockingReasons.join('; ') : undefined,
+    };
+  }
+
+  /**
+   * Evaluación de disponibilidad operativa por lote (batching sin N+1 queries).
+   * Ejecuta un número fijo de consultas (5 queries) independientemente del número de vehículos.
+   */
+  async checkAvailabilityBatch(vehicleIds: string[]): Promise<Map<string, VehicleAvailabilityCheck>> {
+    const resultMap = new Map<string, VehicleAvailabilityCheck>();
+    if (!vehicleIds || vehicleIds.length === 0) {
+      return resultMap;
+    }
+
+    const uniqueIds = Array.from(new Set(vehicleIds));
+    const now = this.clock.now();
+
+    // 1. Consultar vehículos en lote (1 query)
+    const vehicles = await this.prisma.vehicle.findMany({
+      where: { id: { in: uniqueIds } },
+      select: {
+        id: true,
+        createdAt: true,
+        status: true,
+      },
+    });
+    const vehiclesById = new Map<string, { id: string; createdAt: Date; status: string }>();
+    for (const v of vehicles) {
+      vehiclesById.set(v.id, v);
+    }
+
+    // Identificar vehículos no encontrados
+    for (const id of uniqueIds) {
+      if (!vehiclesById.has(id)) {
+        resultMap.set(id, {
+          available: false,
+          blockingReasons: ['Vehículo no encontrado.'],
+          warnings: [],
+          primaryMessage: 'Vehículo no encontrado.',
+        });
+      }
+    }
+
+    const existingVehicleIds = vehicles.map((v) => v.id);
+    if (existingVehicleIds.length === 0) {
+      return resultMap;
+    }
+
+    // 2. Incidencias activas (GRAVE / LEVE) en alquileres de estos vehículos (1 query)
+    const activeIncidents = await this.prisma.incident.findMany({
+      where: {
+        rental: { vehicleId: { in: existingVehicleIds } },
+        status: { in: ['ABIERTA', 'VIA_LEGAL'] },
+      },
+      select: {
+        id: true,
+        severity: true,
+        status: true,
+        description: true,
+        rental: {
+          select: { vehicleId: true },
+        },
+      },
+    });
+    const incidentsByVehicle = new Map<string, Array<{ id: string; severity: string; status: string; description: string }>>();
+    for (const inc of activeIncidents) {
+      const vId = inc.rental?.vehicleId;
+      if (vId) {
+        let list = incidentsByVehicle.get(vId);
+        if (!list) {
+          list = [];
+          incidentsByVehicle.set(vId, list);
+        }
+        list.push({
+          id: inc.id,
+          severity: inc.severity,
+          status: inc.status,
+          description: inc.description,
+        });
+      }
+    }
+
+    // 3. Formato 05 (RIO) con observación pendiente de subsanación (1 query)
+    const pendingRioRecords = await this.prisma.vehicleOperationalRecord.findMany({
+      where: {
+        vehicleId: { in: existingVehicleIds },
+        formatType: 'FORMATO_05_RIO',
+        observationStatus: 'PENDIENTE',
+      },
+      select: { vehicleId: true },
+    });
+    const pendingRioVehicleIds = new Set(pendingRioRecords.map((r) => r.vehicleId));
+
+    // 4. Recordatorios abiertos de Formato 01 (FIVI) y Formato 03 (FITVM) (1 query)
+    const openReminders = await this.prisma.vehicleFormatReminder.findMany({
+      where: {
+        vehicleId: { in: existingVehicleIds },
+        formatType: { in: ['FORMATO_01_FIVI', 'FORMATO_03_FITVM'] },
+        status: { in: ['PENDING', 'OVERDUE'] },
+      },
+      orderBy: { dueDate: 'asc' },
+      select: { vehicleId: true, formatType: true, dueDate: true },
+    });
+    const openFiviByVehicle = new Map<string, Date>();
+    const openFitvmByVehicle = new Map<string, Date>();
+    for (const rem of openReminders) {
+      if (rem.formatType === 'FORMATO_01_FIVI') {
+        if (!openFiviByVehicle.has(rem.vehicleId)) {
+          openFiviByVehicle.set(rem.vehicleId, rem.dueDate);
+        }
+      } else if (rem.formatType === 'FORMATO_03_FITVM') {
+        if (!openFitvmByVehicle.has(rem.vehicleId)) {
+          openFitvmByVehicle.set(rem.vehicleId, rem.dueDate);
+        }
+      }
+    }
+
+    // 5. Últimos formatos realizados para vehículos que no tienen recordatorio abierto (1 query)
+    const pastRecords = await this.prisma.vehicleOperationalRecord.findMany({
+      where: {
+        vehicleId: { in: existingVehicleIds },
+        formatType: { in: ['FORMATO_01_FIVI', 'FORMATO_03_FITVM'] },
+      },
+      orderBy: { performedAt: 'desc' },
+      select: { vehicleId: true, formatType: true, performedAt: true },
+    });
+    const lastFiviByVehicle = new Map<string, Date>();
+    const lastFitvmByVehicle = new Map<string, Date>();
+    for (const rec of pastRecords) {
+      if (rec.formatType === 'FORMATO_01_FIVI') {
+        if (!lastFiviByVehicle.has(rec.vehicleId)) {
+          lastFiviByVehicle.set(rec.vehicleId, rec.performedAt);
+        }
+      } else if (rec.formatType === 'FORMATO_03_FITVM') {
+        if (!lastFitvmByVehicle.has(rec.vehicleId)) {
+          lastFitvmByVehicle.set(rec.vehicleId, rec.performedAt);
+        }
+      }
+    }
+
+    // 6. Ensamblar resultados por vehículo con idéntica semántica
+    for (const vehicle of vehicles) {
+      const blockingReasons: string[] = [];
+      const warnings: string[] = [];
+      let blockingIncidentId: string | undefined;
+
+      // Incidencias
+      const vIncidents = incidentsByVehicle.get(vehicle.id) ?? [];
+      for (const inc of vIncidents) {
+        if (inc.severity === 'GRAVE') {
+          const stateStr = inc.status === 'VIA_LEGAL' ? 'en vía legal' : 'abierta';
+          blockingReasons.push(`No disponible: Incidente GRAVE ${stateStr} (${inc.description})`);
+          if (!blockingIncidentId) {
+            blockingIncidentId = inc.id;
+          }
+        } else if (inc.severity === 'LEVE') {
+          warnings.push(`Advertencia: Incidente LEVE abierto (${inc.description})`);
+        }
+      }
+
+      // RIO
+      if (pendingRioVehicleIds.has(vehicle.id)) {
+        blockingReasons.push('No disponible: Formato 05 (RIO) con observación pendiente de subsanación');
+      }
+
+      // FIVI (2 días)
+      const fiviDueDate = openFiviByVehicle.get(vehicle.id);
+      if (fiviDueDate !== undefined) {
+        if (fiviDueDate < now) {
+          blockingReasons.push(`No disponible: Formato 01 (FIVI) vencido desde ${formatLimaDMY(fiviDueDate)}`);
+        }
+      } else {
+        const lastFivi = lastFiviByVehicle.get(vehicle.id);
+        const baseDate = lastFivi ?? vehicle.createdAt;
+        const dueDate = computeReminderDueDateLima(baseDate, 2);
+        if (dueDate < now) {
+          if (lastFivi) {
+            blockingReasons.push(`No disponible: Formato 01 (FIVI) vencido desde ${formatLimaDMY(dueDate)}`);
+          } else {
+            blockingReasons.push(`No disponible: Formato 01 (FIVI) sin registrar desde ${formatLimaDMY(vehicle.createdAt)}`);
+          }
+        }
+      }
+
+      // FITVM (30 días)
+      const fitvmDueDate = openFitvmByVehicle.get(vehicle.id);
+      if (fitvmDueDate !== undefined) {
+        if (fitvmDueDate < now) {
+          blockingReasons.push(`No disponible: Formato 03 (FITVM) vencido desde ${formatLimaDMY(fitvmDueDate)}`);
+        }
+      } else {
+        const lastFitvm = lastFitvmByVehicle.get(vehicle.id);
+        const baseDate = lastFitvm ?? vehicle.createdAt;
+        const dueDate = computeReminderDueDateLima(baseDate, 30);
+        if (dueDate < now) {
+          if (lastFitvm) {
+            blockingReasons.push(`No disponible: Formato 03 (FITVM) vencido desde ${formatLimaDMY(dueDate)}`);
+          } else {
+            blockingReasons.push(`No disponible: Formato 03 (FITVM) sin registrar desde ${formatLimaDMY(vehicle.createdAt)}`);
+          }
+        }
+      }
+
+      const available = blockingReasons.length === 0;
+      resultMap.set(vehicle.id, {
+        available,
+        blockingReasons,
+        warnings,
+        blockingIncidentId,
+        primaryMessage: blockingReasons.length > 0 ? blockingReasons.join('; ') : undefined,
+      });
+    }
+
+    return resultMap;
+  }
+}

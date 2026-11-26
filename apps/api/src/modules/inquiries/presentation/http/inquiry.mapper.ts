@@ -22,6 +22,10 @@ export function toInquirySummaryResponse(record: InquirySummaryRecord): InquiryS
     isDirtRoad: record.isDirtRoad ?? false,
     dataOrigin: record.dataOrigin,
     closedReason: record.closedReason,
+    contactName: record.contactName ?? null,
+    contactPhone: record.contactPhone ?? null,
+    inquiryDetails: record.inquiryDetails ?? null,
+    quickCompletedAt: record.quickCompletedAt ? record.quickCompletedAt.toISOString() : null,
     version: record.version,
     createdAt: record.createdAt.toISOString(),
   };

@@ -25,10 +25,13 @@ export interface ExpenseResponse {
   status: ExpenseStatus;
   voidReason: string | null;
   voidedBy: string | null;
+  voidedByName?: string | null;
   voidedAt: string | null;
   version: number;
   createdBy: string;
+  createdByName?: string | null;
   createdAt: string;
   updatedBy: string | null;
+  updatedByName?: string | null;
   updatedAt: string;
 }
