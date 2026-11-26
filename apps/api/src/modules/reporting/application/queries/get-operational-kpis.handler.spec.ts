@@ -190,7 +190,7 @@ describe('GetOperationalKpisHandler (REP-01 / BDD-REP-001)', () => {
       const workContext = buildWorkContext();
       const matrixAuth = buildMatrixAuth(false); // assertAllowed lanza ForbiddenException
 
-      const handler = new GetOperationalKpisHandler(workContext as any, matrixAuth as any, {} as any);
+      const handler = new GetOperationalKpisHandler(workContext as any, matrixAuth as any, {} as any, {} as any);
       const { dateFrom, dateTo } = validDates();
 
       await expect(
