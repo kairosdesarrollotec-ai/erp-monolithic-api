@@ -108,8 +108,12 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
     });
   }
 
-  async recordInquiryEvent(input: RecordInquiryEventInput): Promise<void> {
-    await this.prisma.auditEvent.create({
+  async recordInquiryEvent(input: RecordInquiryEventInput, tx?: Prisma.TransactionClient): Promise<void> {
+    // La escritura participa de la transaccion del llamador: usar `this.prisma` aqui abria una segunda
+    // conexion mientras la transaccion retenia la suya y, con un pool pequeno, el cierre o la reserva de
+    // una consulta esperaba hasta agotar el tiempo del pool y respondia 500 (hallazgo de produccion).
+    const client = tx ?? this.prisma;
+    await client.auditEvent.create({
       data: {
         organizationId: input.organizationId,
         actorUserId: null,

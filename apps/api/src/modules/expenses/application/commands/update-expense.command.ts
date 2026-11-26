@@ -10,5 +10,7 @@ export class UpdateExpenseCommand {
     public readonly provider?: string | null,
     public readonly paymentMethod?: ExpensePaymentMethod | null,
     public readonly operationNumber?: string | null,
+    public readonly actorName?: string | null,
+    public readonly actorEmail?: string | null,
   ) {}
 }

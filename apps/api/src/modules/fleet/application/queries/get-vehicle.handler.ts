@@ -1,17 +1,19 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { GetVehicleQuery } from './get-vehicle.query';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
 import { FleetAccessService } from '../services/fleet-access.service';
-import { FleetVehicle } from '../../domain/vehicle';
+import { FleetVehicleWithAvailability } from '../../domain/vehicle';
+import { VehicleOperationalAvailabilityService } from '../services/vehicle-operational-availability.service';
 
 @Injectable()
 export class GetVehicleHandler {
   constructor(
     private readonly vehicles: FleetVehicleRepositoryPort,
     private readonly access: FleetAccessService,
+    @Optional() private readonly operationalAvailability?: VehicleOperationalAvailabilityService,
   ) {}
 
-  async execute(query: GetVehicleQuery): Promise<FleetVehicle> {
+  async execute(query: GetVehicleQuery): Promise<FleetVehicleWithAvailability> {
     const { context } = await this.access.authorize(
       { firebaseUid: query.firebaseUid, companyId: query.companyId, branchId: query.branchId },
       'READ',
@@ -29,6 +31,22 @@ export class GetVehicleHandler {
       });
     }
 
-    return vehicle;
+    let operationalAvailable = true;
+    let operationalBlockReason: string | null = null;
+    let blockingIncidentId: string | undefined = undefined;
+
+    if (this.operationalAvailability) {
+      const op = await this.operationalAvailability.checkAvailability(vehicle.id);
+      operationalAvailable = op.available;
+      operationalBlockReason = op.available ? null : (op.primaryMessage ?? null);
+      blockingIncidentId = op.blockingIncidentId;
+    }
+
+    return {
+      ...vehicle,
+      operationalAvailable,
+      operationalBlockReason,
+      blockingIncidentId,
+    };
   }
 }

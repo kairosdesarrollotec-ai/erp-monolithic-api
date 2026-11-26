@@ -120,4 +120,32 @@ describe('UpdateExpenseHandler (BR-GAS-007)', () => {
 
     await expect(handler.execute(cmd)).rejects.toBeInstanceOf(ExpenseNotFoundError);
   });
+
+  it('guarda updatedByName resolviendo el nombre desde Employee', async () => {
+    prisma.employee = {
+      findFirst: jest.fn().mockResolvedValue({
+        fullName: 'Pedro Editor',
+        email: 'pedro@veloxrent.com',
+      }),
+    };
+    const cmd = new UpdateExpenseCommand(
+      'uid-editor',
+      expenseId,
+      companyId,
+      1,
+      'Descripción modificada',
+    );
+    await handler.execute(cmd);
+
+    expect(expenseRepo.updateMinorData).toHaveBeenCalledWith(
+      expenseId,
+      expect.anything(),
+      expect.objectContaining({
+        updatedBy: 'uid-editor',
+        updatedByName: 'Pedro Editor',
+      }),
+      1,
+      expect.anything(),
+    );
+  });
 });

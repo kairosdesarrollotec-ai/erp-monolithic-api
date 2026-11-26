@@ -402,4 +402,34 @@ describe('CreateExpenseHandler', () => {
     );
     await expect(handler.execute(cmd)).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('guarda createdByName y updatedByName resolviendo el nombre desde Employee o correo de fallback', async () => {
+    prisma.employee = {
+      findFirst: jest.fn().mockResolvedValue({
+        fullName: 'Maria Finanzas',
+        email: 'maria@veloxrent.com',
+      }),
+    };
+    const cmd = new CreateExpenseCommand(
+      'uid-1',
+      companyId,
+      branchId,
+      categoryId,
+      180.5,
+      'PEN',
+      '2026-11-03',
+      'Recibo de luz del mes',
+      voucherId,
+      'Electrocentro',
+    );
+    await handler.execute(cmd);
+
+    expect(expenseRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        createdByName: 'Maria Finanzas',
+        updatedByName: 'Maria Finanzas',
+      }),
+      expect.anything(),
+    );
+  });
 });

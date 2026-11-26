@@ -38,6 +38,12 @@ export class VoidExpenseHandler {
     assertCanVoidExpense(existing.status, command.reason);
 
     const voidedAt = this.clock.now();
+    const actorDisplayName = await this.resolveActorName(
+      command.firebaseUid,
+      ctx.companyId,
+      command.actorName,
+      command.actorEmail,
+    );
 
     return this.prisma.$transaction(async (tx) => {
       const voided = await this.expenseRepository.voidExpense(
@@ -46,8 +52,10 @@ export class VoidExpenseHandler {
         {
           voidReason: command.reason.trim(),
           voidedBy: command.firebaseUid,
+          voidedByName: actorDisplayName,
           voidedAt,
           updatedBy: command.firebaseUid,
+          updatedByName: actorDisplayName,
         },
         command.ifMatchVersion,
         tx,
@@ -63,6 +71,7 @@ export class VoidExpenseHandler {
           changes: {
             reason: command.reason.trim(),
             voidedBy: command.firebaseUid,
+            voidedByName: actorDisplayName,
             voidedAt: voidedAt.toISOString(),
             newVersion: voided.version,
           },
@@ -89,5 +98,32 @@ export class VoidExpenseHandler {
 
       return voided;
     });
+  }
+
+  private async resolveActorName(
+    firebaseUid: string,
+    operatingCompanyId: string,
+    actorName?: string | null,
+    actorEmail?: string | null,
+  ): Promise<string | null> {
+    let employee: { fullName: string; email: string | null } | null = null;
+    try {
+      if (this.prisma?.employee?.findFirst) {
+        employee = await this.prisma.employee.findFirst({
+          where: {
+            firebaseUid,
+            operatingCompanyId,
+          },
+          select: { fullName: true, email: true },
+        });
+      }
+    } catch {
+      // Ignorar error si no está disponible la tabla
+    }
+
+    const name = actorName?.trim() || employee?.fullName?.trim();
+    if (name) return name;
+    const email = actorEmail?.trim() || employee?.email?.trim();
+    return email || null;
   }
 }

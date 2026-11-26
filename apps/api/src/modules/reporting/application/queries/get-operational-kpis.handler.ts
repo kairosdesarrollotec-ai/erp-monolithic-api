@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { VehicleOperationalAvailabilityService } from '../../../fleet/application/services/vehicle-operational-availability.service';
 import type { OperationalKpisResult } from '../../presentation/http/dto/operational-kpis.response';
 import { GetOperationalKpisQuery } from './get-operational-kpis.query';
 import { validateDateRange } from './reporting.utils';
@@ -22,6 +23,7 @@ export class GetOperationalKpisHandler {
     private readonly workContext: WorkContextAuthorizationService,
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly prisma: PrismaService,
+    private readonly availabilityService: VehicleOperationalAvailabilityService,
   ) {}
 
   async execute(query: GetOperationalKpisQuery): Promise<OperationalKpisResult> {
@@ -51,7 +53,7 @@ export class GetOperationalKpisHandler {
       activeRentals,
       activeReservations,
       pendingReturns,
-      availableVehicles,
+      availableCandidateVehicles,
       totalVehicles,
       activeFleetVehicles,
       openIncidents,
@@ -80,9 +82,10 @@ export class GetOperationalKpisHandler {
           status: { in: ['PROGRAMADA', 'RECEPCION_PROVISIONAL'] },
         },
       }),
-      // Vehículos AVAILABLE.
-      this.prisma.vehicle.count({
+      // Candidatos AVAILABLE para verificar disponibilidad operativa real.
+      this.prisma.vehicle.findMany({
         where: { operatingCompanyId, status: 'AVAILABLE' },
+        select: { id: true },
       }),
       // Total vehículos de la empresa (para tasa de ocupación).
       this.prisma.vehicle.count({
@@ -101,6 +104,21 @@ export class GetOperationalKpisHandler {
         },
       }),
     ]);
+
+    // Verificar disponibilidad operativa real en lote usando el servicio central de flota
+    const candidateIds = availableCandidateVehicles.map((v) => v.id);
+    const availabilityMap = await this.availabilityService.checkAvailabilityBatch(candidateIds);
+
+    let availableVehicles = 0;
+    let blockedVehicles = 0;
+    for (const v of availableCandidateVehicles) {
+      const check = availabilityMap.get(v.id);
+      if (check && check.available) {
+        availableVehicles++;
+      } else {
+        blockedVehicles++;
+      }
+    }
 
     // 4. Alquileres iniciados por día en el período (dailyRentals).
     const dailyRentalsRaw = await this.prisma.rental.findMany({
@@ -138,6 +156,7 @@ export class GetOperationalKpisHandler {
         activeReservations,
         pendingReturns,
         availableVehicles,
+        blockedVehicles,
         openIncidents,
         fleetOccupancyRate: Math.round(fleetOccupancyRate * 10000) / 10000,
         dailyRentals,

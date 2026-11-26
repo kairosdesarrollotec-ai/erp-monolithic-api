@@ -101,6 +101,12 @@ export class CreateExpenseHandler {
     }
 
     const expenseDate = new Date(`${command.expenseDate}T00:00:00.000Z`);
+    const actorDisplayName = await this.resolveActorName(
+      command.firebaseUid,
+      ctx.companyId,
+      command.actorName,
+      command.actorEmail,
+    );
 
     return this.prisma.$transaction(async (tx) => {
       const created = await this.expenseRepository.create(
@@ -120,7 +126,9 @@ export class CreateExpenseHandler {
           paymentMethod: command.paymentMethod ?? null,
           paymentOperationNumber: command.operationNumber?.trim() || null,
           createdBy: command.firebaseUid,
+          createdByName: actorDisplayName,
           updatedBy: command.firebaseUid,
+          updatedByName: actorDisplayName,
         },
         tx,
       );
@@ -140,6 +148,7 @@ export class CreateExpenseHandler {
             expenseDate: command.expenseDate,
             vehicleId: command.vehicleId ?? null,
             voucherDocumentId: command.voucherDocumentId,
+            createdByName: actorDisplayName,
           },
         },
         tx,
@@ -167,5 +176,32 @@ export class CreateExpenseHandler {
 
       return created;
     });
+  }
+
+  private async resolveActorName(
+    firebaseUid: string,
+    operatingCompanyId: string,
+    actorName?: string | null,
+    actorEmail?: string | null,
+  ): Promise<string | null> {
+    let employee: { fullName: string; email: string | null } | null = null;
+    try {
+      if (this.prisma?.employee?.findFirst) {
+        employee = await this.prisma.employee.findFirst({
+          where: {
+            firebaseUid,
+            operatingCompanyId,
+          },
+          select: { fullName: true, email: true },
+        });
+      }
+    } catch {
+      // Si la consulta falla o no está disponible
+    }
+
+    const name = actorName?.trim() || employee?.fullName?.trim();
+    if (name) return name;
+    const email = actorEmail?.trim() || employee?.email?.trim();
+    return email || null;
   }
 }
