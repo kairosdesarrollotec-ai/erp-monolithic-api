@@ -372,6 +372,14 @@ components:
               type: integer
               description: Vehículos en estado AVAILABLE pero con observaciones operativas pendientes
               example: 2
+            totalVehicles:
+              type: integer
+              description: Total de vehículos de la empresa en cualquier estado (AVAILABLE, RENTED, mantenimiento, etc.)
+              example: 4
+            rentedVehicles:
+              type: integer
+              description: Vehículos en estado RENTED
+              example: 1
             openIncidents:
               type: integer
               description: Incidencias en estado abierto

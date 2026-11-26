@@ -133,6 +133,37 @@ describe('GetOperationalKpisHandler (REP-01 / BDD-REP-001)', () => {
     });
   });
 
+  describe('Total de flota', () => {
+    it('totalVehicles cuenta todos los estados y no solo los AVAILABLE', async () => {
+      const prisma = buildMockPrisma();
+      prisma.vehicle.findMany.mockResolvedValue([{ id: 'v1' }, { id: 'v2' }]);
+      prisma.vehicle.count.mockImplementation(({ where }: any) =>
+        Promise.resolve(where.status === 'RENTED' ? 1 : 4),
+      );
+      const availability = {
+        checkAvailabilityBatch: jest.fn().mockResolvedValue(
+          new Map([
+            ['v1', { available: true }],
+            ['v2', { available: true }],
+          ]),
+        ),
+      };
+      const handler = new GetOperationalKpisHandler(
+        buildWorkContext() as any,
+        buildMatrixAuth(true) as any,
+        prisma as any,
+        availability as any,
+      );
+      const { dateFrom, dateTo } = validDates();
+      const res = await handler.execute(
+        new GetOperationalKpisQuery('uid-1', 'comp-1', 'branch-1', dateFrom, dateTo),
+      );
+      expect(res.kpis.availableVehicles + res.kpis.blockedVehicles).toBe(2);
+      expect(res.kpis.totalVehicles).toBe(4);
+      expect(res.kpis.rentedVehicles).toBe(1);
+    });
+  });
+
   describe('BR-REP-005 — Validacion de rango de fechas maximo 90 dias', () => {
     it('lanza DomainBadRequestError con codigo RANGE_EXCEEDS_MAX cuando el rango supera 90 dias', async () => {
       const workContext = buildWorkContext();
