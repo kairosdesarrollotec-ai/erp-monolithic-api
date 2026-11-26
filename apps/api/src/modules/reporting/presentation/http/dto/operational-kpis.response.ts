@@ -13,6 +13,10 @@ export interface OperationalKpis {
   pendingReturns: number;
   availableVehicles: number;
   blockedVehicles: number;
+  /** Total de vehículos de la empresa en cualquier estado (aditivo). */
+  totalVehicles: number;
+  /** Vehículos en estado RENTED (aditivo). */
+  rentedVehicles: number;
   openIncidents: number;
   fleetOccupancyRate: number;
   dailyRentals: DailyRentalEntry[];

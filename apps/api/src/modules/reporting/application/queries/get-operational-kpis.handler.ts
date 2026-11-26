@@ -157,6 +157,9 @@ export class GetOperationalKpisHandler {
         pendingReturns,
         availableVehicles,
         blockedVehicles,
+        // Aditivo: total real de la flota (cualquier estado). available+blocked solo cubre AVAILABLE.
+        totalVehicles,
+        rentedVehicles: activeFleetVehicles,
         openIncidents,
         fleetOccupancyRate: Math.round(fleetOccupancyRate * 10000) / 10000,
         dailyRentals,
