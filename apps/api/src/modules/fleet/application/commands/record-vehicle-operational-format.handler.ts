@@ -5,6 +5,7 @@ import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { FORMAT_REMINDER_CADENCE_DAYS, isValidOperationalFormat, VehicleOperationalFormatType } from '../../domain/vehicle-operational-format';
 import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
+import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
 import { RecordVehicleOperationalFormatCommand } from './record-vehicle-operational-format.command';
 
 export interface VehicleOperationalRecordResult {
@@ -17,6 +18,8 @@ export interface VehicleOperationalRecordResult {
   fuelLevelLines: number | null;
   data: Record<string, unknown>;
   observations: string | null;
+  /** Texto de detalle derivado (observaciones o datos del formato); null si no hay. */
+  detail: string | null;
   observationStatus?: string | null;
   subsanacionAction?: string | null;
   subsanatedBy?: string | null;
@@ -75,10 +78,10 @@ export class RecordVehicleOperationalFormatHandler {
     const finalObservations = command.observations?.trim() || rioDesc || null;
 
     let observationStatus: string | null = null;
-    let subsanatedBy: string | null = null;
-    let subsanatedByName: string | null = null;
-    let subsanatedAt: Date | null = null;
-    let subsanacionAction: string | null = null;
+    const subsanatedBy: string | null = null;
+    const subsanatedByName: string | null = null;
+    const subsanatedAt: Date | null = null;
+    const subsanacionAction: string | null = null;
 
     if (isRio && finalObservations) {
       // Propuesta A: Toda observación de Formato 05 entra siempre como PENDIENTE.
@@ -156,6 +159,7 @@ export class RecordVehicleOperationalFormatHandler {
       fuelLevelLines: result.fuelLevelLines,
       data: result.data as Record<string, unknown>,
       observations: result.observations,
+      detail: deriveOperationalRecordDetail(result.formatType, result.observations, result.data as Record<string, unknown>),
       observationStatus: result.observationStatus,
       subsanacionAction: result.subsanacionAction,
       subsanatedBy: result.subsanatedBy,

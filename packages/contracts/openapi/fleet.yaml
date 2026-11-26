@@ -1188,6 +1188,10 @@ components:
         observations:
           type: string
           nullable: true
+        detail:
+          type: string
+          nullable: true
+          description: Texto de detalle derivado (observations, descripcion, motivoIngreso o resumen de RLV/Mantenimiento). Aditivo.
         performedBy:
           type: string
         performedAt:
