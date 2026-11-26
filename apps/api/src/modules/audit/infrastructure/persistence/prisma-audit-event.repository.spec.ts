@@ -120,5 +120,48 @@ describe('PrismaAuditEventRepository & sanitizeAuditValue (O-35 / A2)', () => {
       });
       expect(JSON.stringify(events[0].changes)).not.toContain('X-Goog-Signature');
     });
+
+    describe('recordInquiryEvent', () => {
+      const input = {
+        organizationId: 'org-1',
+        actorUserId: 'uid-1',
+        inquiryId: 'inq-1',
+        action: 'INQUIRY_CLOSED_WITHOUT_CONVERSION',
+        changes: { reason: 'precio' },
+      };
+
+      it('escribe con el TransactionClient recibido y no abre otra conexion por PrismaService', async () => {
+        const txCreate = jest.fn().mockResolvedValue({ id: 'evt-tx' });
+        const tx = { auditEvent: { create: txCreate } } as unknown as Parameters<
+          PrismaAuditEventRepository['recordInquiryEvent']
+        >[1];
+
+        await repo.recordInquiryEvent(input, tx);
+
+        expect(txCreate).toHaveBeenCalledTimes(1);
+        expect(txCreate.mock.calls[0][0].data).toMatchObject({
+          organizationId: 'org-1',
+          entityType: 'inquiry',
+          entityId: 'inq-1',
+          action: 'INQUIRY_CLOSED_WITHOUT_CONVERSION',
+        });
+        expect(createMock).not.toHaveBeenCalled();
+      });
+
+      it('usa PrismaService cuando no hay transaccion', async () => {
+        await repo.recordInquiryEvent(input);
+
+        expect(createMock).toHaveBeenCalledTimes(1);
+        expect(createMock.mock.calls[0][0].data).toMatchObject({ entityType: 'inquiry', entityId: 'inq-1' });
+      });
+
+      it('propaga el error de la transaccion para que revierta la mutacion', async () => {
+        const tx = {
+          auditEvent: { create: jest.fn().mockRejectedValue(new Error('tx aborted')) },
+        } as unknown as Parameters<PrismaAuditEventRepository['recordInquiryEvent']>[1];
+
+        await expect(repo.recordInquiryEvent(input, tx)).rejects.toThrow('tx aborted');
+      });
+    });
   });
 });
