@@ -8,7 +8,7 @@ import { assertReservationRoleAllowed } from '../policies/reservation-role-polic
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
-import { RequirementsIncompleteError, ReservationStateConflictError } from '../../domain/reservation-errors';
+import { RequirementsIncompleteError, ReservationStateConflictError, VehicleNotAvailableError } from '../../domain/reservation-errors';
 import { roleKeyOfTestRoleId, testRole } from '../../../users/testing/role-fixtures';
 
 function buildRecord(overrides: Partial<ReservationRecord> = {}): ReservationRecord {
@@ -138,6 +138,20 @@ describe('ConfirmReservationHandler', () => {
       handler.execute(new ConfirmReservationCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
     ).rejects.toMatchObject({ code: 'RESERVATION_EXCEEDS_GUARANTEE', httpStatus: 422 });
     expect(reservations.confirm).not.toHaveBeenCalled();
+  });
+
+  it('B3: si el vehiculo ya fue tomado al momento de confirmar -> rechaza con VEHICLE_NOT_AVAILABLE (409)', async () => {
+    const existing = buildRecord({ paymentValidatedAt: new Date(), documentsCompletedAt: new Date() });
+    const { reservations, workContext, audit, outbox, transactionManager, matrixAuth } = buildDeps(existing);
+    reservations.confirm.mockRejectedValue(new VehicleNotAvailableError({ from: existing.startAt, to: existing.endAt }));
+    const handler = new ConfirmReservationHandler(reservations, workContext, audit, outbox, transactionManager, matrixAuth);
+
+    await expect(
+      handler.execute(new ConfirmReservationCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
+    ).rejects.toMatchObject({
+      code: 'VEHICLE_NOT_AVAILABLE',
+      httpStatus: 409,
+    });
   });
 
   it('abre la transaccion con aislamiento Serializable', async () => {

@@ -73,8 +73,10 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
    * ocupado si hay un vehicle_commitment ACTIVE|CONSOLIDATED (alquileres,
    * reservas confirmadas) o una reserva no terminal que solape [startAt, endAt).
    */
-  async isVehicleAvailable(vehicleId: string, startAt: Date, endAt: Date): Promise<boolean> {
-    const conflict = await findFirstVehicleConflict(this.prisma, vehicleId, startAt, endAt);
+  async isVehicleAvailable(vehicleId: string, startAt: Date, endAt: Date, excludeReservationId?: string): Promise<boolean> {
+    const conflict = await findFirstVehicleConflict(this.prisma, vehicleId, startAt, endAt, {
+      excludeReservationId,
+    });
     return conflict === null;
   }
 

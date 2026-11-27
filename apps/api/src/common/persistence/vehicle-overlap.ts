@@ -50,6 +50,14 @@ export async function findVehicleConflicts(
       status: { in: [...BLOCKING_COMMITMENT_STATUSES] },
       startsAt: { lt: to },
       endsAt: { gt: from },
+      ...(options.excludeReservationId
+        ? {
+            NOT: {
+              sourceType: 'RESERVATION',
+              sourceId: options.excludeReservationId,
+            },
+          }
+        : {}),
     },
     select: { vehicleId: true, startsAt: true, endsAt: true },
     orderBy: { startsAt: 'asc' },
@@ -70,6 +78,13 @@ export async function findVehicleConflicts(
       startAt: { lt: to },
       endAt: { gt: from },
       ...(options.excludeReservationId ? { id: { not: options.excludeReservationId } } : {}),
+      OR: [
+        { status: { not: 'DRAFT' } },
+        { paymentAmount: { not: null } },
+        { paymentValidatedAt: { not: null } },
+        { paymentVoucherDocumentId: { not: null } },
+        { documents: { some: { documentType: 'PAYMENT_VOUCHER' } } },
+      ],
     },
     select: { vehicleId: true, startAt: true, endAt: true },
     orderBy: { startAt: 'asc' },

@@ -142,7 +142,7 @@ export interface CancelReservationInput extends ReservationScope {
 export abstract class ReservationRepositoryPort {
   abstract findCustomerById(id: string): Promise<ReservationCustomerRecord | null>;
   abstract findVehicleById(id: string): Promise<ReservationVehicleRecord | null>;
-  abstract isVehicleAvailable(vehicleId: string, startAt: Date, endAt: Date): Promise<boolean>;
+  abstract isVehicleAvailable(vehicleId: string, startAt: Date, endAt: Date, excludeReservationId?: string): Promise<boolean>;
 
   abstract create(
     input: CreateReservationInput,
