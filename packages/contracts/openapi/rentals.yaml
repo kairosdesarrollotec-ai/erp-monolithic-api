@@ -1423,8 +1423,8 @@ components:
 
     RentalEvidenceZone:
       type: string
-      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST, MTC]
-      description: ALCOHOL_TEST = foto/video de la prueba de alcoholímetro; MTC = captura o PDF de récord MTC (solo en VALIDATION; no cuentan para checklist).
+      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST, MTC, FUEL_LEVEL, ODOMETER]
+      description: ALCOHOL_TEST = foto/video de la prueba de alcoholímetro; MTC = captura o PDF de récord MTC; FUEL_LEVEL/ODOMETER = fotos obligatorias del registro de combustible (RNC, T7).
 
     RequestEvidenceUploadSessionRequest:
       type: object

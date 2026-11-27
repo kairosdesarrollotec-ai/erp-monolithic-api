@@ -74,9 +74,46 @@ export class RecordVehicleOperationalFormatHandler {
     const performedAt = command.performedAt ?? now;
 
     const isRio = command.formatType === 'FORMATO_05_RIO';
+    const isRnc = command.formatType === 'FORMATO_06_RNC';
     const rawData = (command.data ?? {}) as Record<string, unknown>;
     const rioDesc = (typeof rawData.descripcion === 'string' && rawData.descripcion.trim()) || null;
     const finalObservations = command.observations?.trim() || rioDesc || null;
+
+    if (isRnc) {
+      let hasFuelPhoto = Boolean(
+        rawData.fuelPhotoUrl ||
+          rawData.fuelLevelPhotoUrl ||
+          rawData.fotoCombustibleUrl ||
+          rawData.fotoNivelCombustibleUrl ||
+          rawData.fuelPhoto,
+      );
+      let hasOdometerPhoto = Boolean(
+        rawData.odometerPhotoUrl || rawData.fotoOdometroUrl || rawData.odometerPhoto,
+      );
+
+      if ((!hasFuelPhoto || !hasOdometerPhoto) && command.processType === 'RENTAL' && command.processId) {
+        const rentalEvidences = await this.prisma.rentalEvidence.findMany({
+          where: {
+            rentalId: command.processId,
+            type: 'PHOTO',
+            zone: { in: ['FUEL_LEVEL', 'ODOMETER'] },
+          },
+        });
+        if (!hasFuelPhoto && rentalEvidences.some((e) => e.zone === 'FUEL_LEVEL')) {
+          hasFuelPhoto = true;
+        }
+        if (!hasOdometerPhoto && rentalEvidences.some((e) => e.zone === 'ODOMETER')) {
+          hasOdometerPhoto = true;
+        }
+      }
+
+      if (!hasFuelPhoto || !hasOdometerPhoto) {
+        throw new BadRequestException({
+          code: 'FUEL_AND_ODOMETER_PHOTOS_REQUIRED',
+          detail: 'El registro de combustible (RNC) requiere fotos obligatorias de nivel de combustible y odómetro.',
+        });
+      }
+    }
 
     let observationStatus: string | null = null;
     const subsanatedBy: string | null = null;

@@ -11,6 +11,9 @@ export const RENTAL_EVIDENCE_ZONES = [
   'ALCOHOL_TEST',
   // T3 (27-nov-2026): adjunto de consulta al MTC (captura o PDF) en VALIDATION.
   'MTC',
+  // T7 (27-nov-2026): fotos obligatorias en registro de combustible (RNC).
+  'FUEL_LEVEL',
+  'ODOMETER',
 ] as const;
 
 const MAX_VIDEO_BYTES = 200 * 1024 * 1024;

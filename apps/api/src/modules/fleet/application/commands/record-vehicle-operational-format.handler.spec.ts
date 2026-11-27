@@ -194,11 +194,58 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       processId: 'rent-100',
       odometerKm: 45000,
       fuelLevelLines: 16,
-      data: { sugerencia: 'Tanque lleno verificado' },
+      data: {
+        sugerencia: 'Tanque lleno verificado',
+        fuelPhotoUrl: 'https://storage.googleapis.com/test-bucket/fuel.jpg',
+        odometerPhotoUrl: 'https://storage.googleapis.com/test-bucket/odometer.jpg',
+      },
       performedBy: 'Carlos Operador',
     });
     expect(rnc.formatType).toBe('FORMATO_06_RNC');
     expect(rnc.fuelLevelLines).toBe(16);
+  });
+
+  it('rejects FORMATO_06_RNC without fuel or odometer photos (T7)', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: `rec-${data.formatType}`, ...data, createdAt: new Date() })),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }),
+      },
+      rentalEvidence: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+
+    await expect(
+      handler.execute({
+        firebaseUid: 'uid-1',
+        companyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-1',
+        formatType: 'FORMATO_06_RNC',
+        processType: 'RENTAL',
+        processId: 'rent-100',
+        odometerKm: 45000,
+        fuelLevelLines: 16,
+        data: { sugerencia: 'Sin fotos' },
+        performedBy: 'Carlos Operador',
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'FUEL_AND_ODOMETER_PHOTOS_REQUIRED',
+      },
+    });
   });
 
   it('creating Formato 01 (FIVI) closes open reminder and schedules next reminder at +2 days Lima 23:59:59.999', async () => {
