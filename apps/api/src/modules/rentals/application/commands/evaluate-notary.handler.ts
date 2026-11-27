@@ -10,6 +10,7 @@ import {
   IdentityVerificationRequiredError,
   RentalStateConflictError,
 } from '../../domain/rental-errors';
+import { assertStepStatusAllowed, STEP3_ALLOWED_STATUSES } from '../../domain/rental-step-reversion';
 import { evaluateNotaryMatrix, NotaryEvaluationOutput } from '../policies/notary-matrix-policy';
 import { depositMultiplierFor, requiredGuarantee, RequiredGuarantee } from '../../domain/guarantee-requirement';
 import { EvaluateNotaryCommand } from './evaluate-notary.command';
@@ -67,9 +68,7 @@ export class EvaluateNotaryHandler {
     if (!existing) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    if (existing.status !== 'NOTARY_EVALUATION') {
-      throw new RentalStateConflictError('evaluar notaría en', existing.status);
-    }
+    assertStepStatusAllowed(existing.status, STEP3_ALLOWED_STATUSES, 'evaluar notaría en');
 
     // A-01: la casilla de biometria favorable es obligatoria para evaluar (antes se evaluaba sin marcarla).
     if (command.biometricVerified !== true) {
@@ -177,14 +176,17 @@ export class EvaluateNotaryHandler {
         return existing;
       }
 
-      const transitioned = await this.rentals.transitionStatus(
-        existing.id,
-        scope,
-        'CONTRACTING',
-        command.expectedVersion,
-        command.firebaseUid,
-        tx,
-      );
+      let transitioned = existing;
+      if (existing.status === 'NOTARY_EVALUATION') {
+        transitioned = await this.rentals.transitionStatus(
+          existing.id,
+          scope,
+          'CONTRACTING',
+          command.expectedVersion,
+          command.firebaseUid,
+          tx,
+        );
+      }
 
       await this.auditRepository.recordRentalEvent(
         {
@@ -192,7 +194,12 @@ export class EvaluateNotaryHandler {
           actorUserId: command.firebaseUid,
           rentalId: existing.id,
           action: 'NOTARY_EVALUATED_AUTOMATIC',
-          changes,
+          changes: {
+            ...changes,
+            fromStatus: existing.status,
+            toStatus: transitioned.status,
+            reSaved: existing.status !== 'NOTARY_EVALUATION',
+          },
         },
         tx,
       );

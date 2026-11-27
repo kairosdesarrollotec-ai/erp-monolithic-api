@@ -5,6 +5,7 @@ import { MatrixAuthorizationService } from '../../../authorization/matrix-author
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { RentalDocumentsIncompleteError, RentalStateConflictError } from '../../domain/rental-errors';
+import { assertStepStatusAllowed, STEP1_ALLOWED_STATUSES } from '../../domain/rental-step-reversion';
 import { missingRequiredDocuments, requiredDocumentsFor, resolveNationality } from '../../domain/required-documents';
 import { ValidateDocumentsCommand } from './validate-documents.command';
 
@@ -41,9 +42,7 @@ export class ValidateDocumentsHandler {
     if (!existing) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    if (existing.status !== 'DRAFT') {
-      throw new RentalStateConflictError('validar documentos en', existing.status);
-    }
+    assertStepStatusAllowed(existing.status, STEP1_ALLOWED_STATUSES, 'validar documentos en');
 
     // BR-CON-004 (22-oct-2026): el set requerido sale de la nacionalidad del cliente y es obligatorio.
     const customer = await this.rentals.findCustomerById(existing.customerId);
@@ -65,18 +64,19 @@ export class ValidateDocumentsHandler {
       if (!current) {
         throw new NotFoundException('Alquiler no encontrado.');
       }
-      if (current.status !== 'DRAFT') {
-        throw new RentalStateConflictError('validar documentos en', current.status);
-      }
+      assertStepStatusAllowed(current.status, STEP1_ALLOWED_STATUSES, 'validar documentos en');
 
-      const updated = await this.rentals.transitionStatus(
-        command.id,
-        scope,
-        'VALIDATION',
-        command.expectedVersion,
-        command.firebaseUid,
-        tx,
-      );
+      let updated = current;
+      if (current.status === 'DRAFT') {
+        updated = await this.rentals.transitionStatus(
+          command.id,
+          scope,
+          'VALIDATION',
+          command.expectedVersion,
+          command.firebaseUid,
+          tx,
+        );
+      }
 
       await this.auditRepository.recordRentalEvent(
         {
@@ -85,8 +85,9 @@ export class ValidateDocumentsHandler {
           rentalId: updated.id,
           action: 'DOCUMENTS_VALIDATED',
           changes: {
-            fromStatus: 'DRAFT',
-            toStatus: 'VALIDATION',
+            fromStatus: current.status,
+            toStatus: updated.status,
+            reSaved: current.status !== 'DRAFT',
             nationality,
             documentType: customer.documentType,
             requiredDocuments: required.map((doc) => doc.code),

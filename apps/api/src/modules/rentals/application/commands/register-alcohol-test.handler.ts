@@ -12,6 +12,7 @@ import {
   MtcAttachmentRequiredError,
   RentalStateConflictError,
 } from '../../domain/rental-errors';
+import { assertStepStatusAllowed, STEP2_ALLOWED_STATUSES } from '../../domain/rental-step-reversion';
 import {
   alcoholTestRequiresPhoto,
   isAlcoholTestPassing,
@@ -58,9 +59,7 @@ export class RegisterAlcoholTestHandler {
     if (!existing) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    if (existing.status !== 'VALIDATION') {
-      throw new RentalStateConflictError('registrar alcolímetro en', existing.status);
-    }
+    assertStepStatusAllowed(existing.status, STEP2_ALLOWED_STATUSES, 'registrar alcolímetro en');
 
     const isPassing = isAlcoholTestPassing(command.result);
 
@@ -70,16 +69,18 @@ export class RegisterAlcoholTestHandler {
         throw new IdentityVerificationRequiredError(['MTC']);
       }
     }
-    const targetStatus = isPassing ? 'NOTARY_EVALUATION' : 'CANCELLED';
+    const targetStatus = !isPassing
+      ? 'CANCELLED'
+      : existing.status === 'VALIDATION'
+        ? 'NOTARY_EVALUATION'
+        : existing.status;
 
     return this.transactionManager.run(async (tx) => {
       const current = await this.rentals.findById(command.id, scope, tx);
       if (!current) {
         throw new NotFoundException('Alquiler no encontrado.');
       }
-      if (current.status !== 'VALIDATION') {
-        throw new RentalStateConflictError('registrar alcolímetro en', current.status);
-      }
+      assertStepStatusAllowed(current.status, STEP2_ALLOWED_STATUSES, 'registrar alcolímetro en');
 
       const evidences = await this.evidenceRepository.list(command.id, scope);
       const hasAlcoholVideo = evidences.some(
