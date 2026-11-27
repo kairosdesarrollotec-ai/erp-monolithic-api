@@ -505,6 +505,9 @@ model Customer {
   /// Motivo del ultimo cambio del semaforo (decision 28-oct H-17) y cuando ocurrio.
   statusReason       String?             @map("status_reason") @db.VarChar(500)
   statusChangedAt    DateTime?           @map("status_changed_at")
+  /// P2 (27-nov-2026): Vigencia de documentos opcional para alerta (sin bloqueo).
+  dniExpiresAt       DateTime?           @map("dni_expires_at")
+  driverLicenseExpiresAt DateTime?       @map("driver_license_expires_at")
   createdAt          DateTime            @default(now()) @map("created_at")
   updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at")
 
@@ -559,6 +562,8 @@ model Vehicle {
   rateLibre          Decimal? @map("rate_libre") @db.Decimal(10, 2)
   /// Monto de penalidad por linea faltante de combustible (PEN) segun tarifario VR.01 (editable en Flota).
   fuelPenaltyPerLine Decimal? @map("fuel_penalty_per_line") @db.Decimal(10, 2)
+  /// P1 (27-nov-2026): Capacidad de líneas de combustible del tablero (nullable mientras se cargan las 9 fotos).
+  fuelLevelLinesCapacity Int? @map("fuel_level_lines_capacity")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @default(now()) @updatedAt @map("updated_at")
 
@@ -1126,6 +1131,8 @@ model RentalEvidence {
   type               RentalEvidenceType
   zone               String
   objectUrl          String             @map("object_url")
+  /// T10 (27-nov-2026): Rótulo opcional de video (e.g. INTERNO, EXTERNO, VUELTA_MANZANA).
+  videoTag           String?            @map("video_tag") @db.VarChar(50)
   uploadedBy         String             @map("uploaded_by")
   uploadedAt         DateTime           @default(now()) @map("uploaded_at")
 
@@ -1263,6 +1270,8 @@ model RentalDocument {
   rentalId     String   @map("rental_id")
   documentType String   @map("document_type") @db.VarChar(40)
   objectUrl    String   @map("object_url")
+  /// P2 (27-nov-2026): Fecha de vencimiento opcional del documento cargado.
+  expiresAt    DateTime? @map("expires_at")
   createdAt    DateTime @default(now()) @map("created_at")
 
   rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
@@ -1690,6 +1699,8 @@ model ReturnEvidence {
   type               ReturnEvidenceType
   zone               String
   objectUrl          String             @map("object_url")
+  /// T10 (27-nov-2026): Rótulo opcional de video (e.g. INTERNO, EXTERNO, VUELTA_MANZANA).
+  videoTag           String?            @map("video_tag") @db.VarChar(50)
   uploadedBy         String             @map("uploaded_by")
   uploadedAt         DateTime           @default(now()) @map("uploaded_at")
 

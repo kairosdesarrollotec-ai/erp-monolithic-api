@@ -929,6 +929,10 @@ components:
           type: number
           minimum: 0.01
           description: Obligatorio en el alta (decisión 28-oct-2026 #1). Precio en PEN por línea de combustible faltante (línea del RNC, Formato 06); la multa de devolución = líneas faltantes entre entrega y devolución x este precio.
+        fuelLevelLinesCapacity:
+          type: integer
+          nullable: true
+          description: Cantidad de líneas del tablero de combustible (P1, provisional).
         photoUrl:
           type: string
           format: uri
@@ -1008,6 +1012,10 @@ components:
           type: number
           minimum: 0.01
           description: Obligatorio (decisión 07-nov-2026). Monto por línea faltante de combustible (PEN).
+        fuelLevelLinesCapacity:
+          type: integer
+          nullable: true
+          description: Cantidad de líneas del tablero de combustible (P1, provisional).
         passengerCapacity:
           type: integer
           minimum: 1
@@ -1118,6 +1126,10 @@ components:
           type: number
           nullable: true
           description: 'Penalidad por línea faltante de combustible (PEN).'
+        fuelLevelLinesCapacity:
+          type: integer
+          nullable: true
+          description: Cantidad de líneas del tablero de combustible (P1, provisional).
         passengerCapacity:
           type: integer
           nullable: true

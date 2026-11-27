@@ -29,6 +29,8 @@ export interface FleetVehicle {
   rateLibre?: number | null;
   /** Multa por combustible por linea faltante (PEN) */
   fuelPenaltyPerLine?: number | null;
+  /** P1 (27-nov-2026): Cantidad de líneas del tablero de combustible (nullable mientras Fiorella envía fotos de las 9 unidades). */
+  fuelLevelLinesCapacity?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

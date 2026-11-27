@@ -35,6 +35,7 @@ export interface VehicleResponse {
   ratePlus?: number | null;
   rateLibre?: number | null;
   fuelPenaltyPerLine?: number | null;
+  fuelLevelLinesCapacity?: number | null;
   operationalAvailable?: boolean;
   operationalBlockReason?: string | null;
   blockingIncidentId?: string | null;
