@@ -1,0 +1,257 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../../../../common/persistence/prisma.service';
+import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
+import { ClockPort } from '../../../../common/application/ports/clock.port';
+import { PrintRentalContractCommand } from './print-rental-contract.command';
+
+export interface PrintRentalContractResult {
+  rentalId: string;
+  internalReference: string;
+  correlativeNumber: string | null;
+  sequenceNumber: number | null;
+  printType: 'PREVIEW' | 'FIRST_PRINT' | 'REPRINT';
+  watermark: string | null;
+  isReprint: boolean;
+  templateVersion: number;
+  pageFormat: string;
+  printedAt: Date;
+  printedBy: string;
+}
+
+/**
+ * REQ-VR-23 / T8: Formato provisional del correlativo de contrato por sede.
+ * Pendiente de confirmación con Fiorella: formato y si reinicia cada año.
+ */
+export function formatContractCorrelative(branchName: string, sequenceNumber: number): string {
+  const code = (branchName || 'SEDE')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 4) || 'SEDE';
+  return `${code}-${String(sequenceNumber).padStart(6, '0')}`;
+}
+
+@Injectable()
+export class PrintRentalContractHandler {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly workContext: WorkContextAuthorizationService,
+    private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly auditRepository: AuditEventRepositoryPort,
+    private readonly clock: ClockPort,
+  ) {}
+
+  async execute(command: PrintRentalContractCommand): Promise<PrintRentalContractResult> {
+    const context = await this.workContext.authorize({
+      firebaseUid: command.firebaseUid,
+      companyId: command.companyId,
+      branchId: command.branchId,
+    });
+
+    await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'RENTAL', 'READ', {
+      companyId: context.companyId,
+      branchId: context.branchId,
+    });
+
+    const rental = await this.prisma.rental.findFirst({
+      where: {
+        id: command.rentalId,
+        organizationId: context.organizationId,
+        operatingCompanyId: context.companyId,
+        branchId: context.branchId,
+      },
+      include: {
+        contract: true,
+        branch: true,
+      },
+    });
+
+    if (!rental) {
+      throw new NotFoundException('Alquiler no encontrado en la sede.');
+    }
+
+    const internalReference = `CONTRATO-${rental.id.slice(0, 8)}`;
+    const now = this.clock.now();
+    const contract = rental.contract;
+
+    // Vista previa: sin número secuencial, marca "Borrador"
+    if (command.preview) {
+      if (contract) {
+        await this.prisma.contractPrintLog.create({
+          data: {
+            organizationId: context.organizationId,
+            companyId: context.companyId,
+            branchId: context.branchId,
+            rentalId: rental.id,
+            contractId: contract.id,
+            correlativeNumber: contract.correlativeNumber,
+            sequenceNumber: contract.sequenceNumber,
+            printType: 'PREVIEW',
+            watermark: 'Borrador',
+            printedBy: command.firebaseUid,
+            printedAt: now,
+          },
+        });
+      }
+
+      return {
+        rentalId: rental.id,
+        internalReference,
+        correlativeNumber: contract?.correlativeNumber ?? null,
+        sequenceNumber: contract?.sequenceNumber ?? null,
+        printType: 'PREVIEW',
+        watermark: 'Borrador',
+        isReprint: false,
+        templateVersion: 1,
+        pageFormat: 'Página X de Y',
+        printedAt: now,
+        printedBy: command.firebaseUid,
+      };
+    }
+
+    if (!contract) {
+      throw new ConflictException({
+        code: 'CONTRACT_NOT_FOUND',
+        detail: 'El alquiler aún no tiene un contrato formalizado para imprimir.',
+      });
+    }
+
+    // Reimpresión: ya tiene número asignado
+    if (contract.correlativeNumber) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.rentalContract.update({
+          where: { id: contract.id },
+          data: {
+            printCount: { increment: 1 },
+          },
+        });
+
+        await tx.contractPrintLog.create({
+          data: {
+            organizationId: context.organizationId,
+            companyId: context.companyId,
+            branchId: context.branchId,
+            rentalId: rental.id,
+            contractId: contract.id,
+            correlativeNumber: contract.correlativeNumber,
+            sequenceNumber: contract.sequenceNumber,
+            printType: 'REPRINT',
+            watermark: 'Reimpresión',
+            printedBy: command.firebaseUid,
+            printedAt: now,
+          },
+        });
+
+        await this.auditRepository.recordRentalEvent(
+          {
+            organizationId: context.organizationId,
+            actorUserId: command.firebaseUid,
+            rentalId: rental.id,
+            action: 'CONTRACT_REPRINTED',
+            changes: {
+              correlativeNumber: contract.correlativeNumber,
+              printCount: contract.printCount + 1,
+              isVoided: contract.isVoided,
+            },
+          },
+          tx,
+        );
+      });
+
+      return {
+        rentalId: rental.id,
+        internalReference,
+        correlativeNumber: contract.correlativeNumber,
+        sequenceNumber: contract.sequenceNumber,
+        printType: 'REPRINT',
+        watermark: 'Reimpresión',
+        isReprint: true,
+        templateVersion: 1,
+        pageFormat: 'Página X de Y',
+        printedAt: now,
+        printedBy: command.firebaseUid,
+      };
+    }
+
+    // Primera impresión: asignación atómica sin huecos ni colisiones
+    const branchName = rental.branch?.name ?? 'SEDE';
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Bloqueo / incremento atómico en PostgreSQL
+      const seq = await tx.$queryRaw<Array<{ last_number: number }>>`
+        INSERT INTO "branch_contract_sequences" ("id", "organization_id", "company_id", "branch_id", "last_number", "updated_at")
+        VALUES (gen_random_uuid(), ${context.organizationId}, ${context.companyId}, ${context.branchId}, 1, NOW())
+        ON CONFLICT ("company_id", "branch_id")
+        DO UPDATE SET "last_number" = "branch_contract_sequences"."last_number" + 1, "updated_at" = NOW()
+        RETURNING "last_number"
+      `;
+
+      const nextNumber = seq[0].last_number;
+      const correlativeNumber = formatContractCorrelative(branchName, nextNumber);
+
+      const updatedContract = await tx.rentalContract.update({
+        where: { id: contract.id },
+        data: {
+          correlativeNumber,
+          sequenceNumber: nextNumber,
+          printedAt: now,
+          printCount: 1,
+          printedBy: command.firebaseUid,
+        },
+      });
+
+      await tx.contractPrintLog.create({
+        data: {
+          organizationId: context.organizationId,
+          companyId: context.companyId,
+          branchId: context.branchId,
+          rentalId: rental.id,
+          contractId: contract.id,
+          correlativeNumber,
+          sequenceNumber: nextNumber,
+          printType: 'FIRST_PRINT',
+          watermark: null,
+          printedBy: command.firebaseUid,
+          printedAt: now,
+        },
+      });
+
+      await this.auditRepository.recordRentalEvent(
+        {
+          organizationId: context.organizationId,
+          actorUserId: command.firebaseUid,
+          rentalId: rental.id,
+          action: 'CONTRACT_NUMBER_ASSIGNED',
+          changes: {
+            correlativeNumber,
+            sequenceNumber: nextNumber,
+            internalReference,
+            branchId: context.branchId,
+          },
+        },
+        tx,
+      );
+
+      return {
+        correlativeNumber: updatedContract.correlativeNumber!,
+        sequenceNumber: updatedContract.sequenceNumber!,
+      };
+    });
+
+    return {
+      rentalId: rental.id,
+      internalReference,
+      correlativeNumber: result.correlativeNumber,
+      sequenceNumber: result.sequenceNumber,
+      printType: 'FIRST_PRINT',
+      watermark: null,
+      isReprint: false,
+      templateVersion: 1,
+      pageFormat: 'Página X de Y',
+      printedAt: now,
+      printedBy: command.firebaseUid,
+    };
+  }
+}

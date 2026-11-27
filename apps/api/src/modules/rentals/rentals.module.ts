@@ -13,6 +13,9 @@ import { RegisterCompanionHandler } from './application/commands/register-compan
 import { SetCompanyDriverDailyRateHandler } from './application/commands/set-company-driver-daily-rate.handler';
 import { ApproveNotaryExceptionHandler } from './application/commands/approve-notary-exception.handler';
 import { FormalizeContractHandler } from './application/commands/formalize-contract.handler';
+import { PrintRentalContractHandler } from './application/commands/print-rental-contract.handler';
+import { VoidContractNumberHandler } from './application/commands/void-contract-number.handler';
+import { ListBranchContractSequencesHandler } from './application/queries/list-branch-contract-sequences.handler';
 import { CompleteDeliveryHandler } from './application/commands/complete-delivery.handler';
 import { CancelRentalHandler } from './application/commands/cancel-rental.handler';
 import { RecordCompanyExpenseHandler } from './application/commands/record-company-expense.handler';
@@ -80,6 +83,9 @@ import { PrismaAirportServiceRepository } from '../reservations/infrastructure/p
     RegisterCompanionHandler,
     SetCompanyDriverDailyRateHandler,
     FormalizeContractHandler,
+    PrintRentalContractHandler,
+    VoidContractNumberHandler,
+    ListBranchContractSequencesHandler,
     CompleteDeliveryHandler,
     CancelRentalHandler,
     RecordCompanyExpenseHandler,

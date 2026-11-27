@@ -1209,12 +1209,51 @@ model RentalContract {
   fingerprintMarkedBy String?   @map("fingerprint_marked_by")
   fingerprintMarkedAt DateTime? @map("fingerprint_marked_at")
   formalizedBy        String?   @map("formalized_by")
+  correlativeNumber   String?   @map("correlative_number") @db.VarChar(50)
+  sequenceNumber      Int?      @map("sequence_number")
+  printedAt           DateTime? @map("printed_at")
+  printCount          Int       @default(0) @map("print_count")
+  printedBy           String?   @map("printed_by")
+  isVoided            Boolean   @default(false) @map("is_voided")
+  voidReason          String?   @map("void_reason")
+  voidedBy            String?   @map("voided_by")
+  voidedAt            DateTime? @map("voided_at")
   createdAt     DateTime  @default(now()) @map("created_at")
 
   rental      Rental    @relation(fields: [rentalId], references: [id], onDelete: Cascade)
   templateNew Template? @relation(fields: [templateId], references: [id], onDelete: Restrict)
 
   @@map("rental_contracts")
+}
+
+model BranchContractSequence {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  companyId      String   @map("company_id")
+  branchId       String   @map("branch_id")
+  lastNumber     Int      @default(0) @map("last_number")
+  year           Int?     @map("year")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([companyId, branchId], name: "company_branch_seq_unique")
+  @@map("branch_contract_sequences")
+}
+
+model ContractPrintLog {
+  id                String   @id @default(uuid())
+  organizationId    String   @map("organization_id")
+  companyId         String   @map("company_id")
+  branchId          String   @map("branch_id")
+  rentalId          String   @map("rental_id")
+  contractId        String   @map("contract_id")
+  correlativeNumber String?  @map("correlative_number")
+  sequenceNumber    Int?     @map("sequence_number")
+  printType         String   @map("print_type") @db.VarChar(30)
+  watermark         String?  @map("watermark") @db.VarChar(50)
+  printedBy         String   @map("printed_by")
+  printedAt         DateTime @default(now()) @map("printed_at")
+
+  @@map("contract_print_logs")
 }
 
 /// Bug-07 / ALQ-06 - documentos adjuntos del cliente en la etapa de validaciones.

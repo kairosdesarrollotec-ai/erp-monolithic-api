@@ -45,6 +45,14 @@ import { ApproveNotaryExceptionHandler } from '../../application/commands/approv
 import { ApproveNotaryExceptionCommand } from '../../application/commands/approve-notary-exception.command';
 import { FormalizeContractHandler } from '../../application/commands/formalize-contract.handler';
 import { FormalizeContractCommand } from '../../application/commands/formalize-contract.command';
+import { PrintRentalContractHandler } from '../../application/commands/print-rental-contract.handler';
+import { PrintRentalContractCommand } from '../../application/commands/print-rental-contract.command';
+import { VoidContractNumberHandler } from '../../application/commands/void-contract-number.handler';
+import { VoidContractNumberCommand } from '../../application/commands/void-contract-number.command';
+import { ListBranchContractSequencesHandler } from '../../application/queries/list-branch-contract-sequences.handler';
+import { ListBranchContractSequencesQuery } from '../../application/queries/list-branch-contract-sequences.query';
+import { PrintRentalContractDto } from './dto/print-contract.dto';
+import { VoidContractDto } from './dto/void-contract.dto';
 import { CompleteDeliveryHandler } from '../../application/commands/complete-delivery.handler';
 import { CompleteDeliveryCommand } from '../../application/commands/complete-delivery.command';
 import { CancelRentalHandler } from '../../application/commands/cancel-rental.handler';
@@ -106,6 +114,9 @@ export class RentalsController {
     private readonly getContractTemplate: GetContractTemplateHandler,
     private readonly requestAirportService: RequestRentalAirportServiceHandler,
     private readonly getAirportService: GetRentalAirportServiceHandler,
+    private readonly printRentalContract: PrintRentalContractHandler,
+    private readonly voidContractNumberHandler: VoidContractNumberHandler,
+    private readonly listBranchContractSequencesHandler: ListBranchContractSequencesHandler,
     private readonly rentals: RentalRepositoryPort,
   ) {}
 
@@ -503,6 +514,43 @@ export class RentalsController {
       ),
     );
     return toRentalResponse(updated);
+  }
+
+  @Post(':id/contract/print')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async printContract(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PrintRentalContractDto,
+  ) {
+    return this.printRentalContract.execute(
+      new PrintRentalContractCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, dto.preview),
+    );
+  }
+
+  @Post(':id/contract/void')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async voidContractNumber(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VoidContractDto,
+  ) {
+    return this.voidContractNumberHandler.execute(
+      new VoidContractNumberCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, dto.reason, dto.authorizedBy),
+    );
+  }
+
+  @Get('branches/:branchId/contract-sequences')
+  async listBranchContractSequences(
+    @Req() req: AuthenticatedRequest,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+  ) {
+    return this.listBranchContractSequencesHandler.execute(
+      new ListBranchContractSequencesQuery(req.firebaseUid!, companyId, branchId),
+    );
   }
 
   /**
