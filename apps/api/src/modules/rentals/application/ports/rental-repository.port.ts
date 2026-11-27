@@ -421,6 +421,7 @@ export abstract class RentalRepositoryPort {
     reservationId: string,
     rentalId: string,
     tx: Prisma.TransactionClient,
+    realDates?: { startsAt: Date; endsAt: Date },
   ): Promise<number>;
   /** Alquiler ya creado para una reserva (reintento idempotente de convert). */
   abstract findByReservationId(

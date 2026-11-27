@@ -277,10 +277,15 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
     reservationId: string,
     rentalId: string,
     tx: Prisma.TransactionClient,
+    realDates?: { startsAt: Date; endsAt: Date },
   ): Promise<number> {
     const result = await tx.vehicleCommitment.updateMany({
       where: { sourceType: 'RESERVATION', sourceId: reservationId, status: { in: ['ACTIVE', 'CONSOLIDATED'] } },
-      data: { sourceType: 'RENTAL', sourceId: rentalId },
+      data: {
+        sourceType: 'RENTAL',
+        sourceId: rentalId,
+        ...(realDates ? { startsAt: realDates.startsAt, endsAt: realDates.endsAt } : {}),
+      },
     });
     return result.count;
   }

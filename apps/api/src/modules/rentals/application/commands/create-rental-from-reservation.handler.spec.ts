@@ -63,6 +63,7 @@ describe('CreateRentalFromReservationHandler (RES-05)', () => {
       findByReservationId: jest.fn().mockResolvedValue(null),
       findVehicleById: jest.fn().mockResolvedValue({ id: 'veh-1', depositMinimum: null }),
       findReservationCreditSource: jest.fn().mockResolvedValue(null),
+      findVehicleCommitmentOverlap: jest.fn().mockResolvedValue(false),
     } as unknown as jest.Mocked<RentalRepositoryPort>;
 
     const workContext = {
@@ -197,6 +198,50 @@ describe('CreateRentalFromReservationHandler (RES-05)', () => {
     ).rejects.toBeInstanceOf(ReservationStartDatePassedError);
     expect(early.rentals.markReservationConverted).not.toHaveBeenCalled();
     expect(late.rentals.markReservationConverted).not.toHaveBeenCalled();
+  });
+
+  it('llegada tardía (B2): con lateArrivalReason y conflicto de vehículo -> rechaza con 409 VEHICLE_NOT_AVAILABLE', async () => {
+    const deps = buildDeps();
+    deps.clock.now = () => new Date('2026-10-02T15:00:00Z');
+    (deps.rentals.findVehicleCommitmentOverlap as jest.Mock).mockResolvedValue(true);
+
+    await expect(
+      buildHandler(deps).execute(
+        new CreateRentalFromReservationCommand('uid-1', 'comp-1', 'branch-1', 'res-1', 'NORMAL', 'Vuelo retrasado 24 horas'),
+      ),
+    ).rejects.toThrow(expect.objectContaining({
+      response: expect.objectContaining({ code: 'VEHICLE_NOT_AVAILABLE' }),
+    }));
+  });
+
+  it('llegada tardía (B2): con lateArrivalReason y sin conflicto -> crea alquiler con fechas reales y audita el motivo', async () => {
+    const deps = buildDeps();
+    deps.clock.now = () => new Date('2026-10-02T15:00:00Z');
+    (deps.rentals.findVehicleCommitmentOverlap as jest.Mock).mockResolvedValue(false);
+
+    const result = await buildHandler(deps).execute(
+      new CreateRentalFromReservationCommand('uid-1', 'comp-1', 'branch-1', 'res-1', 'NORMAL', 'Vuelo retrasado 24 horas'),
+    );
+
+    expect(result.id).toBe('rent-200');
+    expect(deps.rentals.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startAt: new Date('2026-10-02T15:00:00Z'),
+      }),
+      expect.anything(),
+    );
+    expect(deps.auditRepository.recordReservationEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: expect.objectContaining({ lateArrivalReason: 'Vuelo retrasado 24 horas' }),
+      }),
+      expect.anything(),
+    );
+    expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: expect.objectContaining({ lateArrivalReason: 'Vuelo retrasado 24 horas' }),
+      }),
+      expect.anything(),
+    );
   });
 
   it('cliente ROJO: no se convierte la reserva existente en alquiler (29-oct #3); AMBAR si se permite', async () => {

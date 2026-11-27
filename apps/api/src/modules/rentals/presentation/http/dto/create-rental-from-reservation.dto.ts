@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsUUID } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
 
 export class CreateRentalFromReservationDto {
   @IsUUID() companyId!: string;
@@ -7,4 +7,9 @@ export class CreateRentalFromReservationDto {
   @IsOptional()
   @IsIn(['NORMAL', 'PLUS', 'LIBRE'])
   planCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(5)
+  lateArrivalReason?: string;
 }

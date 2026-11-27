@@ -143,6 +143,7 @@ export class RentalsController {
         dto.branchId,
         reservationId,
         dto.planCode,
+        dto.lateArrivalReason,
       ),
     );
     return toRentalResponse(created);

@@ -98,14 +98,42 @@ export class CreateRentalFromReservationHandler {
 
     // Russbel 22-oct-2026 (decision 3): Reserva -> Alquiler solo en la fecha pactada, segun el calendario de Lima.
     // Antes del dia -> 422 RESERVATION_START_NOT_REACHED; despues -> 422 RESERVATION_START_DATE_PASSED (protocolo de
-    // no-show por Gerencia: cancelar con CANCEL_NO_SHOW).
+    // no-show por Gerencia: cancelar con CANCEL_NO_SHOW), salvo que se provea lateArrivalReason (B2).
     const startDate = toLimaDateString(reservation.startAt);
     const today = toLimaDateString(this.clock.now());
     if (today < startDate) {
       throw new ReservationStartNotReachedError(startDate);
     }
-    if (today > startDate) {
-      throw new ReservationStartDatePassedError(startDate);
+
+    const isLate = today > startDate;
+    let realStartAt = reservation.startAt;
+    let realExpectedEndAt = reservation.endAt;
+
+    if (isLate) {
+      if (!command.lateArrivalReason || command.lateArrivalReason.trim().length < 5) {
+        throw new ReservationStartDatePassedError(startDate);
+      }
+      realStartAt = this.clock.now();
+      const originalDurationMs = reservation.endAt.getTime() - reservation.startAt.getTime();
+      realExpectedEndAt =
+        reservation.endAt.getTime() > realStartAt.getTime()
+          ? reservation.endAt
+          : new Date(realStartAt.getTime() + originalDurationMs);
+
+      const hasOverlap = await this.rentals.findVehicleCommitmentOverlap(
+        reservation.vehicleId,
+        context.organizationId,
+        'RESERVATION',
+        reservation.id,
+        realStartAt,
+        realExpectedEndAt,
+      );
+      if (hasOverlap) {
+        throw new ConflictException({
+          code: 'VEHICLE_NOT_AVAILABLE',
+          detail: 'El vehículo tiene un conflicto de disponibilidad o reserva en el nuevo rango de fechas por llegada tardía.',
+        });
+      }
     }
 
     // Decision 2 (22-oct-2026): validacion defensiva del tope de garantia tambien al convertir a alquiler.
@@ -149,14 +177,25 @@ export class CreateRentalFromReservationHandler {
           vehicleId: reservation.vehicleId,
           reservationId: reservation.id,
           planCode: command.planCode ?? 'NORMAL',
-          startAt: reservation.startAt,
-          expectedEndAt: reservation.endAt,
+          startAt: realStartAt,
+          expectedEndAt: realExpectedEndAt,
           createdBy: command.firebaseUid,
         },
         tx,
       );
 
-      const movedCommitments = await this.rentals.transferReservationCommitmentToRental(reservation.id, created.id, tx);
+      const movedCommitments = isLate
+        ? await this.rentals.transferReservationCommitmentToRental(
+            reservation.id,
+            created.id,
+            tx,
+            { startsAt: realStartAt, endsAt: realExpectedEndAt },
+          )
+        : await this.rentals.transferReservationCommitmentToRental(
+            reservation.id,
+            created.id,
+            tx,
+          );
 
       await this.auditRepository.recordReservationEvent(
         {
@@ -164,7 +203,12 @@ export class CreateRentalFromReservationHandler {
           actorUserId: command.firebaseUid,
           reservationId: reservation.id,
           action: 'RESERVATION_CONVERTED',
-          changes: { rentalId: created.id, vehicleId: reservation.vehicleId, commitmentsTransferred: movedCommitments },
+          changes: {
+            rentalId: created.id,
+            vehicleId: reservation.vehicleId,
+            commitmentsTransferred: movedCommitments,
+            ...(isLate ? { lateArrivalReason: command.lateArrivalReason } : {}),
+          },
         },
         tx,
       );
@@ -180,6 +224,7 @@ export class CreateRentalFromReservationHandler {
             status: created.status,
             customerId: created.customerId,
             vehicleId: created.vehicleId,
+            ...(isLate ? { lateArrivalReason: command.lateArrivalReason } : {}),
           },
         },
         tx,
