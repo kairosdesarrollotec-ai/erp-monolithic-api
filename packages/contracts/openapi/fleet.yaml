@@ -548,6 +548,59 @@ paths:
         '403':
           description: Permiso insuficiente
 
+  /fleet/operational-records/{id}/document:
+    get:
+      operationId: getOperationalRecordDocument
+      summary: Obtener URL firmada del documento de una ficha operativa (Formato 05 RIO y otros)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID de la ficha operativa
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: URL firmada del documento adjunto
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - recordId
+                  - formatType
+                  - documentUrl
+                properties:
+                  recordId:
+                    type: string
+                    format: uuid
+                  formatType:
+                    type: string
+                  documentUrl:
+                    type: string
+                    format: uri
+        '401':
+          description: Token ausente o inválido
+        '403':
+          description: Permiso insuficiente (FLEET.VIEW_VEHICLE_OPERATIONAL_FORMAT)
+        '404':
+          description: Ficha operativa no encontrada o sin documento adjunto
+
   /fleet/operational-records/{id}/commands/subsanate:
     post:
       operationId: subsanateOperationalObservation
@@ -1221,6 +1274,11 @@ components:
         createdAt:
           type: string
           format: date-time
+        documentUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: URL firmada del documento adjunto (si el formato incluye archivo adjunto)
 
     SubsanateOperationalObservationRequest:
       type: object

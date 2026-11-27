@@ -39,6 +39,7 @@ import { VehiclePhotoStoragePort } from '../../application/ports/vehicle-photo-s
 
 import { RecordVehicleOperationalFormatHandler } from '../../application/commands/record-vehicle-operational-format.handler';
 import { ListVehicleOperationalRecordsHandler } from '../../application/queries/list-vehicle-operational-records.handler';
+import { GetVehicleOperationalRecordDocumentHandler } from '../../application/queries/get-vehicle-operational-record-document.handler';
 import { ListVehicleOperationalRemindersHandler } from '../../application/queries/list-vehicle-operational-reminders.handler';
 import { RecordVehicleOperationalFormatDto } from './dto/record-vehicle-operational-format.dto';
 import { SubsanateOperationalObservationDto } from './dto/subsanate-operational-observation.dto';
@@ -58,6 +59,7 @@ export class FleetController {
     private readonly photoStorage: VehiclePhotoStoragePort,
     private readonly recordVehicleOperationalFormatHandler: RecordVehicleOperationalFormatHandler,
     private readonly listVehicleOperationalRecordsHandler: ListVehicleOperationalRecordsHandler,
+    private readonly getVehicleOperationalRecordDocumentHandler: GetVehicleOperationalRecordDocumentHandler,
     private readonly listVehicleOperationalRemindersHandler: ListVehicleOperationalRemindersHandler,
     private readonly subsanateOperationalObservationHandler: SubsanateOperationalObservationHandler,
   ) {}
@@ -271,6 +273,21 @@ export class FleetController {
       companyId,
       branchId,
       status,
+    });
+  }
+
+  @Get('operational-records/:id/document')
+  async getOperationalRecordDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+    @Query('branchId', ParseUUIDPipe) branchId: string,
+  ) {
+    return this.getVehicleOperationalRecordDocumentHandler.execute({
+      firebaseUid: req.firebaseUid!,
+      companyId,
+      branchId,
+      recordId: id,
     });
   }
 

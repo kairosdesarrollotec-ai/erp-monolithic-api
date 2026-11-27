@@ -28,6 +28,7 @@ export interface VehicleOperationalRecordResult {
   performedBy: string;
   performedAt: Date;
   createdAt: Date;
+  documentUrl?: string | null;
 }
 
 @Injectable()
