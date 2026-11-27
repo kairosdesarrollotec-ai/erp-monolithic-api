@@ -248,6 +248,71 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     });
   });
 
+  it('records FORMATO_02_FIV with zone observations and FORMATO_08_FCKE with item observations (T5)', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: `rec-${data.formatType}`, ...data, createdAt: new Date() })),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+
+    // FIV con observaciones por zona
+    const fiv = await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_02_FIV',
+      processType: 'RENTAL',
+      processId: 'rent-100',
+      data: {
+        fiv_puertas_capo_cajuela: 'M',
+        zoneObservations: {
+          EXTERIORES: 'Descuadre en capó delantero',
+          INTERIOR: 'Mancha en asiento copiloto',
+        },
+      },
+      observations: 'Inspección general con detalles menores',
+      performedBy: 'Carlos Operador',
+    });
+    expect(fiv.formatType).toBe('FORMATO_02_FIV');
+    expect(fiv.observations).toBe('Inspección general con detalles menores');
+    expect((fiv.data as any).zoneObservations.EXTERIORES).toBe('Descuadre en capó delantero');
+
+    // FCKE con observaciones por implemento
+    const fcke = await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_08_FCKE',
+      processType: 'RENTAL',
+      processId: 'rent-100',
+      data: {
+        fcke_extintor: 'M',
+        itemObservations: {
+          fcke_extintor: 'Extintor por vencer en 3 días',
+        },
+      },
+      observations: 'Kit casi completo',
+      performedBy: 'Carlos Operador',
+    });
+    expect(fcke.formatType).toBe('FORMATO_08_FCKE');
+    expect(fcke.observations).toBe('Kit casi completo');
+    expect((fcke.data as any).itemObservations.fcke_extintor).toBe('Extintor por vencer en 3 días');
+  });
+
   it('creating Formato 01 (FIVI) closes open reminder and schedules next reminder at +2 days Lima 23:59:59.999', async () => {
     const { access } = buildFleetAccessService('CAMPO');
     const txMock = {
