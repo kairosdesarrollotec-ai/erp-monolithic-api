@@ -169,6 +169,35 @@ paths:
         '500':
           description: Error interno del servidor
 
+  /rentals/catalogs/company-bank-accounts:
+    get:
+      operationId: listCompanyBankAccounts
+      summary: Listar cuentas bancarias activas de la empresa para cobros
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Lista de cuentas bancarias
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, format: uuid }
+                    bankName: { type: string }
+                    accountNumber: { type: string }
+                    cci: { type: string, nullable: true }
+                    currency: { type: string }
+                    alias: { type: string, nullable: true }
+                    active: { type: boolean }
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: No autorizado
+
   /rentals/from-reservation/{reservationId}:
     post:
       operationId: createRentalFromReservation
@@ -1211,6 +1240,24 @@ components:
         payerIsExternalAgent: { type: boolean }
         externalAgentVerified: { type: boolean, description: 'Debe ser true si payerIsExternalAgent (BR-ALQ-011)' }
         voucherDocumentId: { type: string, format: uuid, description: 'Documento PAYMENT_VOUCHER de este alquiler' }
+        destinationBankAccountId: { type: string, format: uuid }
+        destinationBankName: { type: string, maxLength: 60 }
+        destinationAccountNumber: { type: string, maxLength: 40 }
+
+    RentPaymentRequest:
+      type: object
+      required: [method, amount]
+      properties:
+        method: { type: string, enum: [TRANSFERENCIA, DEPOSITO, PLIN, YAPE, EFECTIVO, POS] }
+        amount: { type: string }
+        currency: { type: string, enum: [PEN, USD] }
+        operationNumber: { type: string, maxLength: 60 }
+        payerName: { type: string, maxLength: 120 }
+        payerDocumentNumber: { type: string, maxLength: 30 }
+        destinationBankAccountId: { type: string, format: uuid }
+        destinationBankName: { type: string, maxLength: 60 }
+        destinationAccountNumber: { type: string, maxLength: 40 }
+        voucherDocumentId: { type: string, format: uuid }
 
     GuaranteePayment:
       type: object
@@ -1318,6 +1365,9 @@ components:
           description: Garantía TOTAL del vehículo (incluye el monto de reserva que se traslada, si lo hay). Omitir con conductor de la empresa.
         depositCurrency: { type: string, enum: [PEN, USD], description: Omitir con conductor de la empresa. }
         payment: { $ref: '#/components/schemas/GuaranteePaymentRequest' }
+        guaranteePayment: { $ref: '#/components/schemas/GuaranteePaymentRequest' }
+        rentPayment: { $ref: '#/components/schemas/RentPaymentRequest' }
+        reservationCreditTarget: { type: string, enum: [GUARANTEE, RENT], default: GUARANTEE }
         holderType: { $ref: '#/components/schemas/ContractHolderType' }
         withCompanyDriver:
           type: boolean

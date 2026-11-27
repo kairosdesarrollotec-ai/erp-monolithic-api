@@ -91,6 +91,40 @@ export interface RentalDepositPaymentRecord {
   externalAgentVerifiedBy: string | null;
   voucherDocumentId: string | null;
   registeredBy: string | null;
+  destinationBankAccountId?: string | null;
+  destinationBankName?: string | null;
+  destinationAccountNumber?: string | null;
+}
+
+export interface RentalPaymentRecord {
+  id: string;
+  rentalId: string;
+  amount: string;
+  currency: string;
+  method: string;
+  operationNumber: string | null;
+  payerName: string | null;
+  payerDocumentNumber: string | null;
+  destinationBankAccountId: string | null;
+  destinationBankName: string | null;
+  destinationAccountNumber: string | null;
+  voucherDocumentId: string | null;
+  status: string;
+  registeredBy: string;
+  registeredAt: Date;
+}
+
+export interface CompanyBankAccountRecord {
+  id: string;
+  organizationId: string;
+  operatingCompanyId: string;
+  bankName: string;
+  accountNumber: string;
+  cci: string | null;
+  currency: string;
+  alias: string | null;
+  active: boolean;
+  createdAt: Date;
 }
 
 export interface RentalRecord {
@@ -128,6 +162,9 @@ export interface RentalRecord {
   notaryEvaluation?: NotaryEvaluationRecord | null;
   contract?: RentalContractRecord | null;
   deposit?: RentalDepositRecord | null;
+  /** TAREA 4 (Ola 2): Pagos de alquiler independientes de la garantía. */
+  payments?: RentalPaymentRecord[];
+  reservationCreditTarget?: 'GUARANTEE' | 'RENT' | null;
   /**
    * P0-03 (a): traslado reserva -> garantia. Lo completa GetRentalHandler (no
    * se persiste): vista previa mientras el contrato no se formaliza.
@@ -253,6 +290,9 @@ export interface FormalizeContractInput {
   fingerprintMarkedAt?: Date | null;
   /** Decision 8: comprobante del cobro de la garantia (solo si hubo cobro > 0). */
   payment?: FormalizeContractPaymentInput;
+  /** TAREA 4 (Ola 2): Pago independiente del alquiler. */
+  rentPayment?: FormalizeContractRentPaymentInput;
+  reservationCreditTarget?: 'GUARANTEE' | 'RENT';
 }
 
 export interface FormalizeContractPaymentInput {
@@ -263,6 +303,23 @@ export interface FormalizeContractPaymentInput {
   payerDocumentNumber?: string;
   payerIsExternalAgent: boolean;
   externalAgentVerifiedBy?: string;
+  voucherDocumentId?: string;
+  registeredBy: string;
+  destinationBankAccountId?: string;
+  destinationBankName?: string;
+  destinationAccountNumber?: string;
+}
+
+export interface FormalizeContractRentPaymentInput {
+  amount: string;
+  currency?: string;
+  method: string;
+  operationNumber?: string;
+  payerName?: string;
+  payerDocumentNumber?: string;
+  destinationBankAccountId?: string;
+  destinationBankName?: string;
+  destinationAccountNumber?: string;
   voucherDocumentId?: string;
   registeredBy: string;
 }
@@ -550,4 +607,9 @@ export abstract class RentalRepositoryPort {
     expectedVersion: number,
     tx?: Prisma.TransactionClient,
   ): Promise<RentalRecord>;
+  /** TAREA 4 (Ola 2): Catálogo de cuentas bancarias activas de la empresa. */
+  abstract listCompanyBankAccounts(
+    companyId: string,
+    organizationId: string,
+  ): Promise<CompanyBankAccountRecord[]>;
 }

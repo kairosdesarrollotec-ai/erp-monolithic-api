@@ -21,6 +21,7 @@ import {
 } from '../../../users/infrastructure/auth/recent-auth.guard';
 import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
+import { RentalRepositoryPort } from '../../application/ports/rental-repository.port';
 import { CreateRentalHandler } from '../../application/commands/create-rental.handler';
 import { CreateRentalCommand } from '../../application/commands/create-rental.command';
 import { CreateRentalFromReservationHandler } from '../../application/commands/create-rental-from-reservation.handler';
@@ -105,6 +106,7 @@ export class RentalsController {
     private readonly getContractTemplate: GetContractTemplateHandler,
     private readonly requestAirportService: RequestRentalAirportServiceHandler,
     private readonly getAirportService: GetRentalAirportServiceHandler,
+    private readonly rentals: RentalRepositoryPort,
   ) {}
 
   @Post()
@@ -433,6 +435,14 @@ export class RentalsController {
     return toRentalResponse(updated);
   }
 
+  @Get('catalogs/company-bank-accounts')
+  async listCompanyBankAccounts(
+    @Req() req: AuthenticatedRequest,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+  ) {
+    return this.rentals.listCompanyBankAccounts(companyId, req.organizationId!);
+  }
+
   @Post(':id/commands/formalize-contract')
   @HttpCode(200)
   // 29-oct (decision del usuario): formalizar contrato NO exige MFA reciente hasta que el negocio lo apruebe como
@@ -444,6 +454,8 @@ export class RentalsController {
     @Body() dto: FormalizeContractDto,
     @Headers('if-match') ifMatch: string,
   ): Promise<RentalResponse> {
+    const guaranteeInput = dto.guaranteePayment ?? dto.payment;
+    const rentInput = dto.rentPayment;
     const updated = await this.formalizeContract.execute(
       new FormalizeContractCommand(
         id,
@@ -458,18 +470,36 @@ export class RentalsController {
         dto.holderType
           ? { holderType: dto.holderType, withCompanyDriver: resolveWithCompanyDriver(dto) === true }
           : undefined,
-        dto.payment
+        guaranteeInput
           ? {
-              method: dto.payment.method,
-              operationNumber: dto.payment.operationNumber,
-              payerName: dto.payment.payerName,
-              payerDocumentNumber: dto.payment.payerDocumentNumber,
-              payerIsExternalAgent: dto.payment.payerIsExternalAgent,
-              externalAgentVerified: dto.payment.externalAgentVerified === true,
-              voucherDocumentId: dto.payment.voucherDocumentId,
+              method: guaranteeInput.method,
+              operationNumber: guaranteeInput.operationNumber,
+              payerName: guaranteeInput.payerName,
+              payerDocumentNumber: guaranteeInput.payerDocumentNumber,
+              payerIsExternalAgent: guaranteeInput.payerIsExternalAgent,
+              externalAgentVerified: guaranteeInput.externalAgentVerified === true,
+              voucherDocumentId: guaranteeInput.voucherDocumentId,
+              destinationBankAccountId: guaranteeInput.destinationBankAccountId,
+              destinationBankName: guaranteeInput.destinationBankName,
+              destinationAccountNumber: guaranteeInput.destinationAccountNumber,
             }
           : undefined,
         dto.fingerprintTaken === true,
+        rentInput
+          ? {
+              method: rentInput.method,
+              amount: rentInput.amount,
+              currency: rentInput.currency,
+              operationNumber: rentInput.operationNumber,
+              payerName: rentInput.payerName,
+              payerDocumentNumber: rentInput.payerDocumentNumber,
+              destinationBankAccountId: rentInput.destinationBankAccountId,
+              destinationBankName: rentInput.destinationBankName,
+              destinationAccountNumber: rentInput.destinationAccountNumber,
+              voucherDocumentId: rentInput.voucherDocumentId,
+            }
+          : undefined,
+        dto.reservationCreditTarget,
       ),
     );
     return toRentalResponse(updated);

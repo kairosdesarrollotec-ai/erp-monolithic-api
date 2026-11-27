@@ -26,6 +26,32 @@ export class GuaranteePaymentDto {
 
   /** Id del documento PAYMENT_VOUCHER ya subido al alquiler (POST /rentals/{id}/documents). */
   @IsOptional() @IsUUID() voucherDocumentId?: string;
+
+  /** TAREA 4 (Ola 2): Cuenta bancaria destino de la empresa para transferencias/depósitos. */
+  @IsOptional() @IsUUID() destinationBankAccountId?: string;
+  @IsOptional() @IsString() @MaxLength(60) destinationBankName?: string;
+  @IsOptional() @IsString() @MaxLength(40) destinationAccountNumber?: string;
+}
+
+/** TAREA 4 (Ola 2): Pago independiente del alquiler. */
+export class RentPaymentDto {
+  @IsIn(PAYMENT_METHODS) method!: (typeof PAYMENT_METHODS)[number];
+
+  @IsNumberString() amount!: string;
+
+  @IsOptional() @IsIn(['PEN', 'USD']) currency?: string;
+
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) operationNumber?: string;
+
+  @IsOptional() @IsString() @MaxLength(120) payerName?: string;
+
+  @IsOptional() @IsString() @MaxLength(30) payerDocumentNumber?: string;
+
+  @IsOptional() @IsUUID() destinationBankAccountId?: string;
+  @IsOptional() @IsString() @MaxLength(60) destinationBankName?: string;
+  @IsOptional() @IsString() @MaxLength(40) destinationAccountNumber?: string;
+
+  @IsOptional() @IsUUID() voucherDocumentId?: string;
 }
 
 export class FormalizeContractDto {
@@ -61,6 +87,23 @@ export class FormalizeContractDto {
   @ValidateNested()
   @Type(() => GuaranteePaymentDto)
   payment?: GuaranteePaymentDto;
+
+  /** TAREA 4 (Ola 2): Bloque explícito e independiente de garantía. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => GuaranteePaymentDto)
+  guaranteePayment?: GuaranteePaymentDto;
+
+  /** TAREA 4 (Ola 2): Pago independiente de alquiler (puede quedar pendiente). */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RentPaymentDto)
+  rentPayment?: RentPaymentDto;
+
+  /** TAREA 4 (Ola 2): Destino del crédito de reserva ('GUARANTEE' | 'RENT'). */
+  @IsOptional()
+  @IsIn(['GUARANTEE', 'RENT'])
+  reservationCreditTarget?: 'GUARANTEE' | 'RENT';
 
   /**
    * BR-DOC-003: titular natural/juridica. Junto con `withCompanyDriver` elige la

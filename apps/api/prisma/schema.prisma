@@ -335,6 +335,7 @@ model Company {
   hrDocumentVersions HrDocumentVersion[]
   hrDocumentReads HrDocumentRead[]
   expectationDocuments ExpectationDocument[]
+  bankAccounts CompanyBankAccount[]
 
   /// Hallazgo CRITICO de revision de seguimiento de PR#4 (revalidacion de
   /// 9e33c4f): sin esta clave compuesta, `organizationId` de una
@@ -1087,10 +1088,13 @@ model Rental {
   reservation      Reservation? @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   inquiry          Inquiry?     @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
 
+  reservationCreditTarget String? @default("GUARANTEE") @map("reservation_credit_target") @db.VarChar(20)
+
   parties          RentalParty[]
   notaryEvaluation NotaryEvaluation?
   contract         RentalContract?
   deposit          RentalDeposit?
+  payments         RentalPayment[]
   extensions       RentalExtension[]
   evidence         RentalEvidence[]
   documents        RentalDocument[]
@@ -1304,6 +1308,9 @@ model RentalDeposit {
   externalAgentVerifiedBy  String?   @map("external_agent_verified_by")
   paymentVoucherDocumentId String?   @map("payment_voucher_document_id") @db.Uuid
   paymentRegisteredBy      String?   @map("payment_registered_by")
+  destinationBankAccountId String?   @map("destination_bank_account_id") @db.Uuid
+  destinationBankName      String?   @map("destination_bank_name") @db.VarChar(60)
+  destinationAccountNumber String?   @map("destination_account_number") @db.VarChar(40)
   createdAt      DateTime                  @default(now()) @map("created_at")
 
   rental      Rental                    @relation(fields: [rentalId], references: [id], onDelete: Cascade)
@@ -1344,6 +1351,49 @@ model RentalExtension {
 
   @@index([rentalId])
   @@map("rental_extensions")
+}
+
+/// TAREA 4 (Ola 2): Pagos de alquiler (independiente de la garantía).
+model RentalPayment {
+  id                       String    @id @default(uuid())
+  rentalId                 String    @map("rental_id")
+  amount                   Decimal   @db.Decimal(12, 2)
+  currency                 String    @default("PEN") @db.Char(3)
+  method                   String    @db.VarChar(20)
+  operationNumber          String?   @map("operation_number") @db.VarChar(60)
+  payerName                String?   @map("payer_name") @db.VarChar(120)
+  payerDocumentNumber      String?   @map("payer_document_number") @db.VarChar(30)
+  destinationBankAccountId String?   @map("destination_bank_account_id") @db.Uuid
+  destinationBankName      String?   @map("destination_bank_name") @db.VarChar(60)
+  destinationAccountNumber String?   @map("destination_account_number") @db.VarChar(40)
+  voucherDocumentId        String?   @map("voucher_document_id") @db.Uuid
+  status                   String    @default("PAID") @db.VarChar(20)
+  registeredBy             String    @map("registered_by")
+  registeredAt             DateTime  @default(now()) @map("registered_at")
+
+  rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+
+  @@index([rentalId])
+  @@map("rental_payments")
+}
+
+/// TAREA 4 (Ola 2): Catálogo de cuentas bancarias de la empresa para cobros de alquiler y garantía.
+model CompanyBankAccount {
+  id                 String   @id @default(uuid())
+  organizationId     String   @map("organization_id")
+  operatingCompanyId String   @map("operating_company_id")
+  bankName           String   @map("bank_name") @db.VarChar(60)
+  accountNumber      String   @map("account_number") @db.VarChar(40)
+  cci                String?  @map("cci") @db.VarChar(40)
+  currency           String   @default("PEN") @db.Char(3)
+  alias              String?  @map("alias") @db.VarChar(100)
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  operatingCompany Company @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([operatingCompanyId, active])
+  @@map("company_bank_accounts")
 }
 
 /// TDD-04-devolucion seccion 8.1 - 8 estados del ciclo de vida de Devolución.

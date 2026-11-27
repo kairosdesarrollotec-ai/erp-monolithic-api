@@ -147,12 +147,15 @@ export class FormalizeContractHandler {
         });
       }
 
-      // P0-03 opcion (a) + decision 2: el monto de la reserva se traslada integro a la garantia (sin saldo a favor) y se
-      // cobra la diferencia. Se lee dentro de la transaccion para no depender de lo que mostro la vista previa.
+      // P0-03 opcion (a) + decision 2: el monto de la reserva se traslada a la garantia (default) o al alquiler segun configuracion.
+      const reservationCreditTarget = command.reservationCreditTarget ?? 'GUARANTEE';
       const creditSource = current.reservationId
         ? await this.rentals.findReservationCreditSource(current.reservationId, tx)
         : null;
-      const credit = resolveReservationCredit(creditSource);
+      const rawCredit = resolveReservationCredit(creditSource);
+      const credit = reservationCreditTarget === 'RENT'
+        ? { amount: '0.00', currency: rawCredit.currency, source: rawCredit.source }
+        : rawCredit;
       const noDeposit = depositRequired ? null : computeNoDepositBreakdown(credit);
       const breakdown = depositRequired
         ? computeDepositBreakdown(depositAmount as string, depositCurrency, credit)
@@ -167,6 +170,7 @@ export class FormalizeContractHandler {
       // Decision 8: comprobante del cobro (solo si hay diferencia a cobrar).
       const mustCollect = depositRequired && toCents(breakdown.amountToCollect) > 0;
       const payment = mustCollect ? await this.resolvePayment(command, breakdown.amountToCollect, tx) : undefined;
+      const rentPayment = await this.resolveRentPayment(command, tx);
 
       const updated = await this.rentals.formalizeContract(
         {
@@ -186,7 +190,9 @@ export class FormalizeContractHandler {
           fingerprintTaken: command.fingerprintTaken === true,
           fingerprintMarkedBy: command.firebaseUid,
           fingerprintMarkedAt: new Date(),
+          reservationCreditTarget,
           payment,
+          rentPayment,
         },
         tx,
       );
@@ -286,7 +292,7 @@ export class FormalizeContractHandler {
     amountToCollect: string,
     tx: Prisma.TransactionClient,
   ): Promise<FormalizeContractPaymentInput> {
-    const input = command.payment;
+    const input = command.guaranteePayment ?? command.payment;
     if (!input) {
       throw new GuaranteePaymentProofRequiredError(['payment (medio, nº de operación, pagador y comprobante)']);
     }
@@ -305,6 +311,16 @@ export class FormalizeContractHandler {
     if (missing.length > 0) {
       throw new GuaranteePaymentProofRequiredError(missing);
     }
+    if (
+      (input.method === 'TRANSFERENCIA' || input.method === 'DEPOSITO') &&
+      !input.destinationBankAccountId &&
+      (!input.destinationBankName?.trim() || !input.destinationAccountNumber?.trim())
+    ) {
+      throw new BadRequestException({
+        code: 'DESTINATION_BANK_ACCOUNT_REQUIRED',
+        detail: 'Para transferencias o depósitos debe indicar la cuenta bancaria destino de la empresa.',
+      });
+    }
     if (input.payerIsExternalAgent && (!input.externalAgentVerified || !input.payerDocumentNumber?.trim())) {
       throw new ExternalAgentVerificationRequiredError();
     }
@@ -322,6 +338,61 @@ export class FormalizeContractHandler {
       payerDocumentNumber: input.payerDocumentNumber,
       payerIsExternalAgent: input.payerIsExternalAgent,
       externalAgentVerifiedBy: input.payerIsExternalAgent ? command.firebaseUid : undefined,
+      voucherDocumentId: input.voucherDocumentId,
+      destinationBankAccountId: input.destinationBankAccountId,
+      destinationBankName: input.destinationBankName,
+      destinationAccountNumber: input.destinationAccountNumber,
+      registeredBy: command.firebaseUid,
+    };
+  }
+
+  /**
+   * TAREA 4 (Ola 2): Valida y arma el pago independiente de alquiler.
+   */
+  private async resolveRentPayment(
+    command: FormalizeContractCommand,
+    tx: Prisma.TransactionClient,
+  ): Promise<FormalizeContractRentPaymentInput | undefined> {
+    const input = command.rentPayment;
+    if (!input) return undefined;
+    if (!PAYMENT_METHODS.includes(input.method as PaymentMethod)) {
+      throw new BadRequestException({
+        code: 'INVALID_PAYMENT_METHOD',
+        detail: `Medio de pago no válido para alquiler. Use ${PAYMENT_METHODS.join(', ')}.`,
+      });
+    }
+    if (Number(input.amount) <= 0) {
+      throw new BadRequestException({
+        code: 'INVALID_PAYMENT_AMOUNT',
+        detail: 'El monto de pago de alquiler debe ser mayor a cero.',
+      });
+    }
+    if (
+      (input.method === 'TRANSFERENCIA' || input.method === 'DEPOSITO') &&
+      !input.destinationBankAccountId &&
+      (!input.destinationBankName?.trim() || !input.destinationAccountNumber?.trim())
+    ) {
+      throw new BadRequestException({
+        code: 'DESTINATION_BANK_ACCOUNT_REQUIRED',
+        detail: 'Para transferencias o depósitos de alquiler debe indicar la cuenta bancaria destino de la empresa.',
+      });
+    }
+    if (input.voucherDocumentId) {
+      const voucher = await this.rentals.findRentalDocumentById(input.voucherDocumentId, command.id, tx);
+      if (!voucher || voucher.documentType !== 'PAYMENT_VOUCHER') {
+        throw new GuaranteeVoucherNotFoundError();
+      }
+    }
+    return {
+      amount: input.amount,
+      currency: input.currency ?? 'PEN',
+      method: input.method,
+      operationNumber: input.operationNumber,
+      payerName: input.payerName,
+      payerDocumentNumber: input.payerDocumentNumber,
+      destinationBankAccountId: input.destinationBankAccountId,
+      destinationBankName: input.destinationBankName,
+      destinationAccountNumber: input.destinationAccountNumber,
       voucherDocumentId: input.voucherDocumentId,
       registeredBy: command.firebaseUid,
     };

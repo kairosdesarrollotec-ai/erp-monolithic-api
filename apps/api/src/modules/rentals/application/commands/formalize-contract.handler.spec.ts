@@ -769,5 +769,137 @@ describe('FormalizeContractHandler', () => {
         fakeTx,
       );
     });
+
+    describe('TAREA 4 (Ola 2): dos pagos independientes (alquiler y garantía) y cuenta bancaria destino', () => {
+      it('TRANSFERENCIA sin cuenta bancaria destino -> 400 DESTINATION_BANK_ACCOUNT_REQUIRED', async () => {
+        const deps = buildDeps({ rental: withMin() });
+        await expect(
+          deps.handler.execute(
+            new FormalizeContractCommand(
+              'rent-500',
+              'uid-1',
+              'comp-1',
+              'branch-1',
+              4,
+              'doc-1',
+              '500.00',
+              'PEN',
+              undefined,
+              undefined,
+              {
+                method: 'TRANSFERENCIA',
+                operationNumber: 'OP-9988',
+                payerName: 'Pedro Perez',
+                payerIsExternalAgent: false,
+                externalAgentVerified: false,
+                voucherDocumentId: 'doc-voucher-1',
+              },
+              true,
+            ),
+          ),
+        ).rejects.toMatchObject({ response: { code: 'DESTINATION_BANK_ACCOUNT_REQUIRED' } });
+        expect(deps.rentals.formalizeContract).not.toHaveBeenCalled();
+      });
+
+      it('TRANSFERENCIA con cuenta bancaria destino y pago independiente de alquiler -> guarda ambos pagos', async () => {
+        const deps = buildDeps({ rental: withMin() });
+        (deps.rentals.findRentalDocumentById as jest.Mock).mockResolvedValue({ id: 'doc-voucher-1', documentType: 'PAYMENT_VOUCHER' });
+        await deps.handler.execute(
+          new FormalizeContractCommand(
+            'rent-500',
+            'uid-1',
+            'comp-1',
+            'branch-1',
+            4,
+            'doc-1',
+            '500.00',
+            'PEN',
+            undefined,
+            undefined,
+            {
+              method: 'TRANSFERENCIA',
+              operationNumber: 'OP-9988',
+              payerName: 'Pedro Perez',
+              payerIsExternalAgent: false,
+              externalAgentVerified: false,
+              voucherDocumentId: 'doc-voucher-1',
+              destinationBankName: 'BCP',
+              destinationAccountNumber: '191-1234567-0-01',
+            },
+            true,
+            {
+              method: 'EFECTIVO',
+              amount: '450.00',
+              operationNumber: 'REC-001',
+            },
+            'GUARANTEE',
+          ),
+        );
+
+        expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+          expect.objectContaining({
+            depositAmount: '500.00',
+            reservationCreditTarget: 'GUARANTEE',
+            payment: expect.objectContaining({
+              method: 'TRANSFERENCIA',
+              destinationBankName: 'BCP',
+              destinationAccountNumber: '191-1234567-0-01',
+            }),
+            rentPayment: expect.objectContaining({
+              method: 'EFECTIVO',
+              amount: '450.00',
+            }),
+          }),
+          fakeTx,
+        );
+      });
+
+      it('reservationCreditTarget=RENT: no descuenta el credito de la garantia (la garantia se cobra completa)', async () => {
+        const deps = buildDeps({
+          rental: reservationRental,
+          reservation: reservationSource({ amount: '300.00' }),
+        });
+
+        await deps.handler.execute(
+          new FormalizeContractCommand(
+            'rent-500',
+            'uid-1',
+            'comp-1',
+            'branch-1',
+            4,
+            'doc-1',
+            '500.00',
+            'PEN',
+            undefined,
+            undefined,
+            {
+              method: 'EFECTIVO',
+              operationNumber: 'REC-555',
+              payerName: 'Pedro Perez',
+              payerIsExternalAgent: false,
+              externalAgentVerified: false,
+            },
+            true,
+            {
+              method: 'EFECTIVO',
+              amount: '150.00',
+            },
+            'RENT',
+          ),
+        );
+
+        expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+          expect.objectContaining({
+            depositAmount: '500.00',
+            reservationCreditAmount: '0.00',
+            reservationCreditTarget: 'RENT',
+            payment: expect.objectContaining({
+              amount: '500.00', // Cobro completo de la garantia, el credito fue al alquiler
+            }),
+          }),
+          fakeTx,
+        );
+      });
+    });
   });
 });

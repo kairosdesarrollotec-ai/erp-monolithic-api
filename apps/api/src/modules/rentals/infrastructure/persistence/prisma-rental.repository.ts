@@ -48,6 +48,7 @@ const RENTAL_RELATIONS_INCLUDE = {
   notaryEvaluation: true,
   contract: true,
   deposit: true,
+  payments: true,
 } as const;
 
 @Injectable()
@@ -736,5 +737,31 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
     });
 
     return toRentalRecord(updated as RentalWithRelations);
+  }
+
+  async listCompanyBankAccounts(
+    companyId: string,
+    organizationId: string,
+  ): Promise<CompanyBankAccountRecord[]> {
+    const rows = await this.prisma.companyBankAccount.findMany({
+      where: {
+        operatingCompanyId: companyId,
+        organizationId,
+        active: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      organizationId: r.organizationId,
+      operatingCompanyId: r.operatingCompanyId,
+      bankName: r.bankName,
+      accountNumber: r.accountNumber,
+      cci: r.cci,
+      currency: r.currency,
+      alias: r.alias,
+      active: r.active,
+      createdAt: r.createdAt,
+    }));
   }
 }
