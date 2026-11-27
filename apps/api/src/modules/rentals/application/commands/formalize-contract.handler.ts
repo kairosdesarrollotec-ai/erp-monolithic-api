@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { RentalRepositoryPort, RentalRecord, FormalizeContractPaymentInput } from '../ports/rental-repository.port';
+import { RentalRepositoryPort, RentalRecord, FormalizeContractPaymentInput, FormalizeContractRentPaymentInput } from '../ports/rental-repository.port';
 import { ContractTemplateResolver } from '../services/contract-template-resolver';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
@@ -15,7 +15,7 @@ import {
   GuaranteeVoucherNotFoundError,
   RentalStateConflictError,
 } from '../../domain/rental-errors';
-import { computeDepositBreakdown, computeNoDepositBreakdown, resolveReservationCredit, toCents } from '../../domain/reservation-credit';
+import { computeDepositBreakdown, computeNoDepositBreakdown, resolveReservationCredit, toCents, ReservationCreditResolution } from '../../domain/reservation-credit';
 import { requiredGuarantee } from '../../domain/guarantee-requirement';
 import { missingPaymentProof, PAYMENT_METHODS, PaymentMethod } from '../../../reservations/domain/reservation-payment-method';
 import { contractVariantCode, contractVariantLabel } from '../../domain/contract-variant';
@@ -153,8 +153,8 @@ export class FormalizeContractHandler {
         ? await this.rentals.findReservationCreditSource(current.reservationId, tx)
         : null;
       const rawCredit = resolveReservationCredit(creditSource);
-      const credit = reservationCreditTarget === 'RENT'
-        ? { amount: '0.00', currency: rawCredit.currency, source: rawCredit.source }
+      const credit: ReservationCreditResolution = reservationCreditTarget === 'RENT'
+        ? { applicable: false, reason: 'RESERVATION_NOT_ACTIVE', reservationId: rawCredit.reservationId, amount: '0.00', currency: rawCredit.currency }
         : rawCredit;
       const noDeposit = depositRequired ? null : computeNoDepositBreakdown(credit);
       const breakdown = depositRequired

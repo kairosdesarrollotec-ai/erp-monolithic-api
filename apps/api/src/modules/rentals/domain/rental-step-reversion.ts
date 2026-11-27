@@ -1,3 +1,4 @@
+import { RentalStatus } from './rental-status';
 import { RentalStateConflictError } from './rental-errors';
 
 /**
@@ -25,8 +26,8 @@ export const STEP3_ALLOWED_STATUSES = [
   'PENDING_DELIVERY',
 ] as const;
 
-export function assertStepStatusAllowed(status: string, allowedStatuses: readonly string[], actionName: string): void {
+export function assertStepStatusAllowed(status: RentalStatus | string, allowedStatuses: readonly string[], actionName: string): void {
   if (!allowedStatuses.includes(status)) {
-    throw new RentalStateConflictError(actionName, status);
+    throw new RentalStateConflictError(actionName, status as RentalStatus);
   }
 }

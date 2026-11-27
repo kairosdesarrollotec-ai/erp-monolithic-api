@@ -145,7 +145,18 @@ export class GetRentalFileHandler {
             depositRequired: true,
           },
         },
-        notaryEvaluation: { select: { result: true, biometricVerified: true, biometricVerifiedBy: true } },
+        notaryEvaluation: {
+          select: {
+            result: true,
+            biometricVerified: true,
+            biometricVerifiedBy: true,
+            reniecVerified: true,
+            reniecVerifiedAt: true,
+            reniecVerifiedBy: true,
+            reniecExceptionReason: true,
+            reniecExceptionApprovedBy: true,
+          },
+        },
         deposit: {
           select: {
             originalAmount: true,

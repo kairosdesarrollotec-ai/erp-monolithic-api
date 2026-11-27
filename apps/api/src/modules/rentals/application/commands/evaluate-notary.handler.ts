@@ -8,7 +8,6 @@ import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/out
 import {
   BiometricVerificationRequiredError,
   IdentityVerificationRequiredError,
-  RentalStateConflictError,
 } from '../../domain/rental-errors';
 import { assertStepStatusAllowed, STEP3_ALLOWED_STATUSES } from '../../domain/rental-step-reversion';
 import { evaluateNotaryMatrix, NotaryEvaluationOutput } from '../policies/notary-matrix-policy';

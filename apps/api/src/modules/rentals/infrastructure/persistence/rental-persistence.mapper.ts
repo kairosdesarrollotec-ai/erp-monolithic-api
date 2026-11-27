@@ -6,6 +6,7 @@ import {
   RentalContractRecord,
   RentalDepositRecord,
   RentalExtensionRecord,
+  RentalPaymentRecord,
 } from '../../application/ports/rental-repository.port';
 import { RentalStatus } from '../../domain/rental-status';
 import { ExtensionStatus } from '../../domain/extension-status';
@@ -130,6 +131,9 @@ export function toRentalDepositRecord(row: {
   externalAgentVerifiedBy?: string | null;
   paymentVoucherDocumentId?: string | null;
   paymentRegisteredBy?: string | null;
+  destinationBankAccountId?: string | null;
+  destinationBankName?: string | null;
+  destinationAccountNumber?: string | null;
   createdAt: Date;
 } | null): RentalDepositRecord | null {
   if (!row) return null;

@@ -4,7 +4,7 @@ import { WorkContextAuthorizationService } from '../../../users/application/serv
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { RentalDocumentsIncompleteError, RentalStateConflictError } from '../../domain/rental-errors';
+import { RentalDocumentsIncompleteError } from '../../domain/rental-errors';
 import { assertStepStatusAllowed, STEP1_ALLOWED_STATUSES } from '../../domain/rental-step-reversion';
 import { missingRequiredDocuments, requiredDocumentsFor, resolveNationality } from '../../domain/required-documents';
 import { ValidateDocumentsCommand } from './validate-documents.command';

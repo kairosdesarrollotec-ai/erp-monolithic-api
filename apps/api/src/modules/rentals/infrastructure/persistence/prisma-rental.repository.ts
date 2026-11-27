@@ -21,6 +21,7 @@ import {
   ReportExtensionBreachInput,
   RentalInquiryRecord,
   CancelRentalInput,
+  CompanyBankAccountRecord,
 } from '../../application/ports/rental-repository.port';
 import { RentalStatus } from '../../domain/rental-status';
 import type { ReservationCreditSource } from '../../domain/reservation-credit';
@@ -741,14 +742,17 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
 
   async listCompanyBankAccounts(
     companyId: string,
-    organizationId: string,
+    organizationId?: string,
   ): Promise<CompanyBankAccountRecord[]> {
+    const where: Prisma.CompanyBankAccountWhereInput = {
+      operatingCompanyId: companyId,
+      active: true,
+    };
+    if (organizationId) {
+      where.organizationId = organizationId;
+    }
     const rows = await this.prisma.companyBankAccount.findMany({
-      where: {
-        operatingCompanyId: companyId,
-        organizationId,
-        active: true,
-      },
+      where,
       orderBy: { createdAt: 'asc' },
     });
     return rows.map((r) => ({

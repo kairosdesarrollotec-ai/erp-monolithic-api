@@ -10,7 +10,6 @@ import {
   AlcoholTestVideoRequiredError,
   IdentityVerificationRequiredError,
   MtcAttachmentRequiredError,
-  RentalStateConflictError,
 } from '../../domain/rental-errors';
 import { assertStepStatusAllowed, STEP2_ALLOWED_STATUSES } from '../../domain/rental-step-reversion';
 import {

@@ -448,10 +448,9 @@ export class RentalsController {
 
   @Get('catalogs/company-bank-accounts')
   async listCompanyBankAccounts(
-    @Req() req: AuthenticatedRequest,
     @Query('companyId', ParseUUIDPipe) companyId: string,
   ) {
-    return this.rentals.listCompanyBankAccounts(companyId, req.organizationId!);
+    return this.rentals.listCompanyBankAccounts(companyId);
   }
 
   @Post(':id/commands/formalize-contract')

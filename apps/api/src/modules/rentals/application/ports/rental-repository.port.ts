@@ -610,6 +610,6 @@ export abstract class RentalRepositoryPort {
   /** TAREA 4 (Ola 2): Catálogo de cuentas bancarias activas de la empresa. */
   abstract listCompanyBankAccounts(
     companyId: string,
-    organizationId: string,
+    organizationId?: string,
   ): Promise<CompanyBankAccountRecord[]>;
 }
