@@ -37,7 +37,7 @@ const REQUIRED_DOCUMENT_LABELS: Record<RequiredDocumentCode, string> = {
   DNI: 'DNI',
   PASAPORTE_O_CE: 'Pasaporte o carné de extranjería',
   LICENCIA_CONDUCIR: 'Licencia de conducir',
-  RECIBO_AGUA_O_LUZ: 'Recibo de agua o luz',
+  RECIBO_AGUA_O_LUZ: 'Recibo de servicio: agua, luz o gas',
   CONSTANCIA_HOSPEDAJE: 'Constancia de hospedaje',
   FICHA_RUC: 'Ficha RUC o vigencia de poder',
   DNI_CONDUCTOR: 'DNI del conductor',

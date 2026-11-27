@@ -161,7 +161,7 @@ describe('ValidateDocumentsHandler', () => {
     expect(error).toBeInstanceOf(RentalDocumentsIncompleteError);
     expect((error as RentalDocumentsIncompleteError).code).toBe('DOCUMENTS_INCOMPLETE');
     expect((error as RentalDocumentsIncompleteError).extra).toMatchObject({
-      missingDocuments: ['Recibo de agua o luz'],
+      missingDocuments: ['Recibo de servicio: agua, luz o gas'],
       requiredDocuments: ['DNI', 'LICENCIA_CONDUCIR', 'RECIBO_AGUA_LUZ'],
     });
     expect(deps.rentals.transitionStatus).not.toHaveBeenCalled();

@@ -2,7 +2,7 @@
  * BR-CON-004 (CONFIRMADO; Russbel 22-oct-2026): documentos requeridos para validar un alquiler segun la nacionalidad
  * y tipo de documento del cliente.
  *
- * - PERUANO:         DNI + licencia de conducir + recibo de agua o luz.
+ * - PERUANO:         DNI + licencia de conducir + recibo de servicio: agua, luz o gas.
  * - EXTRANJERO:      pasaporte + carne de extranjeria (CE) + licencia de conducir + constancia de hospedaje +
  *                    fecha de ingreso al pais (dato del cliente, no un archivo).
  * - PERSONA JURÍDICA (RUC): Ficha RUC o vigencia de poder + DNI del conductor + Licencia del conductor + Adenda.
@@ -48,7 +48,7 @@ export type CustomerNationality = 'PERUANO' | 'EXTRANJERO';
 const PERUVIAN: readonly RequiredDocument[] = [
   { code: 'DNI', label: 'DNI', kind: 'DOCUMENT', field: 'identityDocumentValid' },
   { code: 'LICENCIA_CONDUCIR', label: 'Licencia de conducir vigente', kind: 'DOCUMENT', field: 'driverLicenseValid' },
-  { code: 'RECIBO_AGUA_LUZ', label: 'Recibo de agua o luz', kind: 'DOCUMENT', field: 'addressOrStayProofValid' },
+  { code: 'RECIBO_AGUA_LUZ', label: 'Recibo de servicio: agua, luz o gas', kind: 'DOCUMENT', field: 'addressOrStayProofValid' },
 ];
 
 const FOREIGN: readonly RequiredDocument[] = [
