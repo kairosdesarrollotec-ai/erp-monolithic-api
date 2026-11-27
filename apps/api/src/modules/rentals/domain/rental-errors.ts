@@ -330,6 +330,28 @@ export class AlcoholTestPhotoRequiredError extends DomainUnprocessableError {
   }
 }
 
+/** T3 (27-nov-2026): video del alcoholímetro obligatorio en paso 2. */
+export class AlcoholTestVideoRequiredError extends DomainUnprocessableError {
+  readonly code = 'ALCOHOL_TEST_VIDEO_REQUIRED';
+
+  constructor() {
+    super(
+      'El video de la prueba de alcolímetro es obligatorio (video/mp4 o video/webm en zona ALCOHOL_TEST). Súbalo antes de registrar el resultado.',
+    );
+  }
+}
+
+/** T3 (27-nov-2026): adjunto de consulta al MTC obligatorio en paso 2. */
+export class MtcAttachmentRequiredError extends DomainUnprocessableError {
+  readonly code = 'MTC_ATTACHMENT_REQUIRED';
+
+  constructor() {
+    super(
+      'El adjunto de la consulta al MTC (captura o PDF) es obligatorio para completar el paso 2.',
+    );
+  }
+}
+
 /** DEC-ALQ-DRIVERRATE-002 (Respuestas 2026-10-20 #2): sin tarifa digitada no termina el proceso de alquiler. */
 export class CompanyDriverRateRequiredError extends DomainUnprocessableError {
   readonly code = 'COMPANY_DRIVER_RATE_REQUIRED';

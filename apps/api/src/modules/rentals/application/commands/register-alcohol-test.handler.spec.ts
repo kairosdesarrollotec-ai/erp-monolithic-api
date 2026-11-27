@@ -53,6 +53,7 @@ describe('RegisterAlcoholTestHandler', () => {
       ),
       cancelOriginReservation: jest.fn().mockResolvedValue(true),
       cancelOriginInquiry: jest.fn().mockResolvedValue(true),
+      countRentalDocumentsByType: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<RentalRepositoryPort>;
 
     const workContext = {
@@ -90,8 +91,10 @@ describe('RegisterAlcoholTestHandler', () => {
     };
 
     const alcoholPhoto = { id: 'ev-alc', rentalId: 'rent-1', type: 'PHOTO', zone: 'ALCOHOL_TEST', objectUrl: 'https://storage.googleapis.com/b/x.jpg', uploadedBy: 'u', uploadedAt: new Date() };
+    const alcoholVideo = { id: 'ev-vid', rentalId: 'rent-1', type: 'VIDEO', zone: 'ALCOHOL_TEST', objectUrl: 'https://storage.googleapis.com/b/v.mp4', uploadedBy: 'u', uploadedAt: new Date() };
+    const mtcEvidence = { id: 'ev-mtc', rentalId: 'rent-1', type: 'PHOTO', zone: 'MTC', objectUrl: 'https://storage.googleapis.com/b/mtc.pdf', uploadedBy: 'u', uploadedAt: new Date() };
     const evidenceRepository = {
-      list: jest.fn().mockResolvedValue([alcoholPhoto]),
+      list: jest.fn().mockResolvedValue([alcoholPhoto, alcoholVideo, mtcEvidence]),
     } as unknown as jest.Mocked<RentalEvidenceRepositoryPort>;
 
     return { rentals, workContext, matrixAuth, transactionManager, auditRepository, outboxRepository, evidenceRepository };
@@ -265,12 +268,36 @@ describe('RegisterAlcoholTestHandler', () => {
       );
     });
 
-    it('FAVORABLE no exige foto ni consulta evidencias', async () => {
+    it('T3: sin video de alcoholimetro -> rechaza con 422 ALCOHOL_TEST_VIDEO_REQUIRED', async () => {
       const deps = buildDeps();
-      deps.evidenceRepository.list.mockResolvedValue([]);
-      await mk(deps).execute(new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', undefined, true, true));
-      expect(deps.evidenceRepository.list).not.toHaveBeenCalled();
-      expect(deps.rentals.saveAlcoholTest).toHaveBeenCalled();
+      deps.evidenceRepository.list.mockResolvedValue([
+        { id: 'ev-mtc', rentalId: 'rent-1', type: 'PHOTO', zone: 'MTC', objectUrl: 'https://storage.googleapis.com/b/mtc.pdf', uploadedBy: 'u', uploadedAt: new Date() },
+      ]);
+      await expect(
+        mk(deps).execute(new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', undefined, true, true)),
+      ).rejects.toMatchObject({ code: 'ALCOHOL_TEST_VIDEO_REQUIRED', httpStatus: 422 });
+    });
+
+    it('T3: sin adjunto MTC -> rechaza con 422 MTC_ATTACHMENT_REQUIRED', async () => {
+      const deps = buildDeps();
+      deps.evidenceRepository.list.mockResolvedValue([
+        { id: 'ev-vid', rentalId: 'rent-1', type: 'VIDEO', zone: 'ALCOHOL_TEST', objectUrl: 'https://storage.googleapis.com/b/v.mp4', uploadedBy: 'u', uploadedAt: new Date() },
+      ]);
+      await expect(
+        mk(deps).execute(new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', undefined, true, true)),
+      ).rejects.toMatchObject({ code: 'MTC_ATTACHMENT_REQUIRED', httpStatus: 422 });
+    });
+
+    it('T3: con adjunto MTC via RentalDocument (MTC_RECORD) -> acepta', async () => {
+      const deps = buildDeps();
+      deps.evidenceRepository.list.mockResolvedValue([
+        { id: 'ev-vid', rentalId: 'rent-1', type: 'VIDEO', zone: 'ALCOHOL_TEST', objectUrl: 'https://storage.googleapis.com/b/v.mp4', uploadedBy: 'u', uploadedAt: new Date() },
+      ]);
+      (deps.rentals.countRentalDocumentsByType as jest.Mock).mockResolvedValue(1);
+      const res = await mk(deps).execute(
+        new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', undefined, true, true),
+      );
+      expect(res.status).toBe('NOTARY_EVALUATION');
     });
   });
 

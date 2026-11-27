@@ -5,7 +5,13 @@ import { MatrixAuthorizationService } from '../../../authorization/matrix-author
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
-import { AlcoholTestPhotoRequiredError, IdentityVerificationRequiredError, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  AlcoholTestPhotoRequiredError,
+  AlcoholTestVideoRequiredError,
+  IdentityVerificationRequiredError,
+  MtcAttachmentRequiredError,
+  RentalStateConflictError,
+} from '../../domain/rental-errors';
 import {
   alcoholTestRequiresPhoto,
   isAlcoholTestPassing,
@@ -93,9 +99,24 @@ export class RegisterAlcoholTestHandler {
         throw new RentalStateConflictError('registrar alcolímetro en', current.status);
       }
 
+      const evidences = await this.evidenceRepository.list(command.id, scope);
+      const hasAlcoholVideo = evidences.some(
+        (e) => e.type === 'VIDEO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE,
+      );
+      if (!hasAlcoholVideo) {
+        throw new AlcoholTestVideoRequiredError();
+      }
+
+      if (isPassing) {
+        const hasMtcEvidence = evidences.some((e) => e.zone === 'MTC');
+        const hasMtcDoc = hasMtcEvidence || ((await this.rentals.countRentalDocumentsByType(command.id, 'MTC_RECORD', tx)) > 0);
+        if (!hasMtcDoc) {
+          throw new MtcAttachmentRequiredError();
+        }
+      }
+
       let alcoholPhotoEvidenceId: string | undefined;
       if (alcoholTestRequiresPhoto(command.result)) {
-        const evidences = await this.evidenceRepository.list(command.id, scope);
         const photo = evidences.find((e) => e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE);
         if (!photo) {
           throw new AlcoholTestPhotoRequiredError();

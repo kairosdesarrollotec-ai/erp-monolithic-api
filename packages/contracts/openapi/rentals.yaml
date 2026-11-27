@@ -318,7 +318,7 @@ paths:
         '409':
           description: Estado incompatible (debe estar en VALIDATION)
         '422':
-          description: ALCOHOL_TEST_PHOTO_REQUIRED (DESFAVORABLE o RECHAZADO sin foto ALCOHOL_TEST subida antes)
+          description: ALCOHOL_TEST_PHOTO_REQUIRED (DESFAVORABLE o RECHAZADO sin foto ALCOHOL_TEST), ALCOHOL_TEST_VIDEO_REQUIRED (sin video de alcolímetro), MTC_ATTACHMENT_REQUIRED (sin evidencia MTC ni documento MTC_RECORD)
         '412':
           description: Versión no coincide (If-Match)
         '428':
@@ -1369,8 +1369,8 @@ components:
 
     RentalEvidenceZone:
       type: string
-      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST]
-      description: ALCOHOL_TEST = foto de la prueba de alcoholímetro (ENTREGA-02; solo en VALIDATION; no cuenta para las 35 fotos del checklist).
+      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST, MTC]
+      description: ALCOHOL_TEST = foto/video de la prueba de alcoholímetro; MTC = captura o PDF de récord MTC (solo en VALIDATION; no cuentan para checklist).
 
     RequestEvidenceUploadSessionRequest:
       type: object
@@ -1382,7 +1382,7 @@ components:
         zone: { $ref: '#/components/schemas/RentalEvidenceZone' }
         contentType:
           type: string
-          enum: [image/jpeg, image/webp, video/mp4, video/webm]
+          enum: [image/jpeg, image/webp, image/png, video/mp4, video/webm, application/pdf]
         contentLength:
           type: integer
           minimum: 1
