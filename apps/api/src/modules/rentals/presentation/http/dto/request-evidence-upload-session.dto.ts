@@ -1,4 +1,4 @@
-import { IsIn, IsInt, IsUUID, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export const RENTAL_EVIDENCE_ZONES = [
@@ -49,4 +49,8 @@ export class RequestEvidenceUploadSessionDto {
   @Min(1)
   @Max(MAX_VIDEO_BYTES)
   contentLength!: number;
+
+  @IsOptional()
+  @IsString()
+  videoTag?: string;
 }

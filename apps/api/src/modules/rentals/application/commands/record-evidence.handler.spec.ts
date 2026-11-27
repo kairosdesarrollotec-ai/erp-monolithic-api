@@ -175,4 +175,35 @@ describe('RecordEvidenceHandler', () => {
     expect(evidence.countByType).not.toHaveBeenCalled();
     expect(evidence.record).not.toHaveBeenCalled();
   });
+
+  it('permite registrar video con rotulo opcional videoTag (T10)', async () => {
+    const evidence = buildEvidencePort();
+    const handler = new RecordEvidenceHandler(
+      evidence as any,
+      buildRentalsPort() as any,
+      buildWorkContext() as any,
+      buildMatrixAuth() as any,
+    );
+
+    await handler.execute(
+      new RecordEvidenceCommand(
+        'rent-1',
+        'uid-1',
+        'comp-1',
+        'branch-1',
+        'VIDEO',
+        'INTERIOR',
+        'https://storage.googleapis.com/bucket/video.mp4',
+        'VUELTA_MANZANA',
+      ),
+    );
+
+    expect(evidence.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'VIDEO',
+        zone: 'INTERIOR',
+        videoTag: 'VUELTA_MANZANA',
+      }),
+    );
+  });
 });

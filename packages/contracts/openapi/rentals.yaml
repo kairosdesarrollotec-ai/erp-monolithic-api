@@ -1523,6 +1523,10 @@ components:
             Tamaño exacto del archivo en bytes. Máximo 12 MB para PHOTO, 200 MB
             para VIDEO (supuesto propio de esta tarea, sin BR que fije un límite
             de video).
+        videoTag:
+          type: string
+          nullable: true
+          description: Rótulo opcional de video (T10).
 
     EvidenceUploadSessionResponse:
       type: object
@@ -1549,6 +1553,10 @@ components:
           type: string
           format: uri
           description: objectUrl devuelto por POST /rentals/{id}/evidence/upload-url, ya subido a GCS.
+        videoTag:
+          type: string
+          nullable: true
+          description: Rótulo opcional de video (T10).
 
     RentalEvidenceResponse:
       type: object
@@ -1559,6 +1567,10 @@ components:
         type: { type: string, enum: [PHOTO, VIDEO] }
         zone: { $ref: '#/components/schemas/RentalEvidenceZone' }
         objectUrl: { type: string, format: uri }
+        videoTag:
+          type: string
+          nullable: true
+          description: Rótulo opcional de video (T10).
         uploadedBy: { type: string }
         uploadedAt: { type: string, format: date-time }
 

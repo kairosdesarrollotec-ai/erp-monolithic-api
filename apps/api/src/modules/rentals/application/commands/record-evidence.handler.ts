@@ -77,6 +77,7 @@ export class RecordEvidenceHandler {
       type: command.type,
       zone: command.zone,
       objectUrl: command.objectUrl,
+      videoTag: command.videoTag,
       uploadedBy: command.firebaseUid,
     });
   }
