@@ -78,7 +78,12 @@ export interface RentalFileResponse {
   };
   requirements: RentalFileRequirementResponse[];
   verifications: {
-    reniec: { status: 'NOT_APPLICABLE'; reason: string };
+    reniec: {
+      status: string;
+      reason: string | null;
+      verifiedAt?: string | null;
+      verifiedBy?: string | null;
+    };
     mtc: { status: 'NOT_APPLICABLE'; reason: string };
     notaryBiometric: {
       verified: boolean;

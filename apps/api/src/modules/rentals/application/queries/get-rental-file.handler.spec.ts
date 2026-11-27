@@ -396,5 +396,49 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       expect(result).toBeDefined();
       expect(result.contract.documentUrl).toBe('https://storage.googleapis.com/contract.pdf');
     });
+
+    it('Punto 1 / Tarea 2: devuelve estado VERIFIED o EXCEPTION en lugar de NOT_APPLICABLE cuando existe evaluacion notarial', async () => {
+      const now = new Date();
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        notaryEvaluation: {
+          ...mockRentalBase.notaryEvaluation,
+          reniecVerified: true,
+          reniecVerifiedBy: 'usr-agent-1',
+          reniecVerifiedAt: now,
+        },
+      });
+
+      const resVerified = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(resVerified.verifications.reniec).toMatchObject({
+        status: 'VERIFIED',
+        reason: 'Verificado en evaluación notarial',
+        verifiedBy: 'usr-agent-1',
+        verifiedAt: now.toISOString(),
+      });
+
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        notaryEvaluation: {
+          ...mockRentalBase.notaryEvaluation,
+          reniecVerified: false,
+          reniecExceptionReason: 'Servicio RENIEC fuera de línea',
+          reniecExceptionApprovedBy: 'mgr-gerente-1',
+          reniecVerifiedAt: now,
+        },
+      });
+
+      const resException = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(resException.verifications.reniec).toMatchObject({
+        status: 'EXCEPTION',
+        reason: 'Servicio RENIEC fuera de línea',
+        verifiedBy: 'mgr-gerente-1',
+        verifiedAt: now.toISOString(),
+      });
+    });
   });
 });

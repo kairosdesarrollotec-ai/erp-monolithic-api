@@ -1,11 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
-import { BiometricVerificationRequiredError, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  BiometricVerificationRequiredError,
+  IdentityVerificationRequiredError,
+  RentalStateConflictError,
+} from '../../domain/rental-errors';
 import { evaluateNotaryMatrix, NotaryEvaluationOutput } from '../policies/notary-matrix-policy';
 import { depositMultiplierFor, requiredGuarantee, RequiredGuarantee } from '../../domain/guarantee-requirement';
 import { EvaluateNotaryCommand } from './evaluate-notary.command';
@@ -72,6 +76,30 @@ export class EvaluateNotaryHandler {
       throw new BiometricVerificationRequiredError();
     }
 
+    // Tarea 2 / Punto 1 (Ola 2): verificación de identidad RENIEC unificada en la evaluación notarial.
+    const reniecException = command.reniecExceptionReason?.trim();
+    if (reniecException && !command.reniecVerified) {
+      const canException = await this.matrixAuth.isAllowed(
+        context.organizationId,
+        context.roleId,
+        'RENTAL',
+        'APPROVE_NOTARY_EXCEPTION',
+        {
+          companyId: context.companyId,
+          branchId: context.branchId,
+        },
+      );
+      if (!canException) {
+        throw new ForbiddenException({
+          code: 'RENIEC_EXCEPTION_FORBIDDEN',
+          detail: 'Solo Gerencia puede exceptuar la verificacion de RENIEC.',
+        });
+      }
+    }
+    if (!command.reniecVerified && !reniecException) {
+      throw new IdentityVerificationRequiredError(['RENIEC']);
+    }
+
     const vehicle = await this.rentals.findVehicleById(existing.vehicleId);
     if (!vehicle) {
       throw new NotFoundException('Vehículo del alquiler no encontrado.');
@@ -109,6 +137,11 @@ export class EvaluateNotaryHandler {
           biometricVerified,
           biometricVerifiedBy: biometricVerified ? command.firebaseUid : undefined,
           previousRentalsCount,
+          reniecVerified: command.reniecVerified === true,
+          reniecVerifiedBy: command.reniecVerified ? command.firebaseUid : null,
+          reniecVerifiedAt: new Date(),
+          reniecExceptionReason: reniecException || null,
+          reniecExceptionApprovedBy: reniecException ? command.firebaseUid : null,
         },
         tx,
       );
@@ -122,6 +155,10 @@ export class EvaluateNotaryHandler {
         vehicleThirdPathEligible: thirdPathEligible,
         depositMultiplier: evaluation.depositMultiplier,
         requiresApproval: policy.requiresApproval,
+        reniecVerified: command.reniecVerified === true,
+        reniecVerifiedBy: command.reniecVerified ? command.firebaseUid : null,
+        reniecExceptionReason: reniecException || undefined,
+        reniecExceptionApprovedBy: reniecException ? command.firebaseUid : undefined,
       };
 
       // Con aprobacion pendiente (THIRD_PATH_ELIGIBLE / MANUAL_REVIEW) el alquiler sigue en NOTARY_EVALUATION hasta que

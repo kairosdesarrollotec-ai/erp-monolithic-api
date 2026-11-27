@@ -28,6 +28,11 @@ export class PrismaRentalNotaryContractPersistence {
         biometricVerified: input.biometricVerified ?? false,
         biometricVerifiedBy: input.biometricVerifiedBy,
         previousRentalsCount: input.previousRentalsCount,
+        reniecVerified: input.reniecVerified ?? null,
+        reniecVerifiedBy: input.reniecVerifiedBy ?? null,
+        reniecVerifiedAt: input.reniecVerifiedAt ?? null,
+        reniecExceptionReason: input.reniecExceptionReason ?? null,
+        reniecExceptionApprovedBy: input.reniecExceptionApprovedBy ?? null,
       },
       update: {
         policyVersion: input.policyVersion,
@@ -39,6 +44,11 @@ export class PrismaRentalNotaryContractPersistence {
         biometricVerified: input.biometricVerified ?? false,
         biometricVerifiedBy: input.biometricVerifiedBy ?? null,
         previousRentalsCount: input.previousRentalsCount,
+        reniecVerified: input.reniecVerified ?? null,
+        reniecVerifiedBy: input.reniecVerifiedBy ?? null,
+        reniecVerifiedAt: input.reniecVerifiedAt ?? null,
+        reniecExceptionReason: input.reniecExceptionReason ?? null,
+        reniecExceptionApprovedBy: input.reniecExceptionApprovedBy ?? null,
       },
     });
   }

@@ -488,7 +488,26 @@ export class GetRentalFileHandler {
       },
       requirements: signedRequirements,
       verifications: {
-        reniec: { status: 'NOT_APPLICABLE', reason: 'Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)' },
+        reniec: rental.notaryEvaluation?.reniecVerified
+          ? {
+              status: 'VERIFIED',
+              reason: 'Verificado en evaluación notarial',
+              verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
+              verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
+            }
+          : rental.notaryEvaluation?.reniecExceptionReason
+          ? {
+              status: 'EXCEPTION',
+              reason: rental.notaryEvaluation.reniecExceptionReason,
+              verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
+              verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+            }
+          : {
+              status: 'NOT_APPLICABLE',
+              reason: 'Pendiente de evaluación notarial',
+              verifiedAt: null,
+              verifiedBy: null,
+            },
         mtc: { status: 'NOT_APPLICABLE', reason: 'Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)' },
         notaryBiometric: {
           verified: rental.notaryEvaluation?.biometricVerified ?? false,

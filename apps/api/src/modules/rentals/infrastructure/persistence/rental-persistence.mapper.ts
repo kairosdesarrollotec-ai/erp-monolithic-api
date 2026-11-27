@@ -53,6 +53,11 @@ export function toNotaryEvaluationRecord(row: {
   biometricVerified?: boolean;
   biometricVerifiedBy?: string | null;
   previousRentalsCount?: number | null;
+  reniecVerified?: boolean | null;
+  reniecVerifiedBy?: string | null;
+  reniecVerifiedAt?: Date | null;
+  reniecExceptionReason?: string | null;
+  reniecExceptionApprovedBy?: string | null;
 } | null): NotaryEvaluationRecord | null {
   if (!row) return null;
   return {
@@ -67,6 +72,11 @@ export function toNotaryEvaluationRecord(row: {
     biometricVerified: row.biometricVerified ?? false,
     biometricVerifiedBy: row.biometricVerifiedBy ?? null,
     previousRentalsCount: row.previousRentalsCount ?? null,
+    reniecVerified: row.reniecVerified ?? null,
+    reniecVerifiedBy: row.reniecVerifiedBy ?? null,
+    reniecVerifiedAt: row.reniecVerifiedAt ?? null,
+    reniecExceptionReason: row.reniecExceptionReason ?? null,
+    reniecExceptionApprovedBy: row.reniecExceptionApprovedBy ?? null,
   };
 }
 

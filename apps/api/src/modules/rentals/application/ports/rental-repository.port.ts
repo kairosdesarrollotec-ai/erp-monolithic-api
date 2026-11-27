@@ -37,6 +37,12 @@ export interface NotaryEvaluationRecord {
   biometricVerifiedBy?: string | null;
   /** Alquileres previos (CLOSED) del cliente usados en la decision. */
   previousRentalsCount?: number | null;
+  /** TAREA 2 / Punto 1 (Ola 2): persistencia de identidad RENIEC unificada en evaluacion notarial. */
+  reniecVerified?: boolean | null;
+  reniecVerifiedBy?: string | null;
+  reniecVerifiedAt?: Date | null;
+  reniecExceptionReason?: string | null;
+  reniecExceptionApprovedBy?: string | null;
 }
 
 export interface RentalContractRecord {
@@ -186,6 +192,11 @@ export interface SaveNotaryEvaluationInput {
   biometricVerified?: boolean;
   biometricVerifiedBy?: string;
   previousRentalsCount?: number;
+  reniecVerified?: boolean;
+  reniecVerifiedBy?: string | null;
+  reniecVerifiedAt?: Date | null;
+  reniecExceptionReason?: string | null;
+  reniecExceptionApprovedBy?: string | null;
 }
 
 export interface ApproveNotaryExceptionInput {

@@ -324,6 +324,8 @@ export class RentalsController {
         dto.branchId,
         parseVersionIfMatch(ifMatch),
         dto.biometricVerified === true,
+        dto.reniecVerified === true,
+        dto.reniecExceptionReason,
       ),
     );
     return {

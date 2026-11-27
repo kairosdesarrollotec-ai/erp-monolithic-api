@@ -1169,6 +1169,12 @@ model NotaryEvaluation {
   biometricVerifiedBy String?  @map("biometric_verified_by")
   /// Alquileres previos (CLOSED) del cliente usados en la decision (auditable).
   previousRentalsCount Int?    @map("previous_rentals_count")
+  /// TAREA 2 / Punto 1 (Ola 2): persistencia de identidad RENIEC unificada en evaluacion notarial.
+  reniecVerified            Boolean?  @map("reniec_verified")
+  reniecVerifiedBy          String?   @map("reniec_verified_by")
+  reniecVerifiedAt          DateTime? @map("reniec_verified_at")
+  reniecExceptionReason     String?   @map("reniec_exception_reason") @db.VarChar(500)
+  reniecExceptionApprovedBy String?   @map("reniec_exception_approved_by")
 
   rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
 
