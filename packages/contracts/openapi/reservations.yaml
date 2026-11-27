@@ -588,10 +588,10 @@ components:
       allOf:
         - { $ref: '#/components/schemas/CommandScopeRequest' }
         - type: object
-          required: [reason, note]
+          required: [reason]
           properties:
             reason: { type: string, enum: [CUSTOMER_REQUESTED_CHANGE, NO_SHOW] }
-            note: { type: string, minLength: 5, description: 'Motivo escrito obligatorio (CR-06). Sin el: 400 RESERVATION_CANCEL_NOTE_REQUIRED.' }
+            note: { type: string, minLength: 5, description: 'Motivo escrito obligatorio para CUSTOMER_REQUESTED_CHANGE (CR-06); opcional para NO_SHOW.' }
     FlagVehicleSaleRequest:
       allOf:
         - { $ref: '#/components/schemas/CommandScopeRequest' }
