@@ -253,6 +253,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     const txMock = {
       vehicleOperationalRecord: {
         create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: `rec-${data.formatType}`, ...data, createdAt: new Date() })),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       vehicleFormatReminder: {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -311,6 +312,66 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     expect(fcke.formatType).toBe('FORMATO_08_FCKE');
     expect(fcke.observations).toBe('Kit casi completo');
     expect((fcke.data as any).itemObservations.fcke_extintor).toBe('Extintor por vencer en 3 días');
+  });
+
+  it('automatically creates FORMATO_05_RIO with severity PENDIENTE_CLASIFICAR when FIV or FCKE has M items with observations (T6)', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const createdRecords: any[] = [];
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => {
+          const rec = { id: `rec-${createdRecords.length + 1}-${data.formatType}`, ...data, createdAt: new Date() };
+          createdRecords.push(rec);
+          return Promise.resolve(rec);
+        }),
+        findFirst: jest.fn().mockImplementation(({ where }) => {
+          return Promise.resolve(
+            createdRecords.find((r) =>
+              (!where.sourceRecordId || r.sourceRecordId === where.sourceRecordId) &&
+              (!where.sourceZone || r.sourceZone === where.sourceZone) &&
+              r.formatType === where.formatType
+            ) ?? null,
+          );
+        }),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+
+    const fiv = await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_02_FIV',
+      processType: 'RENTAL',
+      processId: 'rent-100',
+      data: {
+        fiv_puertas_capo_cajuela: 'M',
+        zoneObservations: {
+          EXTERIORES: 'Abolladura en puerta copiloto',
+        },
+      },
+      performedBy: 'Carlos Operador',
+    });
+
+    expect(fiv.formatType).toBe('FORMATO_02_FIV');
+    const rioRecords = createdRecords.filter((r) => r.formatType === 'FORMATO_05_RIO');
+    expect(rioRecords.length).toBe(1);
+    expect(rioRecords[0].observationStatus).toBe('PENDIENTE');
+    expect(rioRecords[0].severityGrade).toBe('PENDIENTE_CLASIFICAR');
+    expect(rioRecords[0].sourceFormatType).toBe('FORMATO_02_FIV');
+    expect(rioRecords[0].sourceZone).toBe('EXTERIORES');
+    expect(rioRecords[0].observations).toContain('Abolladura en puerta copiloto');
   });
 
   it('creating Formato 01 (FIVI) closes open reminder and schedules next reminder at +2 days Lima 23:59:59.999', async () => {

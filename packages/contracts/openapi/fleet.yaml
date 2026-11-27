@@ -524,6 +524,18 @@ paths:
           schema:
             type: string
           description: Filtrar por tipo de formato (p. ej. FORMATO_01_FIVI)
+        - name: observationStatus
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filtrar por estado de observación (PENDIENTE, SUBSANADA)
+        - name: severityGrade
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filtrar por grado de afectación (PENDIENTE_CLASIFICAR, LEVE, MODERADA, GRAVE)
         - name: companyId
           in: query
           required: true
@@ -536,6 +548,16 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
       responses:
         '200':
           description: Listado de fichas operativas del vehículo
@@ -547,6 +569,60 @@ paths:
           description: Token de autenticación ausente o inválido
         '403':
           description: Permiso insuficiente
+
+  /fleet/vehicles/{id}/operational-observations:
+    get:
+      operationId: listVehicleOperationalObservations
+      summary: Consulta de observaciones operativas abiertas (Formato 05 RIO) por vehículo
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: observationStatus
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Estado de la observación (default PENDIENTE)
+        - name: severityGrade
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filtrar por grado de afectación (PENDIENTE_CLASIFICAR, LEVE, MODERADA, GRAVE)
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Listado de observaciones operativas del vehículo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleOperationalRecordsListResponse'
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente para consultar observaciones operativas
 
   /fleet/operational-records/{id}/document:
     get:
@@ -1271,6 +1347,22 @@ components:
           format: date-time
           nullable: true
           description: Fecha y hora de la subsanación
+        severityGrade:
+          type: string
+          nullable: true
+          description: Grado de afectación de la observación ('PENDIENTE_CLASIFICAR', 'LEVE', 'MODERADA', 'GRAVE')
+        sourceFormatType:
+          type: string
+          nullable: true
+          description: Formato de origen que generó la observación automáticamente (FIV, FCKE, FIVI)
+        sourceRecordId:
+          type: string
+          nullable: true
+          description: ID del registro operativo de origen
+        sourceZone:
+          type: string
+          nullable: true
+          description: Zona o ítem de origen de la observación
         createdAt:
           type: string
           format: date-time

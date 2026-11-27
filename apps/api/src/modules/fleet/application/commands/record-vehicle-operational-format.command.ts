@@ -12,6 +12,7 @@ export interface RecordVehicleOperationalFormatCommand {
   fuelLevelLines?: number;
   data: Record<string, unknown>;
   observations?: string;
+  severityGrade?: string;
   performedBy: string;
   performedAt?: Date;
 }

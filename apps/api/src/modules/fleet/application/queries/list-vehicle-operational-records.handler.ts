@@ -11,6 +11,8 @@ export interface ListVehicleOperationalRecordsQuery {
   branchId: string;
   vehicleId: string;
   formatType?: string;
+  observationStatus?: string;
+  severityGrade?: string;
   limit?: number;
   offset?: number;
 }
@@ -56,6 +58,8 @@ export class ListVehicleOperationalRecordsHandler {
       vehicleId: query.vehicleId,
       operatingCompanyId: scope.operatingCompanyId,
       ...(query.formatType ? { formatType: query.formatType } : {}),
+      ...(query.observationStatus ? { observationStatus: query.observationStatus } : {}),
+      ...(query.severityGrade ? { severityGrade: query.severityGrade } : {}),
     };
 
     const [items, total] = await Promise.all([
@@ -89,6 +93,10 @@ export class ListVehicleOperationalRecordsHandler {
           observations: r.observations,
           detail: deriveOperationalRecordDetail(r.formatType, r.observations, data),
           observationStatus: r.observationStatus,
+          severityGrade: r.severityGrade,
+          sourceFormatType: r.sourceFormatType,
+          sourceRecordId: r.sourceRecordId,
+          sourceZone: r.sourceZone,
           subsanacionAction: r.subsanacionAction,
           subsanatedBy: r.subsanatedBy,
           subsanatedByName: r.subsanatedByName,

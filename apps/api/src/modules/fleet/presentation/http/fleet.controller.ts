@@ -247,6 +247,8 @@ export class FleetController {
     @Query('companyId', ParseUUIDPipe) companyId: string,
     @Query('branchId', ParseUUIDPipe) branchId: string,
     @Query('formatType') formatType?: string,
+    @Query('observationStatus') observationStatus?: string,
+    @Query('severityGrade') severityGrade?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
@@ -256,6 +258,32 @@ export class FleetController {
       branchId,
       vehicleId: id,
       formatType,
+      observationStatus,
+      severityGrade,
+      limit: limit ? Number(limit) : undefined,
+      offset: offset ? Number(offset) : undefined,
+    });
+  }
+
+  @Get('vehicles/:id/operational-observations')
+  async listOperationalObservations(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+    @Query('branchId', ParseUUIDPipe) branchId: string,
+    @Query('observationStatus') observationStatus?: string,
+    @Query('severityGrade') severityGrade?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.listVehicleOperationalRecordsHandler.execute({
+      firebaseUid: req.firebaseUid!,
+      companyId,
+      branchId,
+      vehicleId: id,
+      formatType: 'FORMATO_05_RIO',
+      observationStatus: observationStatus ?? 'PENDIENTE',
+      severityGrade,
       limit: limit ? Number(limit) : undefined,
       offset: offset ? Number(offset) : undefined,
     });
