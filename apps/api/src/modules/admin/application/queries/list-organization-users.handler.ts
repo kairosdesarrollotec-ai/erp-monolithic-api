@@ -58,7 +58,7 @@ export class ListOrganizationUsersHandler {
 
     const uniqueUids = [...new Set(assignments.map((a) => a.firebaseUid))];
     const emailsByUid = await this.identity.findEmailsByUids(uniqueUids);
-    const lastLoginByUid = canViewActors ? await this.adminUsers.findLastLoginByUids(uniqueUids) : {};
+    const lastLoginByUid = canViewActors ? await this.adminUsers.findLastLoginByUids(uniqueUids, emailsByUid) : {};
 
     return assignments.map((assignment) => ({
       id: assignment.id,

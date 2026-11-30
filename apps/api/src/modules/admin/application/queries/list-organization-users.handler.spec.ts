@@ -51,6 +51,13 @@ function buildIdentity(emails: Record<string, string | null> = {}) {
     findUidByEmail: jest.fn(),
     provisionUser: jest.fn(),
     findEmailsByUids: jest.fn().mockResolvedValue(emails),
+    findUsersByUids: jest.fn().mockImplementation(async (uids: string[]) => {
+      const res: Record<string, { email: string | null; name: string | null }> = {};
+      for (const uid of uids) {
+        res[uid] = { email: emails[uid] ?? null, name: null };
+      }
+      return res;
+    }),
   };
   return repo;
 }
@@ -78,7 +85,7 @@ describe('ListOrganizationUsersHandler', () => {
 
     expect(adminUsers.listAssignmentsByOrganization).toHaveBeenCalledWith('org-1');
     expect(identity.findEmailsByUids).toHaveBeenCalledWith(['uid-1']);
-    expect(adminUsers.findLastLoginByUids).toHaveBeenCalledWith(['uid-1']);
+    expect(adminUsers.findLastLoginByUids).toHaveBeenCalledWith(['uid-1'], { 'uid-1': 'usuario@veloxrent.pe' });
     expect(result).toEqual([
       {
         id: 'assign-1',

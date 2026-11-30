@@ -649,7 +649,7 @@ components:
         lastLoginAt:
           type: [string, 'null']
           format: date-time
-          description: Fecha y hora del último ingreso del usuario (solo visible para quien tenga AUDIT.VIEW_ACTORS; null para el resto).
+          description: Fecha y hora del último ingreso del usuario obtenida de user_sessions o de eventos AuditEvent (SESSION_STARTED o LOGIN_ATTEMPT exitoso); solo visible para quien tenga AUDIT.VIEW_ACTORS; null para el resto.
     AssignUserRequest:
       type: object
       required: [companyId, branchId, targetEmail, targetCompanyId, targetBranchId, targetRoleId]

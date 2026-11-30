@@ -19,6 +19,7 @@ import { PrismaRentalNotaryContractPersistence } from '../../src/modules/rentals
 import { PrismaReservationRepository } from '../../src/modules/reservations/infrastructure/persistence/prisma-reservation.repository';
 import { PrismaReturnRepository } from '../../src/modules/returns/infrastructure/persistence/prisma-return.repository';
 import { PrismaAuditEventRepository } from '../../src/modules/audit/infrastructure/persistence/prisma-audit-event.repository';
+import { PrismaAdminUserRepository } from '../../src/modules/admin/infrastructure/persistence/prisma-admin-user.repository';
 import { PrismaOutboxEventRepository } from '../../src/modules/outbox/infrastructure/persistence/prisma-outbox-event.repository';
 import { SystemClock } from '../../src/common/application/ports/clock.port';
 import { ForbiddenException } from '@nestjs/common';
@@ -356,6 +357,79 @@ describe('Audit, Responsables, Sesiones y Línea de Tiempo (Postgres real kairos
         createdBy: 'uid-inexistente',
       });
       expect(emptyResults.length).toBe(0);
+    });
+
+    it('findLastLoginByUids en PrismaAdminUserRepository resuelve: con sesión, con LOGIN_ATTEMPT SUCCESS y null sin nada', async () => {
+      const adminUserRepo = new PrismaAdminUserRepository(prisma as unknown as PrismaService);
+
+      const UID_WITH_SESSION = `uid-sess-${randomUUID().slice(0, 8)}`;
+      const UID_WITH_LOGIN_SUCCESS = `uid-logsucc-${randomUUID().slice(0, 8)}`;
+      const EMAIL_LOGIN_SUCCESS = `logsucc-${randomUUID().slice(0, 8)}@veloxrent.pe`;
+      const UID_WITHOUT_NOTHING = `uid-nothing-${randomUUID().slice(0, 8)}`;
+      const UID_WITH_LOGIN_FAILURE = `uid-logfail-${randomUUID().slice(0, 8)}`;
+      const EMAIL_LOGIN_FAILURE = `logfail-${randomUUID().slice(0, 8)}@veloxrent.pe`;
+
+      const sessionDate = new Date('2026-11-28T16:00:00Z');
+      const loginSuccessDate = new Date('2026-11-25T11:00:00Z');
+
+      // 1. Usuario con sesión en user_sessions
+      await prisma.userSession.create({
+        data: {
+          id: randomUUID(),
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          userId: UID_WITH_SESSION,
+          startedAt: sessionDate,
+          lastActivityAt: sessionDate,
+        },
+      });
+
+      // 2. Usuario sin sesión pero con LOGIN_ATTEMPT exitoso (guardado como entityType: auth, entityId: email, outcome: SUCCESS)
+      await prisma.auditEvent.create({
+        data: {
+          organizationId: org,
+          actorUserId: null,
+          entityType: 'auth',
+          entityId: EMAIL_LOGIN_SUCCESS,
+          action: 'LOGIN_ATTEMPT',
+          changes: { outcome: 'SUCCESS' },
+          createdAt: loginSuccessDate,
+        },
+      });
+
+      // 3. Usuario con LOGIN_ATTEMPT fallido (no debe contar)
+      await prisma.auditEvent.create({
+        data: {
+          organizationId: org,
+          actorUserId: null,
+          entityType: 'auth',
+          entityId: EMAIL_LOGIN_FAILURE,
+          action: 'LOGIN_ATTEMPT',
+          changes: { outcome: 'FAILURE', reason: 'INVALID_CREDENTIALS' },
+          createdAt: new Date('2026-11-29T12:00:00Z'),
+        },
+      });
+
+      const result = await adminUserRepo.findLastLoginByUids(
+        [UID_WITH_SESSION, UID_WITH_LOGIN_SUCCESS, UID_WITH_LOGIN_FAILURE, UID_WITHOUT_NOTHING],
+        {
+          [UID_WITH_SESSION]: 'session@veloxrent.pe',
+          [UID_WITH_LOGIN_SUCCESS]: EMAIL_LOGIN_SUCCESS,
+          [UID_WITH_LOGIN_FAILURE]: EMAIL_LOGIN_FAILURE,
+          [UID_WITHOUT_NOTHING]: 'nothing@veloxrent.pe',
+        },
+      );
+
+      // Verificaciones en Postgres real:
+      // a) Con sesión devuelve fecha de user_sessions
+      expect(result[UID_WITH_SESSION]?.toISOString()).toBe(sessionDate.toISOString());
+      // b) Solo con LOGIN_ATTEMPT SUCCESS devuelve fecha del evento
+      expect(result[UID_WITH_LOGIN_SUCCESS]?.toISOString()).toBe(loginSuccessDate.toISOString());
+      // c) Con solo LOGIN_ATTEMPT FAILURE devuelve null
+      expect(result[UID_WITH_LOGIN_FAILURE]).toBeNull();
+      // d) Sin nada devuelve null
+      expect(result[UID_WITHOUT_NOTHING]).toBeNull();
     });
   });
 });
