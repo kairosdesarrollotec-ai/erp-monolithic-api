@@ -239,12 +239,12 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         where.version = input.expectedVersion;
       }
 
-      const data: Prisma.InquiryUpdateInput = {
+      const data: Prisma.InquiryUncheckedUpdateManyInput = {
         version: { increment: 1 },
       };
       if (input.channel !== undefined) data.channel = input.channel;
       if (input.customerId !== undefined) {
-        data.customer = input.customerId ? { connect: { id: input.customerId } } : { disconnect: true };
+        data.customerId = input.customerId ?? null;
       }
       if (input.touristUse !== undefined) data.touristUse = input.touristUse;
       if (input.destination !== undefined) data.destination = input.destination;
