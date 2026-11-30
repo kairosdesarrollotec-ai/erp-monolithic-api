@@ -107,6 +107,9 @@ export class GetRentalFileHandler {
         alcoholTestResult: true,
         companyDriverDailyRate: true,
         reservationId: true,
+        validationRequiresRecheck: true,
+        notaryRequiresRecheck: true,
+        contractRequiresRecheck: true,
         customer: {
           select: {
             id: true,

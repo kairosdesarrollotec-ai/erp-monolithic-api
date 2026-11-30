@@ -554,7 +554,7 @@ export class RentalsController {
     @Body() dto: ReopenContractingDto,
     @Headers('if-match') ifMatch: string,
   ): Promise<RentalResponse> {
-    const expectedVersion = parseIfMatchVersion(ifMatch, dto.expectedVersion);
+    const expectedVersion = parseVersionIfMatch(ifMatch) ?? dto.expectedVersion;
     const updated = await this.reopenContractingHandler.execute(
       new ReopenContractingCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, expectedVersion, dto.reason),
     );

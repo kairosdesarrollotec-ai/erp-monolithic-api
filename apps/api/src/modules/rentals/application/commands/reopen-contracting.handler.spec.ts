@@ -133,7 +133,7 @@ describe('ReopenContractingHandler (T9 - Reapertura Autorizada por Gerencia)', (
       expect.objectContaining({
         where: { id: 'contract-1' },
         data: expect.objectContaining({
-          status: 'DRAFT',
+          status: 'PENDING',
           signedAt: null,
           fingerprintTaken: false,
         }),

@@ -40,7 +40,7 @@ export class VoidContractNumberHandler {
       branchId: command.branchId,
     });
 
-    await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'RENTAL', 'UPDATE', {
+    await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'RENTAL', 'FORMALIZE_CONTRACT', {
       companyId: context.companyId,
       branchId: context.branchId,
     });

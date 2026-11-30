@@ -149,6 +149,10 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
     status: string;
     depositMinimum?: number | null;
     thirdPathEligible?: boolean;
+    dailyRate?: number | null;
+    rateNormal?: number | null;
+    ratePlus?: number | null;
+    rateLibre?: number | null;
   } | null> {
     const client = tx ?? this.prisma;
     const row = await client.vehicle.findUnique({

@@ -33,13 +33,14 @@ export class ReopenContractingHandler {
       branchId: command.branchId,
     });
 
-    await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'RENTAL', 'UPDATE', {
+    await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'RENTAL', 'APPROVE_NOTARY_EXCEPTION', {
       companyId: context.companyId,
       branchId: context.branchId,
     });
 
     // Permiso exclusivo de Gerencia para reabrir contratación (SDD §11.2)
-    assertRentalRoleAllowed(context.roleId as WorkerRole, 'APPROVE_NOTARY_EXCEPTION');
+    const effectiveRoleKey = (context.roleKey ?? context.roleName ?? context.roleId) as WorkerRole;
+    assertRentalRoleAllowed(effectiveRoleKey, 'APPROVE_NOTARY_EXCEPTION');
 
     const rental = await this.prisma.rental.findFirst({
       where: {
@@ -107,7 +108,7 @@ export class ReopenContractingHandler {
         await tx.rentalContract.update({
           where: { id: rental.contract.id },
           data: {
-            status: 'DRAFT',
+            status: 'PENDING',
             signedAt: null,
             fingerprintTaken: false,
             fingerprintMarkedBy: null,

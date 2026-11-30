@@ -326,6 +326,11 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
           payerIsExternalAgent: false,
           externalAgentVerified: false,
         },
+        false,
+        {
+          method: 'EFECTIVO',
+          amount: '500.00',
+        },
       ),
     );
     expect(formalized.status).toBe('PENDING_DELIVERY');
