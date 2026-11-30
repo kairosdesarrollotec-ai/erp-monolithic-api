@@ -728,7 +728,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/RentalResponse' }
         '400':
-          description: Monto de garantía o alquiler inválido, o NO_ACTIVE_CONTRACT_TEMPLATE (la empresa no tiene plantilla vigente para la combinación)
+          description: INVALID_DEPOSIT_AMOUNT, INVALID_DEPOSIT_CURRENCY, NO_ACTIVE_CONTRACT_TEMPLATE, INVALID_PAYMENT_METHOD, INVALID_PAYMENT_AMOUNT, DESTINATION_BANK_ACCOUNT_REQUIRED
         '401':
           description: Token de autenticación ausente o inválido
         '403':
@@ -736,12 +736,12 @@ paths:
         '404':
           description: DESTINATION_ACCOUNT_NOT_FOUND (cuenta bancaria destino no encontrada o no pertenece a la empresa)
         '409':
-          description: Estado incompatible (debe estar en CONTRACTING)
+          description: RENTAL_STATE_CONFLICT (debe estar en CONTRACTING)
         '412':
-          description: Versión no coincide (If-Match)
+          description: RENTAL_VERSION_CONFLICT (versión no coincide con If-Match)
         '422':
           description: >-
-            RENT_PAYMENT_REQUIRED (objeto rentPayment es obligatorio). INVALID_RENT_AMOUNT (monto menor al alquiler exigido). DEPOSIT_NOT_APPLICABLE_WITH_COMPANY_DRIVER (se envió garantía con conductor de la empresa). RESERVATION_CREDIT_CURRENCY_MISMATCH (moneda distinta). INVALID_DEPOSIT_AMOUNT (garantia menor a la exigida; tarifa de Flota, x2 con DOUBLE_DEPOSIT). PAYMENT_PROOF_REQUIRED (hay cobro y falta payment/comprobante; en EFECTIVO basta nro de recibo o comprobante). EXTERNAL_AGENT_VERIFICATION_REQUIRED (BR-ALQ-011). GUARANTEE_VOUCHER_NOT_FOUND. RESPONSIBILITY_DOCUMENT_REQUIRED (tercera via sin documento de responsabilidad). Un monto de reserva mayor que la garantia no es posible: se rechaza al crear el alquiler desde la reserva (RESERVATION_EXCEEDS_GUARANTEE).
+            RENT_PAYMENT_REQUIRED, INVALID_RENT_AMOUNT, INVALID_DEPOSIT_AMOUNT, PAYMENT_PROOF_REQUIRED, PAYMENT_VOUCHER_NOT_FOUND, EXTERNAL_AGENT_VERIFICATION_REQUIRED, DEPOSIT_NOT_APPLICABLE_WITH_COMPANY_DRIVER, RESPONSIBILITY_DOCUMENT_REQUIRED (también RESERVATION_CREDIT_CURRENCY_MISMATCH, RESERVATION_EXCEEDS_GUARANTEE)
         '428':
           description: Falta header If-Match
 
@@ -912,11 +912,12 @@ paths:
         '403':
           description: No autorizado para el contexto o rol insuficiente
         '409':
-          description: Estado incompatible (debe estar en PENDING_DELIVERY), o VEHICLE_NOT_AVAILABLE al re-chequear disponibilidad (solo alquiler directo)
+          description: RENTAL_STATE_CONFLICT (debe estar en PENDING_DELIVERY), o VEHICLE_NOT_AVAILABLE al re-chequear disponibilidad (solo alquiler directo)
         '412':
-          description: Versión no coincide (If-Match)
+          description: RENTAL_VERSION_CONFLICT (versión no coincide con If-Match)
         '422':
-          description: Falta evidencia obligatoria (mínimo 35 fotos y 3 videos), o COMPANY_DRIVER_RATE_REQUIRED (con conductor de la empresa sin tarifa diaria digitada)
+          description: >-
+            MISSING_REQUIRED_EVIDENCE (mínimo 35 fotos y 3 videos), ALCOHOL_TEST_REQUIRED, ALCOHOL_TEST_UNFAVORABLE, GUARANTEE_PAYMENT_REQUIRED, VEHICLE_BLOCKED_BY_PENDING_ISSUES, COMPANY_DRIVER_RATE_REQUIRED, EXPECTED_END_DATE_REQUIRED. Nota: las fotos FUEL_LEVEL y ODOMETER se exigen en el registro de formato de flota (código FUEL_AND_ODOMETER_PHOTOS_REQUIRED en POST /fleet/vehicles/{id}/operational-records) y no en complete-delivery.
         '428':
           description: Falta header If-Match
 
@@ -951,9 +952,11 @@ paths:
         '404':
           description: Alquiler no encontrado
         '409':
-          description: Estado incompatible (debe estar en PENDING_DELIVERY)
+          description: RENTAL_STATE_CONFLICT (debe estar en PENDING_DELIVERY)
         '413':
           description: contentLength supera el máximo permitido (12 MB foto / 200 MB video)
+        '422':
+          description: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos de carrocería/cabina/accesorios; no cuenta ALCOHOL_TEST)
 
   /rentals/{id}/evidence:
     post:

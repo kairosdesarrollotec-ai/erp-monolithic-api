@@ -491,7 +491,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/VehicleOperationalRecordResponse'
         '400':
-          description: Datos de ficha inválidos
+          description: Datos de ficha inválidos o FUEL_AND_ODOMETER_PHOTOS_REQUIRED (el registro de combustible RNC requiere fotos obligatorias de nivel de combustible y odómetro). Nota: las fotos FUEL_LEVEL y ODOMETER se exigen en este registro de formato de flota y no en complete-delivery.
           content:
             application/json:
               schema:

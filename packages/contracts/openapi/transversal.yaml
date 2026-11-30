@@ -115,7 +115,7 @@ paths:
           description: Historial de actividad de usuarios
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/UserActivityHistoryResponse' }
+              schema: { $ref: '#/components/schemas/UserActivityResponse' }
         '400': { description: Parámetros inválidos }
         '403': { description: Permiso AUDIT.VIEW_ACTORS requerido }
 
@@ -544,27 +544,42 @@ components:
           items: { $ref: '#/components/schemas/TimelineItemResponse' }
     UserSessionItemResponse:
       type: object
-      required: [id, startedAt, lastActivityAt, estimatedEndedAt, branchId]
+      required: [id, startedAt, estimatedEndedAt, branchId, companyId]
       properties:
         id: { type: string }
         startedAt: { type: string, format: date-time }
-        lastActivityAt: { type: string, format: date-time }
         estimatedEndedAt: { type: string, format: date-time }
         branchId: { type: string, format: uuid }
-    UserLastRecordItemResponse:
+        companyId: { type: string, format: uuid }
+    UserLastRecordsResponse:
       type: object
-      required: [id, entityType, action, occurredAt]
       properties:
-        id: { type: string }
-        entityType: { type: string }
-        action: { type: string }
-        occurredAt: { type: string, format: date-time }
+        inquiry:
+          type: [object, 'null']
+          properties:
+            id: { type: string, format: uuid }
+            occurredAt: { type: string, format: date-time }
+        reservation:
+          type: [object, 'null']
+          properties:
+            id: { type: string, format: uuid }
+            occurredAt: { type: string, format: date-time }
+        rental:
+          type: [object, 'null']
+          properties:
+            id: { type: string, format: uuid }
+            occurredAt: { type: string, format: date-time }
+        return:
+          type: [object, 'null']
+          properties:
+            id: { type: string, format: uuid }
+            occurredAt: { type: string, format: date-time }
     UserProcessAveragesResponse:
       type: object
-      required: [rentalMinutesAvg, returnMinutesAvg]
       properties:
-        rentalMinutesAvg: { type: [number, 'null'] }
-        returnMinutesAvg: { type: [number, 'null'] }
+        inquiryDurationMinutes: { type: [number, 'null'] }
+        rentalDurationMinutes: { type: [number, 'null'] }
+        returnDurationMinutes: { type: [number, 'null'] }
     UserActivityItemResponse:
       type: object
       required: [userId, userName, lastLoginAt, lastActivityAt, sessionsCount, sessions, lastRecords, processAverages]
@@ -577,17 +592,21 @@ components:
         sessions:
           type: array
           items: { $ref: '#/components/schemas/UserSessionItemResponse' }
-        lastRecords:
-          type: array
-          items: { $ref: '#/components/schemas/UserLastRecordItemResponse' }
+        lastRecords: { $ref: '#/components/schemas/UserLastRecordsResponse' }
         processAverages: { $ref: '#/components/schemas/UserProcessAveragesResponse' }
+    UserActivityResponse:
+      type: object
+      required: [totalUsers, items]
+      properties:
+        totalUsers: { type: integer }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/UserActivityItemResponse' }
     UserActivityHistoryResponse:
       type: object
-      required: [total, limit, offset, items]
+      required: [totalUsers, items]
       properties:
-        total: { type: integer }
-        limit: { type: integer }
-        offset: { type: integer }
+        totalUsers: { type: integer }
         items:
           type: array
           items: { $ref: '#/components/schemas/UserActivityItemResponse' }
