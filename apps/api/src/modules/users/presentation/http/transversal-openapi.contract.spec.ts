@@ -78,7 +78,7 @@ function routesFor(controller: any, basePath: string): RouteInfo[] {
     .map((name) => {
       const handler = proto[name];
       const sub = Reflect.getMetadata(PATH_METADATA, handler) as string;
-      const openApiPath = (`/${basePath}` + (sub === '/' ? '' : `/${sub}`)).replace(/:id/g, '{id}');
+      const openApiPath = (`/${basePath}` + (sub === '/' ? '' : `/${sub}`)).replace(/:([a-zA-Z0-9_]+)/g, '{$1}');
       const method = HTTP[Reflect.getMetadata(METHOD_METADATA, handler)];
       const httpCode = Reflect.getMetadata(HTTP_CODE_METADATA, handler) ?? (method === 'post' ? 201 : 200);
       return { name, openApiPath, method, httpCode };
