@@ -330,6 +330,28 @@ export class AlcoholTestPhotoRequiredError extends DomainUnprocessableError {
   }
 }
 
+/** T3 (27-nov-2026): video del alcoholímetro obligatorio en paso 2. */
+export class AlcoholTestVideoRequiredError extends DomainUnprocessableError {
+  readonly code = 'ALCOHOL_TEST_VIDEO_REQUIRED';
+
+  constructor() {
+    super(
+      'El video de la prueba de alcolímetro es obligatorio (video/mp4 o video/webm en zona ALCOHOL_TEST). Súbalo antes de registrar el resultado.',
+    );
+  }
+}
+
+/** T3 (27-nov-2026): adjunto de consulta al MTC obligatorio en paso 2. */
+export class MtcAttachmentRequiredError extends DomainUnprocessableError {
+  readonly code = 'MTC_ATTACHMENT_REQUIRED';
+
+  constructor() {
+    super(
+      'El adjunto de la consulta al MTC (captura o PDF) es obligatorio para completar el paso 2.',
+    );
+  }
+}
+
 /** DEC-ALQ-DRIVERRATE-002 (Respuestas 2026-10-20 #2): sin tarifa digitada no termina el proceso de alquiler. */
 export class CompanyDriverRateRequiredError extends DomainUnprocessableError {
   readonly code = 'COMPANY_DRIVER_RATE_REQUIRED';
@@ -543,3 +565,44 @@ export class EvidenceVideoLimitReachedError extends DomainUnprocessableError {
     );
   }
 }
+
+export class DestinationAccountNotFoundError extends DomainNotFoundError {
+  readonly code = 'DESTINATION_ACCOUNT_NOT_FOUND';
+
+  constructor() {
+    super('La cuenta bancaria destino no existe o no pertenece a la empresa operativa.');
+  }
+}
+
+export class InvalidRentAmountError extends DomainUnprocessableError {
+  readonly code = 'INVALID_RENT_AMOUNT';
+
+  constructor(provided: string, required: string) {
+    super(`El monto de alquiler a pagar (${provided}) no puede ser menor al monto exigido (${required}).`);
+  }
+}
+
+export class RentPaymentRequiredError extends DomainUnprocessableError {
+  readonly code = 'RENT_PAYMENT_REQUIRED';
+
+  constructor() {
+    super('El pago del alquiler es obligatorio para formalizar el contrato.');
+  }
+}
+
+export class RentalAlreadyActiveError extends DomainUnprocessableError {
+  readonly code = 'RENTAL_ALREADY_ACTIVE';
+
+  constructor() {
+    super('No se puede modificar ni reabrir un alquiler que ya se encuentra activo.');
+  }
+}
+
+export class ReopenReasonRequiredError extends DomainBadRequestError {
+  readonly code = 'REASON_REQUIRED';
+
+  constructor() {
+    super('Debe ingresar un motivo de reapertura de al menos 5 caracteres.');
+  }
+}
+

@@ -22,5 +22,6 @@ export class ListInquiriesQuery {
     public readonly createdTo?: Date,
     public readonly limit: number = INQUIRY_LIST_DEFAULT_LIMIT,
     public readonly cursor?: { createdAt: Date; id: string },
+    public readonly createdBy?: string,
   ) {}
 }

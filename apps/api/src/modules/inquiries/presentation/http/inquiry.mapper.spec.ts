@@ -39,7 +39,7 @@ describe('inquiry.mapper', () => {
     expect(toInquiryResponse(buildInquiry({ customerNationality: 'PERUANO', customerDocumentType: 'DNI' })).requiredDocuments).toEqual([
       { code: 'DNI', label: 'DNI' },
       { code: 'LICENCIA_CONDUCIR', label: 'Licencia de conducir' },
-      { code: 'RECIBO_AGUA_O_LUZ', label: 'Recibo de agua o luz' },
+      { code: 'RECIBO_AGUA_O_LUZ', label: 'Recibo de servicio: agua, luz o gas' },
     ]);
     expect(toInquiryResponse(buildInquiry({ customerNationality: 'EXTRANJERO', customerDocumentType: 'PASAPORTE' })).requiredDocuments).toEqual([
       { code: 'PASAPORTE_O_CE', label: 'Pasaporte o carné de extranjería' },

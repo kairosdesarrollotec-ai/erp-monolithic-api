@@ -6,7 +6,11 @@ function toDateOnly(value: Date | null): string | null {
   return value ? value.toISOString().slice(0, 10) : null;
 }
 
-export function toInquirySummaryResponse(record: InquirySummaryRecord): InquirySummaryResponse {
+export function toInquirySummaryResponse(
+  record: InquirySummaryRecord,
+  options?: { canViewActors?: boolean },
+): InquirySummaryResponse {
+  const canView = options?.canViewActors ?? true;
   return {
     id: record.id,
     companyId: record.operatingCompanyId,
@@ -28,6 +32,8 @@ export function toInquirySummaryResponse(record: InquirySummaryRecord): InquiryS
     quickCompletedAt: record.quickCompletedAt ? record.quickCompletedAt.toISOString() : null,
     version: record.version,
     createdAt: record.createdAt.toISOString(),
+    createdBy: record.createdBy,
+    createdByName: canView ? (record.createdByName ?? null) : null,
   };
 }
 
@@ -36,9 +42,12 @@ function latestQuotation(record: InquiryRecord) {
   return [...record.quotations].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
 }
 
-export function toInquiryResponse(record: InquiryRecord): InquiryResponse {
+export function toInquiryResponse(
+  record: InquiryRecord,
+  options?: { canViewActors?: boolean },
+): InquiryResponse {
   return {
-    ...toInquirySummaryResponse(record),
+    ...toInquirySummaryResponse(record, options),
     requiredDocuments: requiredDocumentsFor(record.customerNationality, record.customerDocumentType),
     latestQuotationId: latestQuotation(record)?.id ?? null,
     interactions: record.interactions.map((interaction) => ({

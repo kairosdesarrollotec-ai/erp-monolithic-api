@@ -5,5 +5,6 @@ export class CreateRentalFromReservationCommand {
     public readonly branchId: string,
     public readonly reservationId: string,
     public readonly planCode?: string,
+    public readonly lateArrivalReason?: string,
   ) {}
 }

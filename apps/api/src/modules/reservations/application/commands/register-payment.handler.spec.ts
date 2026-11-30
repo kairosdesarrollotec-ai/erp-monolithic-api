@@ -13,6 +13,7 @@ import {
   PaymentProofRequiredError,
   PaymentVoucherNotFoundError,
   ReservationStateConflictError,
+  VehicleNotAvailableError,
 } from '../../domain/reservation-errors';
 import { roleKeyOfTestRoleId, testRole } from '../../../users/testing/role-fixtures';
 
@@ -35,7 +36,7 @@ const TX = { marker: 'tx' } as never;
 describe('RegisterPaymentHandler', () => {
   function buildDeps(existing: ReservationRecord | null, forbidden = false, role = 'FRONT_OFFICE', matrixAssert?: jest.Mock) {
     const reservations: jest.Mocked<ReservationRepositoryPort> = {
-      findCustomerById: jest.fn(), findVehicleById: jest.fn(), isVehicleAvailable: jest.fn(),
+      findCustomerById: jest.fn(), findVehicleById: jest.fn(), isVehicleAvailable: jest.fn().mockResolvedValue(true),
       create: jest.fn(), findById: jest.fn().mockResolvedValue(existing), list: jest.fn(),
       registerPayment: jest.fn().mockResolvedValue({ ...(existing ?? buildRecord()), paymentValidatedAt: new Date(), version: 2 }),
       registerDocuments: jest.fn(), confirm: jest.fn(), cancel: jest.fn(),
@@ -139,6 +140,13 @@ describe('RegisterPaymentHandler', () => {
   it('rechaza si la reserva ya no esta en DRAFT (maquina de estados)', async () => {
     const { handler, reservations } = buildDeps(buildRecord({ status: 'CONFIRMED' }));
     await expect(handler.execute(pay())).rejects.toBeInstanceOf(ReservationStateConflictError);
+    expect(reservations.registerPayment).not.toHaveBeenCalled();
+  });
+
+  it('B3: si el vehiculo ya fue tomado por otra reserva o alquiler -> rechaza con 409 VEHICLE_NOT_AVAILABLE', async () => {
+    const { handler, reservations } = buildDeps(buildRecord());
+    (reservations.isVehicleAvailable as jest.Mock).mockResolvedValue(false);
+    await expect(handler.execute(pay())).rejects.toBeInstanceOf(VehicleNotAvailableError);
     expect(reservations.registerPayment).not.toHaveBeenCalled();
   });
 

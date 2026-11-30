@@ -5,7 +5,7 @@
  * incident-role-policy.ts, admin-role-policy.ts). No se inventan acciones nuevas: la matriz de
  * ADM-02 solo puede administrar lo que el sistema ya sabe distinguir.
  */
-export const PERMISSION_MODULES = ['RESERVATION', 'INQUIRY', 'ADMIN', 'RENTAL', 'INCIDENT', 'RETURN', 'FLEET', 'CUSTOMER', 'RECRUITMENT', 'TEMPLATE', 'HR_ADMINISTRATION', 'PAYMENT', 'REPORT', 'NOTIFICATIONS', 'EVIDENCE', 'SYNC', 'EXPENSE'] as const;
+export const PERMISSION_MODULES = ['RESERVATION', 'INQUIRY', 'ADMIN', 'RENTAL', 'INCIDENT', 'RETURN', 'FLEET', 'CUSTOMER', 'RECRUITMENT', 'TEMPLATE', 'HR_ADMINISTRATION', 'PAYMENT', 'REPORT', 'NOTIFICATIONS', 'EVIDENCE', 'SYNC', 'EXPENSE', 'AUDIT'] as const;
 
 /** Modulos cuyas acciones administra la matriz ADM-02 (unica definicion; antes estaba repetida en ~6 sitios). */
 export type PermissionModule = (typeof PERMISSION_MODULES)[number];
@@ -170,6 +170,8 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'EXPENSE', action: 'CREATE', label: 'Gastos: registrar gastos y editar datos menores' },
   { module: 'EXPENSE', action: 'VOID', label: 'Gastos: anular gastos con motivo' },
   { module: 'EXPENSE', action: 'MANAGE_CATEGORIES', label: 'Gastos: crear, renombrar y desactivar categorías' },
+  // AUDIT (1 acción — Fase 2 punto 5: responsables y línea de tiempo)
+  { module: 'AUDIT', action: 'VIEW_ACTORS', label: 'Auditoría: ver nombres de responsables, línea de tiempo y actividad' },
 ];
 
 /**

@@ -46,6 +46,10 @@ describe('toVehicleResponse', () => {
       ratePlus: null,
       rateLibre: null,
       fuelPenaltyPerLine: null,
+      fuelLevelLinesCapacity: null,
+      operationalAvailable: undefined,
+      operationalBlockReason: undefined,
+      blockingIncidentId: undefined,
       createdAt: '2026-09-28T10:00:00.000Z',
       updatedAt: '2026-09-28T10:00:00.000Z',
     });

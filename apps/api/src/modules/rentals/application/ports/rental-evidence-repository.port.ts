@@ -9,6 +9,7 @@ export interface RentalEvidenceRecord {
   type: RentalEvidenceKind;
   zone: string;
   objectUrl: string;
+  videoTag?: string | null;
   uploadedBy: string;
   uploadedAt: Date;
 }
@@ -19,6 +20,7 @@ export interface RecordRentalEvidenceInput {
   type: RentalEvidenceKind;
   zone: string;
   objectUrl: string;
+  videoTag?: string | null;
   uploadedBy: string;
 }
 

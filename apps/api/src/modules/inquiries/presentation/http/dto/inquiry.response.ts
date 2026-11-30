@@ -30,6 +30,8 @@ export interface InquirySummaryResponse {
   quickCompletedAt?: string | null;
   version: number;
   createdAt: string;
+  createdBy: string;
+  createdByName?: string | null;
 }
 
 /** Detalle de una consulta (CON-04) - resumen + historial. */

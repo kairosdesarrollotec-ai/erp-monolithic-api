@@ -45,12 +45,36 @@ describe('findVehicleConflicts', () => {
     expect(map.get('v1')).toMatchObject({ source: 'RESERVATION', from: new Date('2026-10-18T00:00:00Z'), to: new Date('2026-10-21T00:00:00Z') });
     expect(client.reservation.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {
+        where: expect.objectContaining({
           vehicleId: { in: ['v1'] },
           status: { notIn: ['CANCELLED', 'CONVERTED'] },
           startAt: { lt: TO },
           endAt: { gt: FROM },
-        },
+          OR: expect.arrayContaining([
+            { status: { not: 'DRAFT' } },
+            { paymentAmount: { not: null } },
+            { paymentValidatedAt: { not: null } },
+            { paymentVoucherDocumentId: { not: null } },
+            { documents: { some: { documentType: 'PAYMENT_VOUCHER' } } },
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it('excludeReservationId excluye el compromiso de la reserva (B3)', async () => {
+    const client = build();
+
+    await findVehicleConflicts(client as never, ['v1'], FROM, TO, { excludeReservationId: 'res-1' });
+
+    expect(client.vehicleCommitment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          NOT: {
+            sourceType: 'RESERVATION',
+            sourceId: 'res-1',
+          },
+        }),
       }),
     );
   });

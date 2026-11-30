@@ -6,6 +6,7 @@ import {
   RentalContractRecord,
   RentalDepositRecord,
   RentalExtensionRecord,
+  RentalPaymentRecord,
 } from '../../application/ports/rental-repository.port';
 import { RentalStatus } from '../../domain/rental-status';
 import { ExtensionStatus } from '../../domain/extension-status';
@@ -53,6 +54,11 @@ export function toNotaryEvaluationRecord(row: {
   biometricVerified?: boolean;
   biometricVerifiedBy?: string | null;
   previousRentalsCount?: number | null;
+  reniecVerified?: boolean | null;
+  reniecVerifiedBy?: string | null;
+  reniecVerifiedAt?: Date | null;
+  reniecExceptionReason?: string | null;
+  reniecExceptionApprovedBy?: string | null;
 } | null): NotaryEvaluationRecord | null {
   if (!row) return null;
   return {
@@ -67,6 +73,11 @@ export function toNotaryEvaluationRecord(row: {
     biometricVerified: row.biometricVerified ?? false,
     biometricVerifiedBy: row.biometricVerifiedBy ?? null,
     previousRentalsCount: row.previousRentalsCount ?? null,
+    reniecVerified: row.reniecVerified ?? null,
+    reniecVerifiedBy: row.reniecVerifiedBy ?? null,
+    reniecVerifiedAt: row.reniecVerifiedAt ?? null,
+    reniecExceptionReason: row.reniecExceptionReason ?? null,
+    reniecExceptionApprovedBy: row.reniecExceptionApprovedBy ?? null,
   };
 }
 
@@ -120,6 +131,9 @@ export function toRentalDepositRecord(row: {
   externalAgentVerifiedBy?: string | null;
   paymentVoucherDocumentId?: string | null;
   paymentRegisteredBy?: string | null;
+  destinationBankAccountId?: string | null;
+  destinationBankName?: string | null;
+  destinationAccountNumber?: string | null;
   createdAt: Date;
 } | null): RentalDepositRecord | null {
   if (!row) return null;
@@ -143,9 +157,48 @@ export function toRentalDepositRecord(row: {
             externalAgentVerifiedBy: row.externalAgentVerifiedBy ?? null,
             voucherDocumentId: row.paymentVoucherDocumentId ?? null,
             registeredBy: row.paymentRegisteredBy ?? null,
+            destinationBankAccountId: row.destinationBankAccountId ?? null,
+            destinationBankName: row.destinationBankName ?? null,
+            destinationAccountNumber: row.destinationAccountNumber ?? null,
           }
         : null,
     createdAt: row.createdAt,
+  };
+}
+
+export function toRentalPaymentRecord(row: {
+  id: string;
+  rentalId: string;
+  amount: Prisma.Decimal | number;
+  currency: string;
+  method: string;
+  operationNumber: string | null;
+  payerName: string | null;
+  payerDocumentNumber: string | null;
+  destinationBankAccountId: string | null;
+  destinationBankName: string | null;
+  destinationAccountNumber: string | null;
+  voucherDocumentId: string | null;
+  status: string;
+  registeredBy: string;
+  registeredAt: Date;
+}): RentalPaymentRecord {
+  return {
+    id: row.id,
+    rentalId: row.rentalId,
+    amount: row.amount.toString(),
+    currency: row.currency,
+    method: row.method,
+    operationNumber: row.operationNumber ?? null,
+    payerName: row.payerName ?? null,
+    payerDocumentNumber: row.payerDocumentNumber ?? null,
+    destinationBankAccountId: row.destinationBankAccountId ?? null,
+    destinationBankName: row.destinationBankName ?? null,
+    destinationAccountNumber: row.destinationAccountNumber ?? null,
+    voucherDocumentId: row.voucherDocumentId ?? null,
+    status: row.status,
+    registeredBy: row.registeredBy,
+    registeredAt: row.registeredAt,
   };
 }
 
@@ -178,6 +231,7 @@ export function toRentalRecord(row: RentalWithRelations): RentalRecord {
     alcoholTestResult: row.alcoholTestResult,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
+    createdByName: row.createdByName ?? null,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
     version: row.version,
@@ -190,6 +244,11 @@ export function toRentalRecord(row: RentalWithRelations): RentalRecord {
     notaryEvaluation: toNotaryEvaluationRecord(row.notaryEvaluation),
     contract: toRentalContractRecord(row.contract),
     deposit: toRentalDepositRecord(row.deposit),
+    reservationCreditTarget: (row as any).reservationCreditTarget ?? 'GUARANTEE',
+    payments: ((row as any).payments ?? []).map(toRentalPaymentRecord),
+    validationRequiresRecheck: (row as any).validationRequiresRecheck ?? false,
+    notaryRequiresRecheck: (row as any).notaryRequiresRecheck ?? false,
+    contractRequiresRecheck: (row as any).contractRequiresRecheck ?? false,
   };
 }
 

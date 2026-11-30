@@ -53,6 +53,7 @@ describe('RegisterAlcoholTestHandler', () => {
       ),
       cancelOriginReservation: jest.fn().mockResolvedValue(true),
       cancelOriginInquiry: jest.fn().mockResolvedValue(true),
+      countRentalDocumentsByType: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<RentalRepositoryPort>;
 
     const workContext = {
@@ -90,8 +91,10 @@ describe('RegisterAlcoholTestHandler', () => {
     };
 
     const alcoholPhoto = { id: 'ev-alc', rentalId: 'rent-1', type: 'PHOTO', zone: 'ALCOHOL_TEST', objectUrl: 'https://storage.googleapis.com/b/x.jpg', uploadedBy: 'u', uploadedAt: new Date() };
+    const alcoholVideo = { id: 'ev-vid', rentalId: 'rent-1', type: 'VIDEO', zone: 'ALCOHOL_TEST', objectUrl: 'https://storage.googleapis.com/b/v.mp4', uploadedBy: 'u', uploadedAt: new Date() };
+    const mtcEvidence = { id: 'ev-mtc', rentalId: 'rent-1', type: 'PHOTO', zone: 'MTC', objectUrl: 'https://storage.googleapis.com/b/mtc.pdf', uploadedBy: 'u', uploadedAt: new Date() };
     const evidenceRepository = {
-      list: jest.fn().mockResolvedValue([alcoholPhoto]),
+      list: jest.fn().mockResolvedValue([alcoholPhoto, alcoholVideo, mtcEvidence]),
     } as unknown as jest.Mocked<RentalEvidenceRepositoryPort>;
 
     return { rentals, workContext, matrixAuth, transactionManager, auditRepository, outboxRepository, evidenceRepository };
@@ -265,16 +268,40 @@ describe('RegisterAlcoholTestHandler', () => {
       );
     });
 
-    it('FAVORABLE no exige foto ni consulta evidencias', async () => {
+    it('T3: sin video de alcoholimetro -> rechaza con 422 ALCOHOL_TEST_VIDEO_REQUIRED', async () => {
       const deps = buildDeps();
-      deps.evidenceRepository.list.mockResolvedValue([]);
-      await mk(deps).execute(new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', undefined, true, true));
-      expect(deps.evidenceRepository.list).not.toHaveBeenCalled();
-      expect(deps.rentals.saveAlcoholTest).toHaveBeenCalled();
+      deps.evidenceRepository.list.mockResolvedValue([
+        { id: 'ev-mtc', rentalId: 'rent-1', type: 'PHOTO', zone: 'MTC', objectUrl: 'https://storage.googleapis.com/b/mtc.pdf', uploadedBy: 'u', uploadedAt: new Date() },
+      ]);
+      await expect(
+        mk(deps).execute(new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', undefined, true, true)),
+      ).rejects.toMatchObject({ code: 'ALCOHOL_TEST_VIDEO_REQUIRED', httpStatus: 422 });
+    });
+
+    it('T3: sin adjunto MTC -> rechaza con 422 MTC_ATTACHMENT_REQUIRED', async () => {
+      const deps = buildDeps();
+      deps.evidenceRepository.list.mockResolvedValue([
+        { id: 'ev-vid', rentalId: 'rent-1', type: 'VIDEO', zone: 'ALCOHOL_TEST', objectUrl: 'https://storage.googleapis.com/b/v.mp4', uploadedBy: 'u', uploadedAt: new Date() },
+      ]);
+      await expect(
+        mk(deps).execute(new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', undefined, true, true)),
+      ).rejects.toMatchObject({ code: 'MTC_ATTACHMENT_REQUIRED', httpStatus: 422 });
+    });
+
+    it('T3: con adjunto MTC via RentalDocument (MTC_RECORD) -> acepta', async () => {
+      const deps = buildDeps();
+      deps.evidenceRepository.list.mockResolvedValue([
+        { id: 'ev-vid', rentalId: 'rent-1', type: 'VIDEO', zone: 'ALCOHOL_TEST', objectUrl: 'https://storage.googleapis.com/b/v.mp4', uploadedBy: 'u', uploadedAt: new Date() },
+      ]);
+      (deps.rentals.countRentalDocumentsByType as jest.Mock).mockResolvedValue(1);
+      const res = await mk(deps).execute(
+        new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', undefined, true, true),
+      );
+      expect(res.status).toBe('NOTARY_EVALUATION');
     });
   });
 
-  describe('A-02: confirmacion manual RENIEC/MTC', () => {
+  describe('A-02 / Tarea 2: confirmacion manual MTC (RENIEC unificado en paso 3)', () => {
     const mk = (deps: ReturnType<typeof buildDeps>) =>
       new RegisterAlcoholTestHandler(
         deps.rentals,
@@ -285,59 +312,26 @@ describe('RegisterAlcoholTestHandler', () => {
         deps.outboxRepository,
         deps.evidenceRepository,
       );
-    const fav = (...extra: [string?, boolean?, boolean?, string?]) =>
-      new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', ...extra);
+    const fav = (mtcVerified?: boolean) =>
+      new RegisterAlcoholTestCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 2, 'FAVORABLE', undefined, undefined, mtcVerified);
 
-    it('FAVORABLE sin RENIEC ni MTC confirmados -> 422 IDENTITY_VERIFICATION_REQUIRED y no guarda', async () => {
+    it('FAVORABLE sin MTC confirmado -> 422 IDENTITY_VERIFICATION_REQUIRED y no guarda', async () => {
       const deps = buildDeps();
-      await expect(mk(deps).execute(fav())).rejects.toMatchObject({ code: 'IDENTITY_VERIFICATION_REQUIRED' });
+      await expect(mk(deps).execute(fav(false))).rejects.toMatchObject({ code: 'IDENTITY_VERIFICATION_REQUIRED' });
       expect(deps.rentals.saveAlcoholTest).not.toHaveBeenCalled();
     });
 
-    it('FAVORABLE con RENIEC pero sin MTC -> rechaza', async () => {
+    it('FAVORABLE con MTC confirmado -> guarda y transiciona a NOTARY_EVALUATION sin exigir RENIEC en paso 2', async () => {
       const deps = buildDeps();
-      await expect(mk(deps).execute(fav(undefined, true, false))).rejects.toMatchObject({ code: 'IDENTITY_VERIFICATION_REQUIRED' });
-    });
-
-    it('excepcion de RENIEC por un rol que no es Gerencia -> 403', async () => {
-      const deps = buildDeps();
-      await expect(mk(deps).execute(fav(undefined, false, true, 'Cliente sin acceso a RENIEC'))).rejects.toMatchObject({
-        response: { code: 'RENIEC_EXCEPTION_FORBIDDEN' },
-      });
-      expect(deps.rentals.saveAlcoholTest).not.toHaveBeenCalled();
-    });
-
-    it('Gerencia exceptua RENIEC con motivo (MTC confirmado) -> continua y audita el motivo', async () => {
-      const deps = buildDeps();
-      deps.workContext.authorize.mockResolvedValue({
-        organizationId: 'org-1',
-        companyId: 'comp-1',
-        branchId: 'branch-1',
-        ...testRole('GERENCIA'),
-      } as any);
-      (deps.matrixAuth.isAllowed as jest.Mock).mockResolvedValue(true);
-      await mk(deps).execute(fav(undefined, false, true, 'RENIEC fuera de servicio'));
+      const res = await mk(deps).execute(fav(true));
       expect(deps.rentals.saveAlcoholTest).toHaveBeenCalled();
+      expect(res.status).toBe('NOTARY_EVALUATION');
       expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
         expect.objectContaining({
-          changes: expect.objectContaining({ reniecExceptionReason: 'RENIEC fuera de servicio', mtcVerified: true }),
+          changes: expect.objectContaining({ mtcVerified: true }),
         }),
         fakeTx,
       );
-    });
-
-    it('MTC no admite excepcion: Gerencia con motivo pero sin MTC confirmado -> rechaza', async () => {
-      const deps = buildDeps();
-      deps.workContext.authorize.mockResolvedValue({
-        organizationId: 'org-1',
-        companyId: 'comp-1',
-        branchId: 'branch-1',
-        ...testRole('GERENCIA'),
-      } as any);
-      (deps.matrixAuth.isAllowed as jest.Mock).mockResolvedValue(true);
-      await expect(mk(deps).execute(fav(undefined, false, false, 'RENIEC caido'))).rejects.toMatchObject({
-        code: 'IDENTITY_VERIFICATION_REQUIRED',
-      });
     });
   });
 });

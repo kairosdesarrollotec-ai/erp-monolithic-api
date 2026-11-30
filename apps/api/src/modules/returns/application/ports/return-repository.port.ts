@@ -124,6 +124,7 @@ export interface ReturnRecord {
   notes: string | null;
   createdAt: Date;
   createdBy: string;
+  createdByName?: string | null;
   updatedAt: Date;
   updatedBy: string;
   version: number;
@@ -185,6 +186,7 @@ export interface CreateReturnInput {
   receivedAt?: Date;
   notes?: string;
   createdBy: string;
+  createdByName?: string | null;
   returnIdentityVerified?: boolean;
   returnIdentityDocumentType?: string | null;
   returnIdentityDocumentNumber?: string | null;
@@ -258,6 +260,7 @@ export interface ListReturnsFilter extends ReturnScope {
   status?: ReturnStatus;
   cursor?: { createdAt: Date; id: string };
   limit: number;
+  createdBy?: string;
 }
 
 export interface AddDamageInput {

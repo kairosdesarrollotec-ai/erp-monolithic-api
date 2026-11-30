@@ -63,6 +63,7 @@ export function toReservationRecord(row: ReservationWithRelations): ReservationR
         : null,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
+    createdByName: (row as any).createdByName ?? null,
     version: row.version,
   };
 }

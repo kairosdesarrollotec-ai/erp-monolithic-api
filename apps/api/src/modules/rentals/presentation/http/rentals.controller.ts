@@ -17,10 +17,13 @@ import {
   AuthenticatedRequest,
   FirebaseAuthGuard,
 } from '../../../users/infrastructure/auth/firebase-auth.guard';
-import {
-} from '../../../users/infrastructure/auth/recent-auth.guard';
+import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { GetEntityTimelineHandler } from '../../../audit/application/queries/get-entity-timeline.handler';
+import { EntityTimelineQueryDto } from '../../../audit/presentation/http/dto/entity-timeline-query.dto';
 import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
+import { RentalRepositoryPort } from '../../application/ports/rental-repository.port';
 import { CreateRentalHandler } from '../../application/commands/create-rental.handler';
 import { CreateRentalCommand } from '../../application/commands/create-rental.command';
 import { CreateRentalFromReservationHandler } from '../../application/commands/create-rental-from-reservation.handler';
@@ -44,6 +47,17 @@ import { ApproveNotaryExceptionHandler } from '../../application/commands/approv
 import { ApproveNotaryExceptionCommand } from '../../application/commands/approve-notary-exception.command';
 import { FormalizeContractHandler } from '../../application/commands/formalize-contract.handler';
 import { FormalizeContractCommand } from '../../application/commands/formalize-contract.command';
+import { PrintRentalContractHandler } from '../../application/commands/print-rental-contract.handler';
+import { PrintRentalContractCommand } from '../../application/commands/print-rental-contract.command';
+import { VoidContractNumberHandler } from '../../application/commands/void-contract-number.handler';
+import { VoidContractNumberCommand } from '../../application/commands/void-contract-number.command';
+import { ReopenContractingHandler } from '../../application/commands/reopen-contracting.handler';
+import { ReopenContractingCommand } from '../../application/commands/reopen-contracting.command';
+import { ListBranchContractSequencesHandler } from '../../application/queries/list-branch-contract-sequences.handler';
+import { ListBranchContractSequencesQuery } from '../../application/queries/list-branch-contract-sequences.query';
+import { PrintRentalContractDto } from './dto/print-contract.dto';
+import { VoidContractDto } from './dto/void-contract.dto';
+import { ReopenContractingDto } from './dto/reopen-contracting.dto';
 import { CompleteDeliveryHandler } from '../../application/commands/complete-delivery.handler';
 import { CompleteDeliveryCommand } from '../../application/commands/complete-delivery.command';
 import { CancelRentalHandler } from '../../application/commands/cancel-rental.handler';
@@ -105,6 +119,14 @@ export class RentalsController {
     private readonly getContractTemplate: GetContractTemplateHandler,
     private readonly requestAirportService: RequestRentalAirportServiceHandler,
     private readonly getAirportService: GetRentalAirportServiceHandler,
+    private readonly printRentalContract: PrintRentalContractHandler,
+    private readonly voidContractNumberHandler: VoidContractNumberHandler,
+    private readonly reopenContractingHandler: ReopenContractingHandler,
+    private readonly listBranchContractSequencesHandler: ListBranchContractSequencesHandler,
+    private readonly rentals: RentalRepositoryPort,
+    private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly workContextAuth: WorkContextAuthorizationService,
+    private readonly timelineHandler: GetEntityTimelineHandler,
   ) {}
 
   @Post()
@@ -143,6 +165,7 @@ export class RentalsController {
         dto.branchId,
         reservationId,
         dto.planCode,
+        dto.lateArrivalReason,
       ),
     );
     return toRentalResponse(created);
@@ -169,6 +192,17 @@ export class RentalsController {
       cursor = { createdAt: new Date(query.cursorCreatedAt), id: query.cursorId };
     }
 
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const scope = { companyId: query.companyId, branchId: query.branchId };
+    if (query.createdBy) {
+      await this.matrixAuth.assertAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+    }
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+
     const results = await this.listRentals.execute(
       new ListRentalsQuery(
         req.firebaseUid!,
@@ -177,10 +211,11 @@ export class RentalsController {
         query.status,
         requestedLimit ?? 20,
         cursor,
+        query.createdBy,
       ),
     );
 
-    return results.map(toRentalResponse);
+    return results.map((r) => toRentalResponse(r, { canViewActors }));
   }
 
   @Get(':id')
@@ -189,10 +224,45 @@ export class RentalsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: GetRentalQueryDto,
   ): Promise<RentalResponse> {
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', { companyId: query.companyId, branchId: query.branchId });
     const rental = await this.getRental.execute(
       new GetRentalQuery(id, req.firebaseUid!, query.companyId, query.branchId),
     );
-    return toRentalResponse(rental);
+    return toRentalResponse(rental, { canViewActors });
+  }
+
+  @Get(':id/timeline')
+  async getTimeline(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: EntityTimelineQueryDto,
+  ) {
+    const companyId = query.companyId;
+    const branchId = query.branchId;
+    if (!companyId || !branchId) {
+      throw new BadRequestException('companyId y branchId son requeridos para consultar la línea de tiempo.');
+    }
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId,
+      branchId,
+    });
+    return this.timelineHandler.execute({
+      organizationId: ctx.organizationId,
+      companyId: ctx.companyId,
+      branchId: ctx.branchId,
+      firebaseUid: req.firebaseUid!,
+      roleId: ctx.roleId,
+      entityType: 'rental',
+      entityId: id,
+      limit: query.limit,
+      offset: query.offset,
+    });
   }
 
   /**
@@ -323,6 +393,8 @@ export class RentalsController {
         dto.branchId,
         parseVersionIfMatch(ifMatch),
         dto.biometricVerified === true,
+        dto.reniecVerified === true,
+        dto.reniecExceptionReason,
       ),
     );
     return {
@@ -430,6 +502,13 @@ export class RentalsController {
     return toRentalResponse(updated);
   }
 
+  @Get('catalogs/company-bank-accounts')
+  async listCompanyBankAccounts(
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+  ) {
+    return this.rentals.listCompanyBankAccounts(companyId);
+  }
+
   @Post(':id/commands/formalize-contract')
   @HttpCode(200)
   // 29-oct (decision del usuario): formalizar contrato NO exige MFA reciente hasta que el negocio lo apruebe como
@@ -441,6 +520,8 @@ export class RentalsController {
     @Body() dto: FormalizeContractDto,
     @Headers('if-match') ifMatch: string,
   ): Promise<RentalResponse> {
+    const guaranteeInput = dto.guaranteePayment ?? dto.payment;
+    const rentInput = dto.rentPayment;
     const updated = await this.formalizeContract.execute(
       new FormalizeContractCommand(
         id,
@@ -455,21 +536,92 @@ export class RentalsController {
         dto.holderType
           ? { holderType: dto.holderType, withCompanyDriver: resolveWithCompanyDriver(dto) === true }
           : undefined,
-        dto.payment
+        guaranteeInput
           ? {
-              method: dto.payment.method,
-              operationNumber: dto.payment.operationNumber,
-              payerName: dto.payment.payerName,
-              payerDocumentNumber: dto.payment.payerDocumentNumber,
-              payerIsExternalAgent: dto.payment.payerIsExternalAgent,
-              externalAgentVerified: dto.payment.externalAgentVerified === true,
-              voucherDocumentId: dto.payment.voucherDocumentId,
+              method: guaranteeInput.method,
+              operationNumber: guaranteeInput.operationNumber,
+              payerName: guaranteeInput.payerName,
+              payerDocumentNumber: guaranteeInput.payerDocumentNumber,
+              payerIsExternalAgent: guaranteeInput.payerIsExternalAgent,
+              externalAgentVerified: guaranteeInput.externalAgentVerified === true,
+              voucherDocumentId: guaranteeInput.voucherDocumentId,
+              destinationBankAccountId: guaranteeInput.destinationBankAccountId,
+              destinationBankName: guaranteeInput.destinationBankName,
+              destinationAccountNumber: guaranteeInput.destinationAccountNumber,
             }
           : undefined,
         dto.fingerprintTaken === true,
+        rentInput
+          ? {
+              method: rentInput.method,
+              amount: rentInput.amount,
+              currency: rentInput.currency,
+              operationNumber: rentInput.operationNumber,
+              payerName: rentInput.payerName,
+              payerDocumentNumber: rentInput.payerDocumentNumber,
+              destinationBankAccountId: rentInput.destinationBankAccountId,
+              destinationBankName: rentInput.destinationBankName,
+              destinationAccountNumber: rentInput.destinationAccountNumber,
+              voucherDocumentId: rentInput.voucherDocumentId,
+            }
+          : undefined,
+        dto.reservationCreditTarget,
       ),
     );
     return toRentalResponse(updated);
+  }
+
+  @Post(':id/contract/print')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async printContract(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PrintRentalContractDto,
+  ) {
+    return this.printRentalContract.execute(
+      new PrintRentalContractCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, dto.preview),
+    );
+  }
+
+  @Post(':id/contract/void')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async voidContractNumber(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: VoidContractDto,
+  ) {
+    return this.voidContractNumberHandler.execute(
+      new VoidContractNumberCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, dto.reason, dto.authorizedBy),
+    );
+  }
+
+  @Post(':id/commands/reopen-contracting')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async reopenContractingCommand(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReopenContractingDto,
+    @Headers('if-match') ifMatch: string,
+  ): Promise<RentalResponse> {
+    const expectedVersion = parseVersionIfMatch(ifMatch) ?? dto.expectedVersion;
+    const updated = await this.reopenContractingHandler.execute(
+      new ReopenContractingCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, expectedVersion, dto.reason),
+    );
+    return toRentalResponse(updated);
+  }
+
+  @Get('branches/:branchId/contract-sequences')
+  async listBranchContractSequences(
+    @Req() req: AuthenticatedRequest,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+  ) {
+    return this.listBranchContractSequencesHandler.execute(
+      new ListBranchContractSequencesQuery(req.firebaseUid!, companyId, branchId),
+    );
   }
 
   /**

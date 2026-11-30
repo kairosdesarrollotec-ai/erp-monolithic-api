@@ -227,6 +227,22 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
     expect(validated.status).toBe('VALIDATION');
 
     // 3. Registrar alcoholímetro FAVORABLE (VALIDATION → NOTARY_EVALUATION)
+    await evidenceRepository.record({
+      rentalId,
+      scope: { organizationId: org, operatingCompanyId: company, branchId: branch },
+      type: 'VIDEO',
+      zone: 'ALCOHOL_TEST',
+      objectUrl: 'https://storage.test/alcohol-test-video.mp4',
+      uploadedBy: UID,
+    });
+    await evidenceRepository.record({
+      rentalId,
+      scope: { organizationId: org, operatingCompanyId: company, branchId: branch },
+      type: 'PHOTO',
+      zone: 'MTC',
+      objectUrl: 'https://storage.test/mtc-record.jpg',
+      uploadedBy: UID,
+    });
     const alcoholHandler = new RegisterAlcoholTestHandler(
       rentalRepo,
       workContext,
@@ -252,7 +268,7 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
       outbox,
     );
     const evaluated = await evaluateHandler.execute(
-      new EvaluateNotaryCommand(rentalId, UID, company, branch, alcoholed.version, true),
+      new EvaluateNotaryCommand(rentalId, UID, company, branch, alcoholed.version, true, true),
     );
 
     let contractingRental = evaluated.rental;
@@ -309,6 +325,11 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
           payerName: 'Cliente de integracion',
           payerIsExternalAgent: false,
           externalAgentVerified: false,
+        },
+        false,
+        {
+          method: 'EFECTIVO',
+          amount: '500.00',
         },
       ),
     );
@@ -420,6 +441,14 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
 
     // Respuestas 2026-10-20 #10: DESFAVORABLE exige la foto de la prueba (zona ALCOHOL_TEST, sin hora) con el alquiler en VALIDATION.
     const alcoholEvidenceRepository = new PrismaRentalEvidenceRepository(ps);
+    await alcoholEvidenceRepository.record({
+      rentalId: rental.id,
+      scope: { organizationId: org, operatingCompanyId: company, branchId: branch },
+      type: 'VIDEO',
+      zone: 'ALCOHOL_TEST',
+      objectUrl: 'https://storage.test/alcohol-test-video.mp4',
+      uploadedBy: UID,
+    });
     await alcoholEvidenceRepository.record({
       rentalId: rental.id,
       scope: { organizationId: org, operatingCompanyId: company, branchId: branch },

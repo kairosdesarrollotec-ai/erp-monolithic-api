@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
@@ -49,6 +50,7 @@ export class CreateRentalHandler {
     private readonly creationGuard: RentalCreationGuard,
     private readonly clock: ClockPort,
     private readonly availabilityService: VehicleOperationalAvailabilityService,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: CreateRentalCommand): Promise<RentalRecord> {
@@ -157,6 +159,8 @@ export class CreateRentalHandler {
         throw new InquiryNotTransitionableError('CONVERTIDA');
       }
 
+      const createdByName = this.nameResolver ? await this.nameResolver.resolveName(command.firebaseUid) : null;
+
       const created = await this.rentals.create(
         {
           organizationId: context.organizationId,
@@ -169,6 +173,7 @@ export class CreateRentalHandler {
           expectedEndAt: command.expectedEndAt,
           inquiryId: inquiry.id,
           createdBy: command.firebaseUid,
+          createdByName,
         },
         tx,
       );

@@ -9,5 +9,6 @@ export class RecordEvidenceCommand {
     public readonly type: RentalEvidenceKind,
     public readonly zone: string,
     public readonly objectUrl: string,
+    public readonly videoTag?: string,
   ) {}
 }

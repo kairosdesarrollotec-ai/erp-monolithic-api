@@ -149,6 +149,7 @@ paths:
         - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/RentalStatus' } }
+        - { name: createdBy, in: query, required: false, schema: { type: string }, description: 'Filtro por responsable (exige AUDIT.VIEW_ACTORS)' }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: cursorCreatedAt, in: query, required: false, schema: { type: string, format: date-time } }
         - { name: cursorId, in: query, required: false, schema: { type: string, format: uuid } }
@@ -168,6 +169,35 @@ paths:
           description: No autorizado para el contexto o rol insuficiente
         '500':
           description: Error interno del servidor
+
+  /rentals/catalogs/company-bank-accounts:
+    get:
+      operationId: listCompanyBankAccounts
+      summary: Listar cuentas bancarias activas de la empresa para cobros
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Lista de cuentas bancarias
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, format: uuid }
+                    bankName: { type: string }
+                    accountNumber: { type: string }
+                    cci: { type: string, nullable: true }
+                    currency: { type: string }
+                    alias: { type: string, nullable: true }
+                    active: { type: boolean }
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: No autorizado
 
   /rentals/from-reservation/{reservationId}:
     post:
@@ -260,6 +290,26 @@ paths:
         '404': { description: Alquiler no encontrado }
         '500': { description: Error interno del servidor }
 
+  /rentals/{id}/timeline:
+    get:
+      operationId: getRentalTimeline
+      summary: Línea de tiempo cronológica de acciones sobre el alquiler (exige AUDIT.VIEW_ACTORS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Línea de tiempo del alquiler
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityTimelineResponse' }
+        '403': { description: 'ROLE_NOT_ALLOWED - exige permiso AUDIT.VIEW_ACTORS' }
+        '404': { description: 'RENTAL_NOT_FOUND' }
+
   /rentals/{id}/commands/validate-documents:
     post:
       operationId: validateDocuments
@@ -318,7 +368,7 @@ paths:
         '409':
           description: Estado incompatible (debe estar en VALIDATION)
         '422':
-          description: ALCOHOL_TEST_PHOTO_REQUIRED (DESFAVORABLE o RECHAZADO sin foto ALCOHOL_TEST subida antes)
+          description: ALCOHOL_TEST_PHOTO_REQUIRED (DESFAVORABLE o RECHAZADO sin foto ALCOHOL_TEST), ALCOHOL_TEST_VIDEO_REQUIRED (sin video de alcolímetro), MTC_ATTACHMENT_REQUIRED (sin evidencia MTC ni documento MTC_RECORD)
         '412':
           description: Versión no coincide (If-Match)
         '428':
@@ -370,6 +420,8 @@ paths:
           description: No autorizado para el contexto o rol insuficiente
         '409':
           description: Estado incompatible (debe estar en NOTARY_EVALUATION)
+        '422':
+          description: BIOMETRIC_VERIFICATION_REQUIRED o IDENTITY_VERIFICATION_REQUIRED (RENIEC)
         '412':
           description: Versión no coincide (If-Match)
         '428':
@@ -441,6 +493,85 @@ paths:
           description: No autorizado para el contexto o rol insuficiente
         '404':
           description: Alquiler no encontrado en la empresa y sede
+
+  /rentals/{id}/contract/print:
+    post:
+      operationId: printRentalContract
+      summary: Impresión / vista previa de contrato con numeración secuencial por sede (REQ-VR-23, T8)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PrintRentalContractRequest' }
+      responses:
+        '200':
+          description: Contrato listo para imprimir con número secuencial asignado o vista previa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrintRentalContractResponse' }
+        '401':
+          description: Token ausente o inválido
+        '403':
+          description: Rol sin permiso RENTAL.READ
+        '404':
+          description: Alquiler o contrato no encontrado
+        '409':
+          description: Conflicto de estado
+
+  /rentals/{id}/contract/void:
+    post:
+      operationId: voidContractNumber
+      summary: Anular número de contrato asignado (REQ-VR-23, T8)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VoidContractRequest' }
+      responses:
+        '200':
+          description: Número de contrato anulado exitosamente
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VoidContractResponse' }
+        '400':
+          description: Motivo de anulación ausente o inválido (< 5 caracteres)
+        '401':
+          description: Token ausente o inválido
+        '403':
+          description: Rol sin permiso RENTAL.UPDATE
+        '404':
+          description: Contrato no encontrado
+        '409':
+          description: El contrato no tiene número o ya fue anulado previamente
+
+  /rentals/branches/{branchId}/contract-sequences:
+    get:
+      operationId: listBranchContractSequences
+      summary: Lista de números de contratos emitidos por sede con saltos detectados (REQ-VR-23, T8)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: branchId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Lista de correlativos y saltos detectados
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BranchContractSequenceResponse' }
+        '401':
+          description: Token ausente o inválido
+        '403':
+          description: Rol sin permiso RENTAL.READ
+        '404':
+          description: Sede no encontrada
 
   /rentals/{id}/commands/register-authorized-driver:
     post:
@@ -597,20 +728,54 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/RentalResponse' }
         '400':
-          description: Monto de garantía inválido, o NO_ACTIVE_CONTRACT_TEMPLATE (la empresa no tiene plantilla vigente para la combinación)
+          description: INVALID_DEPOSIT_AMOUNT, INVALID_DEPOSIT_CURRENCY, NO_ACTIVE_CONTRACT_TEMPLATE, INVALID_PAYMENT_METHOD, INVALID_PAYMENT_AMOUNT, DESTINATION_BANK_ACCOUNT_REQUIRED
         '401':
           description: Token de autenticación ausente o inválido
         '403':
           description: No autorizado para el contexto o rol insuficiente
+        '404':
+          description: DESTINATION_ACCOUNT_NOT_FOUND (cuenta bancaria destino no encontrada o no pertenece a la empresa)
         '409':
-          description: Estado incompatible (debe estar en CONTRACTING)
+          description: RENTAL_STATE_CONFLICT (debe estar en CONTRACTING)
         '412':
-          description: Versión no coincide (If-Match)
+          description: RENTAL_VERSION_CONFLICT (versión no coincide con If-Match)
         '422':
           description: >-
-            DEPOSIT_NOT_APPLICABLE_WITH_COMPANY_DRIVER (se envió garantía con conductor de la empresa). RESERVATION_CREDIT_CURRENCY_MISMATCH (moneda distinta). INVALID_DEPOSIT_AMOUNT (garantia menor a la exigida; tarifa de Flota, x2 con DOUBLE_DEPOSIT). PAYMENT_PROOF_REQUIRED (hay cobro y falta payment/comprobante; en EFECTIVO basta nro de recibo o comprobante). EXTERNAL_AGENT_VERIFICATION_REQUIRED (BR-ALQ-011). GUARANTEE_VOUCHER_NOT_FOUND. RESPONSIBILITY_DOCUMENT_REQUIRED (tercera via sin documento de responsabilidad). Un monto de reserva mayor que la garantia no es posible: se rechaza al crear el alquiler desde la reserva (RESERVATION_EXCEEDS_GUARANTEE).
+            RENT_PAYMENT_REQUIRED, INVALID_RENT_AMOUNT, INVALID_DEPOSIT_AMOUNT, PAYMENT_PROOF_REQUIRED, PAYMENT_VOUCHER_NOT_FOUND, EXTERNAL_AGENT_VERIFICATION_REQUIRED, DEPOSIT_NOT_APPLICABLE_WITH_COMPANY_DRIVER, RESPONSIBILITY_DOCUMENT_REQUIRED (también RESERVATION_CREDIT_CURRENCY_MISMATCH, RESERVATION_EXCEEDS_GUARANTEE)
         '428':
           description: Falta header If-Match
+
+  /rentals/{id}/commands/reopen-contracting:
+    post:
+      operationId: reopenContracting
+      summary: Reabrir contratación autorizada por Gerencia (T9)
+      description: >
+        Permite volver del estado PENDING_DELIVERY a CONTRACTING únicamente con permiso de Gerencia
+        (permiso RENTAL.APPROVE_NOTARY_EXCEPTION) y motivo justificado. Anula automáticamente el número de contrato asignado, conserva pagos y exige
+        nueva firma y huella.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReopenContractingRequest' }
+      responses:
+        '200':
+          description: Contratación reabierta exitosamente (estado pasa a CONTRACTING)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RentalResponse' }
+        '400': { description: REASON_REQUIRED (motivo obligatorio < 5 caracteres) }
+        '401': { description: Token de autenticación ausente o inválido }
+        '403': { description: Permiso denegado (requiere permiso APPROVE_NOTARY_EXCEPTION y rol GERENCIA) }
+        '404': { description: Alquiler no encontrado }
+        '409': { description: RENTAL_STATE_CONFLICT (estado incompatible; debe estar en PENDING_DELIVERY) }
+        '412': { description: RENTAL_VERSION_CONFLICT (versión no coincide con If-Match) }
+        '422': { description: RENTAL_ALREADY_ACTIVE (bloqueado si el vehículo ya fue entregado o está activo) }
+        '428': { description: Falta header If-Match }
 
   /rentals/{id}/commands/cancel:
     post:
@@ -747,11 +912,12 @@ paths:
         '403':
           description: No autorizado para el contexto o rol insuficiente
         '409':
-          description: Estado incompatible (debe estar en PENDING_DELIVERY), o VEHICLE_NOT_AVAILABLE al re-chequear disponibilidad (solo alquiler directo)
+          description: RENTAL_STATE_CONFLICT (debe estar en PENDING_DELIVERY), o VEHICLE_NOT_AVAILABLE al re-chequear disponibilidad (solo alquiler directo)
         '412':
-          description: Versión no coincide (If-Match)
+          description: RENTAL_VERSION_CONFLICT (versión no coincide con If-Match)
         '422':
-          description: Falta evidencia obligatoria (mínimo 35 fotos y 3 videos), o COMPANY_DRIVER_RATE_REQUIRED (con conductor de la empresa sin tarifa diaria digitada)
+          description: >-
+            MISSING_REQUIRED_EVIDENCE (mínimo 35 fotos y 3 videos), ALCOHOL_TEST_REQUIRED, ALCOHOL_TEST_UNFAVORABLE, GUARANTEE_PAYMENT_REQUIRED, VEHICLE_BLOCKED_BY_PENDING_ISSUES, COMPANY_DRIVER_RATE_REQUIRED, EXPECTED_END_DATE_REQUIRED. Nota: las fotos FUEL_LEVEL y ODOMETER se exigen en el registro de formato de flota (código FUEL_AND_ODOMETER_PHOTOS_REQUIRED en POST /fleet/vehicles/{id}/operational-records) y no en complete-delivery.
         '428':
           description: Falta header If-Match
 
@@ -786,9 +952,11 @@ paths:
         '404':
           description: Alquiler no encontrado
         '409':
-          description: Estado incompatible (debe estar en PENDING_DELIVERY)
+          description: RENTAL_STATE_CONFLICT (debe estar en PENDING_DELIVERY)
         '413':
           description: contentLength supera el máximo permitido (12 MB foto / 200 MB video)
+        '422':
+          description: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos de carrocería/cabina/accesorios; no cuenta ALCOHOL_TEST)
 
   /rentals/{id}/evidence:
     post:
@@ -1137,6 +1305,7 @@ components:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid }
         planCode: { type: string, enum: [NORMAL, PLUS, LIBRE], default: NORMAL }
+        lateArrivalReason: { type: string, minLength: 5, description: 'Motivo obligatorio cuando el cliente se presenta pasada la fecha pactada de la reserva (B2).' }
 
     ValidateDocumentsRequest:
       type: object
@@ -1177,6 +1346,8 @@ components:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid }
         biometricVerified: { type: boolean, default: false, description: 'Casilla que marca el personal tras la verificacion biometrica; se audita con quien la marco (DEC-ALQ-THIRDPATH-001). OBLIGATORIA para evaluar (A-01): sin ella 422 BIOMETRIC_VERIFICATION_REQUIRED.' }
+        reniecVerified: { type: boolean, default: false, description: 'Confirmacion manual de RENIEC (obligatoria para continuar salvo excepcion de Gerencia). Tarea 2.' }
+        reniecExceptionReason: { type: string, description: 'Excepcion de RENIEC autorizada por Gerencia, con motivo. Otro rol -> 403 RENIEC_EXCEPTION_FORBIDDEN.' }
 
     RequiredGuarantee:
       type: object
@@ -1185,6 +1356,18 @@ components:
         baseAmount: { type: string, description: 'Garantia del vehiculo en Flota' }
         multiplier: { type: integer, enum: [1, 2] }
         amount: { type: string }
+
+    ReopenContractingRequest:
+      type: object
+      required: [companyId, branchId, expectedVersion, reason]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        expectedVersion: { type: integer }
+        reason:
+          type: string
+          minLength: 5
+          description: Motivo obligatorio de reapertura autorizado por Gerencia
 
     CancelRentalRequest:
       type: object
@@ -1206,6 +1389,24 @@ components:
         payerIsExternalAgent: { type: boolean }
         externalAgentVerified: { type: boolean, description: 'Debe ser true si payerIsExternalAgent (BR-ALQ-011)' }
         voucherDocumentId: { type: string, format: uuid, description: 'Documento PAYMENT_VOUCHER de este alquiler' }
+        destinationBankAccountId: { type: string, format: uuid }
+        destinationBankName: { type: string, maxLength: 60 }
+        destinationAccountNumber: { type: string, maxLength: 40 }
+
+    RentPaymentRequest:
+      type: object
+      required: [method, amount]
+      properties:
+        method: { type: string, enum: [TRANSFERENCIA, DEPOSITO, PLIN, YAPE, EFECTIVO, POS] }
+        amount: { type: string }
+        currency: { type: string, enum: [PEN, USD] }
+        operationNumber: { type: string, maxLength: 60 }
+        payerName: { type: string, maxLength: 120 }
+        payerDocumentNumber: { type: string, maxLength: 30 }
+        destinationBankAccountId: { type: string, format: uuid }
+        destinationBankName: { type: string, maxLength: 60 }
+        destinationAccountNumber: { type: string, maxLength: 40 }
+        voucherDocumentId: { type: string, format: uuid }
 
     GuaranteePayment:
       type: object
@@ -1293,7 +1494,7 @@ components:
 
     FormalizeContractRequest:
       type: object
-      required: [companyId, branchId, documentRef, fingerprintTaken]
+      required: [companyId, branchId, documentRef, fingerprintTaken, rentPayment]
       description: >
         Con conductor de la empresa (`withCompanyDriver=true`) no hay garantía (DEC-ALQ-COMPANY-DRIVER-004). En el resto,
         `depositAmount`/`depositCurrency` son opcionales si Flota define la garantía del vehículo (el servidor usa la exigida,
@@ -1313,6 +1514,9 @@ components:
           description: Garantía TOTAL del vehículo (incluye el monto de reserva que se traslada, si lo hay). Omitir con conductor de la empresa.
         depositCurrency: { type: string, enum: [PEN, USD], description: Omitir con conductor de la empresa. }
         payment: { $ref: '#/components/schemas/GuaranteePaymentRequest' }
+        guaranteePayment: { $ref: '#/components/schemas/GuaranteePaymentRequest' }
+        rentPayment: { $ref: '#/components/schemas/RentPaymentRequest' }
+        reservationCreditTarget: { type: string, enum: [GUARANTEE, RENT], default: GUARANTEE }
         holderType: { $ref: '#/components/schemas/ContractHolderType' }
         withCompanyDriver:
           type: boolean
@@ -1368,8 +1572,8 @@ components:
 
     RentalEvidenceZone:
       type: string
-      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST]
-      description: ALCOHOL_TEST = foto de la prueba de alcoholímetro (ENTREGA-02; solo en VALIDATION; no cuenta para las 35 fotos del checklist).
+      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST, MTC, FUEL_LEVEL, ODOMETER]
+      description: ALCOHOL_TEST = foto/video de la prueba de alcoholímetro; MTC = captura o PDF de récord MTC; FUEL_LEVEL/ODOMETER = fotos obligatorias del registro de combustible (RNC, T7).
 
     RequestEvidenceUploadSessionRequest:
       type: object
@@ -1381,7 +1585,7 @@ components:
         zone: { $ref: '#/components/schemas/RentalEvidenceZone' }
         contentType:
           type: string
-          enum: [image/jpeg, image/webp, video/mp4, video/webm]
+          enum: [image/jpeg, image/webp, image/png, video/mp4, video/webm, application/pdf]
         contentLength:
           type: integer
           minimum: 1
@@ -1389,6 +1593,10 @@ components:
             Tamaño exacto del archivo en bytes. Máximo 12 MB para PHOTO, 200 MB
             para VIDEO (supuesto propio de esta tarea, sin BR que fije un límite
             de video).
+        videoTag:
+          type: string
+          nullable: true
+          description: Rótulo opcional de video (T10).
 
     EvidenceUploadSessionResponse:
       type: object
@@ -1415,6 +1623,10 @@ components:
           type: string
           format: uri
           description: objectUrl devuelto por POST /rentals/{id}/evidence/upload-url, ya subido a GCS.
+        videoTag:
+          type: string
+          nullable: true
+          description: Rótulo opcional de video (T10).
 
     RentalEvidenceResponse:
       type: object
@@ -1425,6 +1637,10 @@ components:
         type: { type: string, enum: [PHOTO, VIDEO] }
         zone: { $ref: '#/components/schemas/RentalEvidenceZone' }
         objectUrl: { type: string, format: uri }
+        videoTag:
+          type: string
+          nullable: true
+          description: Rótulo opcional de video (T10).
         uploadedBy: { type: string }
         uploadedAt: { type: string, format: date-time }
 
@@ -1549,6 +1765,80 @@ components:
             version: { type: integer, nullable: true }
             effectiveFrom: { type: string, format: date-time, nullable: true }
 
+    PrintRentalContractRequest:
+      type: object
+      required: [companyId, branchId]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        preview: { type: boolean, description: 'true para vista previa sin número secuencial (marca Borrador)' }
+
+    PrintRentalContractResponse:
+      type: object
+      required: [rentalId, internalReference, printType, isReprint, templateVersion, pageFormat, printedAt, printedBy]
+      properties:
+        rentalId: { type: string, format: uuid }
+        internalReference: { type: string, description: 'Referencia interna permanente CONTRATO-<8 chars del UUID>' }
+        correlativeNumber: { type: string, nullable: true, description: 'Número correlativo asignado por sede, e.g. LIM-000001 (null en preview)' }
+        sequenceNumber: { type: integer, nullable: true, description: 'Número correlativo numérico' }
+        printType: { type: string, enum: [PREVIEW, FIRST_PRINT, REPRINT] }
+        watermark: { type: string, nullable: true, description: 'Borrador, Reimpresión, o null' }
+        isReprint: { type: boolean }
+        templateVersion: { type: integer }
+        pageFormat: { type: string, example: 'Página X de Y' }
+        printedAt: { type: string, format: date-time }
+        printedBy: { type: string }
+
+    VoidContractRequest:
+      type: object
+      required: [companyId, branchId, reason]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        reason: { type: string, minLength: 5, description: 'Motivo de anulación' }
+        authorizedBy: { type: string, description: 'UID o nombre de quien autoriza la anulación' }
+
+    VoidContractResponse:
+      type: object
+      required: [rentalId, contractId, correlativeNumber, isVoided, voidReason, voidedBy, voidedAt]
+      properties:
+        rentalId: { type: string, format: uuid }
+        contractId: { type: string, format: uuid }
+        correlativeNumber: { type: string }
+        isVoided: { type: boolean }
+        voidReason: { type: string }
+        voidedBy: { type: string }
+        voidedAt: { type: string, format: date-time }
+
+    BranchContractSequenceResponse:
+      type: object
+      required: [companyId, branchId, branchName, lastSequenceNumber, issuedContracts, detectedGaps]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        branchName: { type: string }
+        lastSequenceNumber: { type: integer }
+        issuedContracts:
+          type: array
+          items:
+            type: object
+            required: [rentalId, contractId, internalReference, correlativeNumber, sequenceNumber, printCount, isVoided]
+            properties:
+              rentalId: { type: string, format: uuid }
+              contractId: { type: string, format: uuid }
+              internalReference: { type: string }
+              correlativeNumber: { type: string }
+              sequenceNumber: { type: integer }
+              printCount: { type: integer }
+              isVoided: { type: boolean }
+              voidReason: { type: string, nullable: true }
+              printedBy: { type: string, nullable: true }
+              printedAt: { type: string, format: date-time, nullable: true }
+        detectedGaps:
+          type: array
+          items: { type: integer }
+          description: Saltos detectados en la numeración correlativa (vacío si no hay huecos)
+
     RentalDepositResponse:
       type: object
       required: [id, originalAmount, currency, status, reservationCreditAmount, reservationCreditExcess, amountCollected, createdAt]
@@ -1657,6 +1947,7 @@ components:
         - status
         - createdAt
         - createdBy
+        - createdByName
         - updatedAt
         - updatedBy
         - version
@@ -1714,6 +2005,7 @@ components:
         alcoholTestResult: { $ref: '#/components/schemas/AlcoholTestResult', nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
+        createdByName: { type: [string, 'null'] }
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
         version: { type: integer }
@@ -2017,16 +2309,22 @@ components:
           properties:
             reniec:
               type: object
-              description: Validación RENIEC. Excluida de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL); fija en NOT_APPLICABLE sin datos, no cuenta en la completitud.
+              description: Validación RENIEC persistida en evaluación notarial.
               required: [status]
               properties:
                 status:
                   type: string
-                  enum: [NOT_APPLICABLE]
-                  default: NOT_APPLICABLE
+                  enum: [NOT_APPLICABLE, VERIFIED, EXCEPTION, PENDING]
                 reason:
                   type: string
-                  example: Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)
+                  nullable: true
+                verifiedAt:
+                  type: string
+                  format: date-time
+                  nullable: true
+                verifiedBy:
+                  type: string
+                  nullable: true
             mtc:
               type: object
               description: Validación MTC/Récord de conductor. Excluida de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL); fija en NOT_APPLICABLE sin datos, no cuenta en la completitud.
@@ -2219,3 +2517,47 @@ components:
           description: >
             Presente (true) solo si el expediente tenía más enlaces de archivos que el tope por lote (100) y los excedentes se devuelven sin firmar.
             Ausente cuando todos los enlaces fueron firmados (campo aditivo opcional; O-1).
+        revalidationRequired:
+          type: object
+          properties:
+            validation: { type: boolean }
+            notary: { type: boolean }
+            contract: { type: boolean }
+        videoCounts:
+          type: object
+          properties:
+            alcoholTest: { type: integer }
+            bodyworkAndCabin: { type: integer }
+            totalVideos: { type: integer }
+        reniecVerification:
+          type: object
+          properties:
+            status: { type: string, example: VERIFIED }
+            reason: { type: string, nullable: true }
+            verifiedAt: { type: string, format: date-time, nullable: true }
+            verifiedBy: { type: string, nullable: true }
+
+    TimelineItemResponse:
+      type: object
+      required: [id, action, rawAction, actorUserId, actorName, occurredAt]
+      properties:
+        id: { type: string }
+        action: { type: string }
+        rawAction: { type: string }
+        actorUserId: { type: [string, 'null'] }
+        actorName: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+        details: { type: [object, 'null'], additionalProperties: true }
+    EntityTimelineResponse:
+      type: object
+      required: [entityType, entityId, total, startedAt, completedAt, durationMinutes, items]
+      properties:
+        entityType: { type: string }
+        entityId: { type: string }
+        total: { type: integer }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        durationMinutes: { type: [integer, 'null'] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineItemResponse' }

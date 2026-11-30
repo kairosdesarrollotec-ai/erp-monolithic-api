@@ -19,6 +19,7 @@ import { OutboxModule } from '../outbox/outbox.module';
 import { RecordVehicleOperationalFormatHandler } from './application/commands/record-vehicle-operational-format.handler';
 import { SubsanateOperationalObservationHandler } from './application/commands/subsanate-operational-observation.handler';
 import { ListVehicleOperationalRecordsHandler } from './application/queries/list-vehicle-operational-records.handler';
+import { GetVehicleOperationalRecordDocumentHandler } from './application/queries/get-vehicle-operational-record-document.handler';
 import { ListVehicleOperationalRemindersHandler } from './application/queries/list-vehicle-operational-reminders.handler';
 import { VehicleFormatReminderScheduler } from './application/services/vehicle-format-reminder.scheduler';
 import { VehicleOperationalAvailabilityService } from './application/services/vehicle-operational-availability.service';
@@ -37,6 +38,7 @@ import { VehicleOperationalAvailabilityService } from './application/services/ve
     RecordVehicleOperationalFormatHandler,
     SubsanateOperationalObservationHandler,
     ListVehicleOperationalRecordsHandler,
+    GetVehicleOperationalRecordDocumentHandler,
     ListVehicleOperationalRemindersHandler,
     VehicleFormatReminderScheduler,
     VehicleOperationalAvailabilityService,

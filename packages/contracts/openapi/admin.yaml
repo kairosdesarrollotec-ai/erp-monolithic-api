@@ -634,7 +634,7 @@ components:
           items: { $ref: '#/components/schemas/OrganizationBranch' }
     OrganizationUser:
       type: object
-      required: [id, firebaseUid, email, companyId, companyName, branchId, branchName, role, active, mfaEnrolled]
+      required: [id, firebaseUid, email, companyId, companyName, branchId, branchName, role, active, mfaEnrolled, lastLoginAt]
       properties:
         id: { type: string, format: uuid }
         firebaseUid: { type: string }
@@ -646,6 +646,10 @@ components:
         role: { $ref: '#/components/schemas/RoleRef' }
         active: { type: boolean }
         mfaEnrolled: { type: boolean }
+        lastLoginAt:
+          type: [string, 'null']
+          format: date-time
+          description: Fecha y hora del último ingreso del usuario obtenida de user_sessions o de eventos AuditEvent (SESSION_STARTED o LOGIN_ATTEMPT exitoso); solo visible para quien tenga AUDIT.VIEW_ACTORS; null para el resto.
     AssignUserRequest:
       type: object
       required: [companyId, branchId, targetEmail, targetCompanyId, targetBranchId, targetRoleId]
@@ -713,7 +717,7 @@ components:
         CANCEL_CUSTOMER_REQUESTED_CHANGE, CANCEL_NO_SHOW, FLAG_SALE,
         RESOLVE_SALE y CHANGE_VEHICLE. Una version ya guardada que no incluya
         una accion nueva la deniega hasta que se guarde la matriz (deny-by-default).
-      enum: [RESERVATION, INQUIRY, ADMIN, RENTAL, INCIDENT, RETURN, FLEET, CUSTOMER, RECRUITMENT, TEMPLATE, HR_ADMINISTRATION, PAYMENT, REPORT, NOTIFICATIONS, EVIDENCE, SYNC, EXPENSE]
+      enum: [RESERVATION, INQUIRY, ADMIN, RENTAL, INCIDENT, RETURN, FLEET, CUSTOMER, RECRUITMENT, TEMPLATE, HR_ADMINISTRATION, PAYMENT, REPORT, NOTIFICATIONS, EVIDENCE, SYNC, EXPENSE, AUDIT]
     RolePermissionEntry:
       type: object
       required: [roleId, module, action, allowed]

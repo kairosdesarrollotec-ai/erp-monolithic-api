@@ -408,5 +408,41 @@ describe('CompleteDeliveryHandler', () => {
       await expect(run(deps)).rejects.toThrow(ExpectedEndDateRequiredError);
       expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
     });
+
+    it('TAREA 4: con garantia requerida y sin pago registrado -> rechaza con 422 GUARANTEE_PAYMENT_REQUIRED', async () => {
+      const deps = buildDeps();
+      deps.rentals.findById.mockResolvedValue({
+        ...fakeRental,
+        contract: { id: 'c1', rentalId: 'rent-1', templateId: null, documentRef: 'doc', status: 'SIGNED', signedAt: new Date(), depositRequired: true, createdAt: new Date() },
+        deposit: { id: 'd1', rentalId: 'rent-1', originalAmount: '500.00', currency: 'PEN', status: 'HELD', reservationCreditAmount: '0.00', payment: null, createdAt: new Date() },
+      });
+      await expect(run(deps)).rejects.toMatchObject({
+        response: { code: 'GUARANTEE_PAYMENT_REQUIRED' },
+        status: 422,
+      });
+      expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
+    });
+
+    it('TAREA 4: con garantia pagada y pago de alquiler pendiente -> entrega con exito (el pago de alquiler no bloquea)', async () => {
+      const deps = buildDeps();
+      deps.rentals.findById.mockResolvedValue({
+        ...fakeRental,
+        contract: { id: 'c1', rentalId: 'rent-1', templateId: null, documentRef: 'doc', status: 'SIGNED', signedAt: new Date(), depositRequired: true, createdAt: new Date() },
+        deposit: {
+          id: 'd1',
+          rentalId: 'rent-1',
+          originalAmount: '500.00',
+          currency: 'PEN',
+          status: 'HELD',
+          reservationCreditAmount: '0.00',
+          payment: { amount: '500.00', method: 'EFECTIVO', operationNumber: '123', payerName: 'Juan', payerDocumentNumber: null, payerIsExternalAgent: false, externalAgentVerifiedBy: null, voucherDocumentId: null, registeredBy: 'u' },
+          createdAt: new Date(),
+        },
+        payments: [], // Sin pago de alquiler
+      });
+      const res = await run(deps);
+      expect(res.status).toBe('ACTIVE');
+      expect(deps.rentals.completeDelivery).toHaveBeenCalled();
+    });
   });
 });

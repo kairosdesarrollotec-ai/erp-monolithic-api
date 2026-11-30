@@ -1,11 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
-import { BiometricVerificationRequiredError, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  BiometricVerificationRequiredError,
+  IdentityVerificationRequiredError,
+} from '../../domain/rental-errors';
+import { assertStepStatusAllowed, STEP3_ALLOWED_STATUSES } from '../../domain/rental-step-reversion';
 import { evaluateNotaryMatrix, NotaryEvaluationOutput } from '../policies/notary-matrix-policy';
 import { depositMultiplierFor, requiredGuarantee, RequiredGuarantee } from '../../domain/guarantee-requirement';
 import { EvaluateNotaryCommand } from './evaluate-notary.command';
@@ -63,13 +67,35 @@ export class EvaluateNotaryHandler {
     if (!existing) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    if (existing.status !== 'NOTARY_EVALUATION') {
-      throw new RentalStateConflictError('evaluar notaría en', existing.status);
-    }
+    assertStepStatusAllowed(existing.status, STEP3_ALLOWED_STATUSES, 'evaluar notaría en');
 
     // A-01: la casilla de biometria favorable es obligatoria para evaluar (antes se evaluaba sin marcarla).
     if (command.biometricVerified !== true) {
       throw new BiometricVerificationRequiredError();
+    }
+
+    // Tarea 2 / Punto 1 (Ola 2): verificación de identidad RENIEC unificada en la evaluación notarial.
+    const reniecException = command.reniecExceptionReason?.trim();
+    if (reniecException && !command.reniecVerified) {
+      const canException = await this.matrixAuth.isAllowed(
+        context.organizationId,
+        context.roleId,
+        'RENTAL',
+        'APPROVE_NOTARY_EXCEPTION',
+        {
+          companyId: context.companyId,
+          branchId: context.branchId,
+        },
+      );
+      if (!canException) {
+        throw new ForbiddenException({
+          code: 'RENIEC_EXCEPTION_FORBIDDEN',
+          detail: 'Solo Gerencia puede exceptuar la verificacion de RENIEC.',
+        });
+      }
+    }
+    if (!command.reniecVerified && !reniecException) {
+      throw new IdentityVerificationRequiredError(['RENIEC']);
     }
 
     const vehicle = await this.rentals.findVehicleById(existing.vehicleId);
@@ -109,6 +135,11 @@ export class EvaluateNotaryHandler {
           biometricVerified,
           biometricVerifiedBy: biometricVerified ? command.firebaseUid : undefined,
           previousRentalsCount,
+          reniecVerified: command.reniecVerified === true,
+          reniecVerifiedBy: command.reniecVerified ? command.firebaseUid : null,
+          reniecVerifiedAt: new Date(),
+          reniecExceptionReason: reniecException || null,
+          reniecExceptionApprovedBy: reniecException ? command.firebaseUid : null,
         },
         tx,
       );
@@ -122,6 +153,10 @@ export class EvaluateNotaryHandler {
         vehicleThirdPathEligible: thirdPathEligible,
         depositMultiplier: evaluation.depositMultiplier,
         requiresApproval: policy.requiresApproval,
+        reniecVerified: command.reniecVerified === true,
+        reniecVerifiedBy: command.reniecVerified ? command.firebaseUid : null,
+        reniecExceptionReason: reniecException || undefined,
+        reniecExceptionApprovedBy: reniecException ? command.firebaseUid : undefined,
       };
 
       // Con aprobacion pendiente (THIRD_PATH_ELIGIBLE / MANUAL_REVIEW) el alquiler sigue en NOTARY_EVALUATION hasta que
@@ -140,14 +175,17 @@ export class EvaluateNotaryHandler {
         return existing;
       }
 
-      const transitioned = await this.rentals.transitionStatus(
-        existing.id,
-        scope,
-        'CONTRACTING',
-        command.expectedVersion,
-        command.firebaseUid,
-        tx,
-      );
+      let transitioned = existing;
+      if (existing.status === 'NOTARY_EVALUATION') {
+        transitioned = await this.rentals.transitionStatus(
+          existing.id,
+          scope,
+          'CONTRACTING',
+          command.expectedVersion,
+          command.firebaseUid,
+          tx,
+        );
+      }
 
       await this.auditRepository.recordRentalEvent(
         {
@@ -155,7 +193,12 @@ export class EvaluateNotaryHandler {
           actorUserId: command.firebaseUid,
           rentalId: existing.id,
           action: 'NOTARY_EVALUATED_AUTOMATIC',
-          changes,
+          changes: {
+            ...changes,
+            fromStatus: existing.status,
+            toStatus: transitioned.status,
+            reSaved: existing.status !== 'NOTARY_EVALUATION',
+          },
         },
         tx,
       );

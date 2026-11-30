@@ -7,6 +7,13 @@ import { PrismaInquiryRepository } from '../../src/modules/inquiries/infrastruct
 import { PrismaReservationRepository } from '../../src/modules/reservations/infrastructure/persistence/prisma-reservation.repository';
 import { ConvertToReservationHandler } from '../../src/modules/inquiries/application/commands/convert-to-reservation.handler';
 import { ConvertToReservationCommand } from '../../src/modules/inquiries/application/commands/convert-to-reservation.command';
+import { UpdateInquiryHandler } from '../../src/modules/inquiries/application/commands/update-inquiry.handler';
+import { UpdateInquiryCommand } from '../../src/modules/inquiries/application/commands/update-inquiry.command';
+import {
+  InquiryCustomerRedError,
+  InquiryNotTransitionableError,
+  InquiryVersionConflictError,
+} from '../../src/modules/inquiries/domain/inquiry-errors';
 import { PrismaOutboxEventRepository } from '../../src/modules/outbox/infrastructure/persistence/prisma-outbox-event.repository';
 import { ProvisionalQuotingGuard } from '../../src/modules/inquiries/application/services/provisional-quoting.guard';
 import { WorkContextAuthorizationService } from '../../src/modules/users/application/services/work-context-authorization.service';
@@ -75,6 +82,26 @@ describe('Consulta -> Reserva (Postgres real)', () => {
       new PrismaReservationDepositPolicyRepository(prisma as unknown as PrismaService),
       matrixAuth,
       availabilityService,
+    );
+  }
+
+  function buildUpdateHandler() {
+    const workContext = {
+      authorize: async () => ({
+        organizationId: org,
+        companyId: company,
+        branchId: branch,
+        roleId: roleIds.get('FRONT_OFFICE')!,
+        roleName: 'FRONT_OFFICE',
+        roleKey: 'FRONT_OFFICE' as const,
+      }),
+    } as unknown as WorkContextAuthorizationService;
+    const matrixRepo = new PrismaRolePermissionMatrixRepository(prisma as unknown as PrismaService);
+    const matrixAuth = new MatrixAuthorizationService(matrixRepo);
+    return new UpdateInquiryHandler(
+      new PrismaInquiryRepository(prisma as unknown as PrismaService),
+      workContext,
+      matrixAuth,
     );
   }
 
@@ -267,5 +294,261 @@ describe('Consulta -> Reserva (Postgres real)', () => {
     expect(completed.status).toBe('REGISTRADA');
     expect(completed.customerId).toBe(customer.id);
     expect(completed.quickCompletedAt).not.toBeNull();
+  });
+
+  describe('T11 — Editar consulta (UpdateInquiry en Postgres real)', () => {
+    it('permite editar consulta en SOLO_PRECIO actualizando destino, dias y asociando cliente', async () => {
+      const handler = buildUpdateHandler();
+      const quickInquiry = await prisma.inquiry.create({
+        data: {
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          channel: 'WHATSAPP',
+          contactPhone: '+51999111222',
+          touristUse: true,
+          status: 'SOLO_PRECIO',
+          version: 1,
+          createdBy: 'uid-integration',
+        },
+      });
+
+      const newCustomer = await prisma.customer.create({
+        data: {
+          organizationId: org,
+          operatingCompanyId: company,
+          fullName: 'Maria Lopez',
+          documentType: 'DNI',
+          documentNumber: '87654321',
+          nationality: 'PERUANO',
+          phone: '+51999111222',
+          status: 'VERDE',
+        },
+      });
+
+      const updated = await handler.execute(
+        new UpdateInquiryCommand(
+          quickInquiry.id,
+          'uid-integration',
+          company,
+          branch,
+          1,
+          { destination: 'Arequipa Colca', estimatedDays: 5, touristUse: true },
+          'WHATSAPP',
+          newCustomer.id,
+        ),
+      );
+
+      expect(updated.id).toBe(quickInquiry.id);
+      expect(updated.destination).toBe('Arequipa Colca');
+      expect(updated.estimatedDays).toBe(5);
+      expect(updated.customerId).toBe(newCustomer.id);
+      expect(updated.version).toBe(2);
+
+      const inDb = await prisma.inquiry.findUnique({
+        where: { id: quickInquiry.id },
+        include: { interactions: true },
+      });
+      expect(inDb?.destination).toBe('Arequipa Colca');
+      expect(inDb?.interactions.some((i) => i.note === 'Consulta modificada')).toBe(true);
+    });
+
+    it('permite editar consulta en REGISTRADA actualizando fechas, tamano de grupo y trocha', async () => {
+      const handler = buildUpdateHandler();
+      const inq = await prisma.inquiry.create({
+        data: {
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          customerId: customer,
+          channel: 'WEB',
+          touristUse: true,
+          destination: 'Valle Sagrado',
+          estimatedDays: 3,
+          status: 'REGISTRADA',
+          version: 1,
+          createdBy: 'uid-integration',
+        },
+      });
+
+      const startDate = new Date('2026-12-10T00:00:00.000Z');
+      const updated = await handler.execute(
+        new UpdateInquiryCommand(
+          inq.id,
+          'uid-integration',
+          company,
+          branch,
+          1,
+          {
+            travelStartDate: startDate,
+            partySize: 4,
+            isDirtRoad: true,
+          },
+        ),
+      );
+
+      expect(updated.partySize).toBe(4);
+      expect(updated.isDirtRoad).toBe(true);
+      expect(updated.travelStartDate).toEqual(startDate);
+      expect(updated.version).toBe(2);
+    });
+
+    it('permite editar consulta en COTIZADA actualizando destino', async () => {
+      const handler = buildUpdateHandler();
+      const inqId = await quotedInquiry();
+      const existing = await prisma.inquiry.findUniqueOrThrow({ where: { id: inqId } });
+
+      const updated = await handler.execute(
+        new UpdateInquiryCommand(
+          inqId,
+          'uid-integration',
+          company,
+          branch,
+          existing.version,
+          { destination: 'Ollantaytambo Arqueologico' },
+        ),
+      );
+
+      expect(updated.destination).toBe('Ollantaytambo Arqueologico');
+      expect(updated.version).toBe(existing.version + 1);
+    });
+
+    it('rechaza edicion en estados terminales CONVERTIDA y CERRADA_SIN_CONVERSION', async () => {
+      const handler = buildUpdateHandler();
+      const closed = await prisma.inquiry.create({
+        data: {
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          customerId: customer,
+          destination: 'Destino',
+          estimatedDays: 2,
+          channel: 'WHATSAPP',
+          touristUse: true,
+          status: 'CERRADA_SIN_CONVERSION',
+          closedReason: 'SIN_USO_TURISTICO',
+          version: 1,
+          createdBy: 'uid-integration',
+        },
+      });
+
+      await expect(
+        handler.execute(
+          new UpdateInquiryCommand(
+            closed.id,
+            'uid-integration',
+            company,
+            branch,
+            1,
+            { destination: 'Cualquiera' },
+          ),
+        ),
+      ).rejects.toThrow(InquiryNotTransitionableError);
+
+      const converted = await prisma.inquiry.create({
+        data: {
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          customerId: customer,
+          destination: 'Destino',
+          estimatedDays: 2,
+          channel: 'WHATSAPP',
+          touristUse: true,
+          status: 'CONVERTIDA',
+          version: 1,
+          createdBy: 'uid-integration',
+        },
+      });
+
+      await expect(
+        handler.execute(
+          new UpdateInquiryCommand(
+            converted.id,
+            'uid-integration',
+            company,
+            branch,
+            1,
+            { destination: 'Cualquiera' },
+          ),
+        ),
+      ).rejects.toThrow(InquiryNotTransitionableError);
+    });
+
+    it('rechaza edicion si expectedVersion no coincide (conflicto optimista 412)', async () => {
+      const handler = buildUpdateHandler();
+      const inq = await prisma.inquiry.create({
+        data: {
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          customerId: customer,
+          destination: 'Machu Picchu',
+          estimatedDays: 4,
+          channel: 'WEB',
+          touristUse: true,
+          status: 'REGISTRADA',
+          version: 5,
+          createdBy: 'uid-integration',
+        },
+      });
+
+      await expect(
+        handler.execute(
+          new UpdateInquiryCommand(
+            inq.id,
+            'uid-integration',
+            company,
+            branch,
+            4, // version vieja
+            { destination: 'Machu Picchu' },
+          ),
+        ),
+      ).rejects.toThrow(InquiryVersionConflictError);
+    });
+
+    it('rechaza asociar un cliente en estado ROJO con InquiryCustomerRedError (422 CUSTOMER_BLOCKED)', async () => {
+      const handler = buildUpdateHandler();
+      const inq = await prisma.inquiry.create({
+        data: {
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          channel: 'WHATSAPP',
+          touristUse: true,
+          status: 'SOLO_PRECIO',
+          version: 1,
+          createdBy: 'uid-integration',
+        },
+      });
+
+      const redCustomer = await prisma.customer.create({
+        data: {
+          organizationId: org,
+          operatingCompanyId: company,
+          fullName: 'Cliente Bloqueado',
+          documentType: 'DNI',
+          documentNumber: '00001111',
+          nationality: 'PERUANO',
+          phone: '+51900000000',
+          status: 'ROJO',
+        },
+      });
+
+      await expect(
+        handler.execute(
+          new UpdateInquiryCommand(
+            inq.id,
+            'uid-integration',
+            company,
+            branch,
+            1,
+            undefined,
+            undefined,
+            redCustomer.id,
+          ),
+        ),
+      ).rejects.toThrow(InquiryCustomerRedError);
+    });
   });
 });

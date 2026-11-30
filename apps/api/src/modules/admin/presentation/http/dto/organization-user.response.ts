@@ -11,6 +11,7 @@ export class OrganizationUserResponse {
   role!: RoleRef;
   active!: boolean;
   mfaEnrolled!: boolean;
+  lastLoginAt!: string | null;
 }
 
 export class OrganizationUsersResponse {

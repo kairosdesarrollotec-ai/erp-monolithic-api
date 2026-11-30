@@ -72,7 +72,7 @@ export class RentalsEvidenceController {
     @Body() dto: RecordEvidenceDto,
   ): Promise<RentalEvidenceResponse> {
     const record = await this.recordEvidence.execute(
-      new RecordEvidenceCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, dto.type, dto.zone, dto.objectUrl),
+      new RecordEvidenceCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, dto.type, dto.zone, dto.objectUrl, dto.videoTag),
     );
     return {
       id: record.id,
@@ -80,6 +80,7 @@ export class RentalsEvidenceController {
       type: record.type,
       zone: record.zone,
       objectUrl: record.objectUrl,
+      videoTag: record.videoTag ?? null,
       uploadedBy: record.uploadedBy,
       uploadedAt: record.uploadedAt.toISOString(),
     };
@@ -101,6 +102,7 @@ export class RentalsEvidenceController {
       type: record.type,
       zone: record.zone,
       objectUrl: record.objectUrl,
+      videoTag: record.videoTag ?? null,
       uploadedBy: record.uploadedBy,
       uploadedAt: record.uploadedAt.toISOString(),
     }));

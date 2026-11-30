@@ -61,6 +61,7 @@ export interface InquirySummaryRecord extends InquirySnapshot {
   quickCompletedAt?: Date | null;
   createdAt: Date;
   createdBy: string;
+  createdByName?: string | null;
   version: number;
 }
 
@@ -86,6 +87,7 @@ export interface CreateInquiryInput {
   partySize?: number;
   isDirtRoad?: boolean;
   createdBy: string;
+  createdByName?: string | null;
 }
 
 export interface CreateQuickInquiryInput {
@@ -98,6 +100,7 @@ export interface CreateQuickInquiryInput {
   inquiryDetails: string;
   inquiryDate?: Date;
   createdBy: string;
+  createdByName?: string | null;
 }
 
 export interface CompleteQuickInquiryInput extends InquiryScope {
@@ -111,6 +114,22 @@ export interface CompleteQuickInquiryInput extends InquiryScope {
   partySize?: number | null;
   isDirtRoad?: boolean;
   quickCompletedAt: Date;
+}
+
+export interface UpdateInquiryInput extends InquiryScope {
+  id: string;
+  expectedVersion?: number;
+  channel?: InquiryChannel;
+  customerId?: string;
+  touristUse?: boolean;
+  destination?: string;
+  estimatedDays?: number;
+  travelStartDate?: Date | null;
+  partySize?: number | null;
+  isDirtRoad?: boolean;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  inquiryDetails?: string | null;
 }
 
 /**
@@ -128,6 +147,7 @@ export interface ListInquiriesFilter extends InquiryScope {
   customerId?: string;
   channel?: InquiryChannel;
   status?: InquiryStatus;
+  createdBy?: string;
   createdFrom?: Date;
   createdTo?: Date;
   /**
@@ -214,6 +234,7 @@ export abstract class InquiryRepositoryPort {
   abstract create(input: CreateInquiryInput): Promise<InquiryRecord>;
   abstract createQuick(input: CreateQuickInquiryInput): Promise<InquiryRecord>;
   abstract completeQuick(input: CompleteQuickInquiryInput): Promise<InquiryRecord>;
+  abstract update(input: UpdateInquiryInput): Promise<InquiryRecord>;
   abstract findById(id: string, scope: InquiryScope, tx?: Prisma.TransactionClient): Promise<InquiryRecord | null>;
   abstract list(filter: ListInquiriesFilter): Promise<InquirySummaryRecord[]>;
 

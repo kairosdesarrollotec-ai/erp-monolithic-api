@@ -28,6 +28,11 @@ export class PrismaRentalNotaryContractPersistence {
         biometricVerified: input.biometricVerified ?? false,
         biometricVerifiedBy: input.biometricVerifiedBy,
         previousRentalsCount: input.previousRentalsCount,
+        reniecVerified: input.reniecVerified ?? null,
+        reniecVerifiedBy: input.reniecVerifiedBy ?? null,
+        reniecVerifiedAt: input.reniecVerifiedAt ?? null,
+        reniecExceptionReason: input.reniecExceptionReason ?? null,
+        reniecExceptionApprovedBy: input.reniecExceptionApprovedBy ?? null,
       },
       update: {
         policyVersion: input.policyVersion,
@@ -39,6 +44,11 @@ export class PrismaRentalNotaryContractPersistence {
         biometricVerified: input.biometricVerified ?? false,
         biometricVerifiedBy: input.biometricVerifiedBy ?? null,
         previousRentalsCount: input.previousRentalsCount,
+        reniecVerified: input.reniecVerified ?? null,
+        reniecVerifiedBy: input.reniecVerifiedBy ?? null,
+        reniecVerifiedAt: input.reniecVerifiedAt ?? null,
+        reniecExceptionReason: input.reniecExceptionReason ?? null,
+        reniecExceptionApprovedBy: input.reniecExceptionApprovedBy ?? null,
       },
     });
   }
@@ -116,6 +126,9 @@ export class PrismaRentalNotaryContractPersistence {
           externalAgentVerifiedBy: payment.externalAgentVerifiedBy ?? null,
           paymentVoucherDocumentId: payment.voucherDocumentId ?? null,
           paymentRegisteredBy: payment.registeredBy,
+          destinationBankAccountId: payment.destinationBankAccountId ?? null,
+          destinationBankName: payment.destinationBankName?.trim() || null,
+          destinationAccountNumber: payment.destinationAccountNumber?.trim() || null,
         }
       : {};
 
@@ -139,5 +152,32 @@ export class PrismaRentalNotaryContractPersistence {
         ...paymentData,
       },
     });
+
+    if (input.rentPayment) {
+      await client.rentalPayment.create({
+        data: {
+          rentalId: input.rentalId,
+          amount: new Prisma.Decimal(input.rentPayment.amount),
+          currency: input.rentPayment.currency ?? 'PEN',
+          method: input.rentPayment.method,
+          operationNumber: input.rentPayment.operationNumber?.trim() || null,
+          payerName: input.rentPayment.payerName?.trim() || null,
+          payerDocumentNumber: input.rentPayment.payerDocumentNumber?.trim() || null,
+          destinationBankAccountId: input.rentPayment.destinationBankAccountId ?? null,
+          destinationBankName: input.rentPayment.destinationBankName?.trim() || null,
+          destinationAccountNumber: input.rentPayment.destinationAccountNumber?.trim() || null,
+          voucherDocumentId: input.rentPayment.voucherDocumentId ?? null,
+          status: 'PAID',
+          registeredBy: input.rentPayment.registeredBy,
+        },
+      });
+    }
+
+    if (input.reservationCreditTarget) {
+      await client.rental.update({
+        where: { id: input.rentalId },
+        data: { reservationCreditTarget: input.reservationCreditTarget },
+      });
+    }
   }
 }

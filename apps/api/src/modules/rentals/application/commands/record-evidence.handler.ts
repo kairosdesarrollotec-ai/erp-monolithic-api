@@ -3,7 +3,7 @@ import { RentalEvidenceRecord, RentalEvidenceRepositoryPort } from '../ports/ren
 import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
-import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../domain/alcohol-test-result';
+import { isStep2EvidenceZone } from '../../domain/alcohol-test-result';
 import { EvidenceVideoLimitReachedError, MAX_EVIDENCE_VIDEOS, RentalStateConflictError } from '../../domain/rental-errors';
 import { RecordEvidenceCommand } from './record-evidence.command';
 import { isTrustedObjectUrl } from '../../../../common/storage/local-dev-storage';
@@ -49,8 +49,9 @@ export class RecordEvidenceHandler {
     if (!rental) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    // La foto del alcolimetro se sube en VALIDATION (antes de registrar el resultado); el resto, en PENDING_DELIVERY.
-    const allowedStatus = command.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE ? 'VALIDATION' : 'PENDING_DELIVERY';
+    // Evidencias de paso 2 (ALCOHOL_TEST y MTC) se suben en VALIDATION; el resto, en PENDING_DELIVERY.
+    const isStep2 = isStep2EvidenceZone(command.zone);
+    const allowedStatus = isStep2 ? 'VALIDATION' : 'PENDING_DELIVERY';
     if (rental.status !== allowedStatus) {
       throw new RentalStateConflictError('registrar evidencia de entrega en', rental.status);
     }
@@ -62,7 +63,8 @@ export class RecordEvidenceHandler {
       return existing;
     }
 
-    if (command.type === 'VIDEO') {
+    // Punto 8: los videos de paso 2 (alcoholímetro) no consumen el tope de carrocería/interior.
+    if (command.type === 'VIDEO' && !isStep2) {
       const counts = await this.evidence.countByType(command.rentalId, scope);
       if (counts.videos >= MAX_EVIDENCE_VIDEOS) {
         throw new EvidenceVideoLimitReachedError();
@@ -75,6 +77,7 @@ export class RecordEvidenceHandler {
       type: command.type,
       zone: command.zone,
       objectUrl: command.objectUrl,
+      videoTag: command.videoTag,
       uploadedBy: command.firebaseUid,
     });
   }

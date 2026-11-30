@@ -2,7 +2,10 @@ import { InvalidReservationCancelReasonError, ReservationCancelNoteRequiredError
 
 export const RESERVATION_CANCEL_NOTE_MIN_LENGTH = 5;
 
-export function assertReservationCancelNote(note: string | undefined): void {
+export function assertReservationCancelNote(note: string | undefined, reason?: ReservationCancelReason): void {
+  if (reason === 'NO_SHOW' && (note == null || note.trim().length === 0)) {
+    return;
+  }
   if ((note ?? '').trim().length < RESERVATION_CANCEL_NOTE_MIN_LENGTH) {
     throw new ReservationCancelNoteRequiredError();
   }

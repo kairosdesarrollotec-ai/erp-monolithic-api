@@ -57,6 +57,68 @@ describe('ListVehicleOperationalRecordsHandler (R5 / C1)', () => {
     expect(result.items[0].detail).toBe('Faro delantero roto');
   });
 
+  it('filters by observationStatus and severityGrade (T6)', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const records = [
+      {
+        id: 'rec-rio-1',
+        vehicleId: 'veh-1',
+        formatType: 'FORMATO_05_RIO',
+        processType: 'RENTAL',
+        processId: 'rent-100',
+        odometerKm: 50000,
+        fuelLevelLines: 8,
+        data: {},
+        observations: 'Abolladura leve',
+        observationStatus: 'PENDIENTE',
+        severityGrade: 'LEVE',
+        subsanacionAction: null,
+        subsanatedBy: null,
+        subsanatedByName: null,
+        subsanatedAt: null,
+        performedBy: 'Inspector',
+        performedAt: new Date('2026-10-23T10:00:00Z'),
+        createdAt: new Date('2026-10-23T10:00:00Z'),
+      },
+    ];
+
+    const findManyMock = jest.fn().mockResolvedValue(records);
+    const countMock = jest.fn().mockResolvedValue(1);
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1' }),
+      },
+      vehicleOperationalRecord: {
+        findMany: findManyMock,
+        count: countMock,
+      },
+    } as any;
+
+    const handler = new ListVehicleOperationalRecordsHandler(access, prisma);
+    const result = await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_05_RIO',
+      observationStatus: 'PENDIENTE',
+      severityGrade: 'LEVE',
+    });
+
+    expect(result.total).toBe(1);
+    expect(result.items[0].severityGrade).toBe('LEVE');
+    expect(result.items[0].observationStatus).toBe('PENDIENTE');
+    expect(findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          formatType: 'FORMATO_05_RIO',
+          observationStatus: 'PENDIENTE',
+          severityGrade: 'LEVE',
+        }),
+      }),
+    );
+  });
+
   it('expone detail derivado para RLV y Mantenimiento sin observaciones', async () => {
     const { access } = buildFleetAccessService('CAMPO');
     const base = {

@@ -133,6 +133,7 @@ paths:
             obligatoria (TR-05/RES-01 nunca operan sin una sede concreta
             seleccionada).
         - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/ReservationStatus' } }
+        - { name: createdBy, in: query, required: false, schema: { type: string }, description: 'Filtro por responsable (exige AUDIT.VIEW_ACTORS)' }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: cursorCreatedAt, in: query, required: false, schema: { type: string, format: date-time }, description: 'Junto con cursorId, continua la pagina anterior' }
         - { name: cursorId, in: query, required: false, schema: { type: string, format: uuid } }
@@ -528,6 +529,26 @@ paths:
         '403': { description: No autorizado }
         '404': { description: Reserva no encontrada }
 
+  /reservations/{id}/timeline:
+    get:
+      operationId: getReservationTimeline
+      summary: Línea de tiempo cronológica de acciones sobre la reserva (exige AUDIT.VIEW_ACTORS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Línea de tiempo de la reserva
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityTimelineResponse' }
+        '403': { description: 'ROLE_NOT_ALLOWED - exige permiso AUDIT.VIEW_ACTORS' }
+        '404': { description: 'RESERVATION_NOT_FOUND' }
+
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: 'Firebase ID token' }
@@ -588,10 +609,10 @@ components:
       allOf:
         - { $ref: '#/components/schemas/CommandScopeRequest' }
         - type: object
-          required: [reason, note]
+          required: [reason]
           properties:
             reason: { type: string, enum: [CUSTOMER_REQUESTED_CHANGE, NO_SHOW] }
-            note: { type: string, minLength: 5, description: 'Motivo escrito obligatorio (CR-06). Sin el: 400 RESERVATION_CANCEL_NOTE_REQUIRED.' }
+            note: { type: string, minLength: 5, description: 'Motivo escrito obligatorio para CUSTOMER_REQUESTED_CHANGE (CR-06); opcional para NO_SHOW.' }
     FlagVehicleSaleRequest:
       allOf:
         - { $ref: '#/components/schemas/CommandScopeRequest' }
@@ -654,7 +675,7 @@ components:
 
     ReservationResponse:
       type: object
-      required: [id, status, channelMode, version, customer, vehicle, vehicleWarnings, startAt, endAt, requiredPayment, requirements, createdAt, startDatePassed]
+      required: [id, status, channelMode, version, customer, vehicle, vehicleWarnings, startAt, endAt, requiredPayment, requirements, createdAt, createdBy, createdByName, startDatePassed]
       properties:
         id: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/ReservationStatus' }
@@ -705,6 +726,8 @@ components:
             - { $ref: '#/components/schemas/ReservationPayment' }
         confirmedAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
+        createdBy: { type: string }
+        createdByName: { type: [string, 'null'] }
         startDatePassed: { type: boolean, description: 'RES-08: true si now >= startAt. El no-show no se marca solo (pendiente de Fiorella).' }
         saleResolution:
           description: 'RES-07: ultima resolucion por venta del vehiculo. Solo GET /reservations/{id} la incluye (null = nunca hubo venta); las demas respuestas la omiten.'
@@ -874,4 +897,29 @@ components:
         notes: { type: string, nullable: true }
         registeredBy: { type: string }
         createdAt: { type: string, format: date-time }
+
+    TimelineItemResponse:
+      type: object
+      required: [id, action, rawAction, actorUserId, actorName, occurredAt]
+      properties:
+        id: { type: string }
+        action: { type: string }
+        rawAction: { type: string }
+        actorUserId: { type: [string, 'null'] }
+        actorName: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+        details: { type: [object, 'null'], additionalProperties: true }
+    EntityTimelineResponse:
+      type: object
+      required: [entityType, entityId, total, startedAt, completedAt, durationMinutes, items]
+      properties:
+        entityType: { type: string }
+        entityId: { type: string }
+        total: { type: integer }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        durationMinutes: { type: [integer, 'null'] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineItemResponse' }
 

@@ -129,6 +129,24 @@ describe('RequestEvidenceUploadSessionHandler', () => {
       expect(storage.generateSignedUploadUrl).toHaveBeenCalledWith(expect.objectContaining({ zone: 'ALCOHOL_TEST' }));
     });
 
+    it('Punto 8 / T3: el video del alcolimetro se sube en VALIDATION y no lo bloquea el tope de 3 videos de entrega', async () => {
+      const storage = buildStoragePort();
+      const handler = new RequestEvidenceUploadSessionHandler(storage as any, buildRentalsPort('VALIDATION') as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo(3) as any);
+      await expect(
+        handler.execute(new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'ALCOHOL_TEST' as any, 'video/mp4', 5_000_000)),
+      ).resolves.toBeDefined();
+      expect(storage.generateSignedUploadUrl).toHaveBeenCalledWith(expect.objectContaining({ zone: 'ALCOHOL_TEST', type: 'VIDEO' }));
+    });
+
+    it('T3: la zona MTC se sube en VALIDATION', async () => {
+      const storage = buildStoragePort();
+      const handler = new RequestEvidenceUploadSessionHandler(storage as any, buildRentalsPort('VALIDATION') as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo() as any);
+      await expect(
+        handler.execute(new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'MTC' as any, 'image/jpeg', 1_000_000)),
+      ).resolves.toBeDefined();
+      expect(storage.generateSignedUploadUrl).toHaveBeenCalledWith(expect.objectContaining({ zone: 'MTC' }));
+    });
+
     it('la foto del alcolimetro no se sube en PENDING_DELIVERY y una zona normal no se sube en VALIDATION', async () => {
       const h1 = new RequestEvidenceUploadSessionHandler(buildStoragePort() as any, buildRentalsPort('PENDING_DELIVERY') as any, buildWorkContext() as any, buildMatrixAuth() as any, buildEvidenceRepo() as any);
       await expect(h1.execute(photoCmd('ALCOHOL_TEST'))).rejects.toThrow(RentalStateConflictError);

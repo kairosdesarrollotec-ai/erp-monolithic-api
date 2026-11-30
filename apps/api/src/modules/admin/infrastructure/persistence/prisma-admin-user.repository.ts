@@ -169,4 +169,83 @@ export class PrismaAdminUserRepository implements AdminUserRepositoryPort {
       branches: company.branches.map((branch) => ({ branchId: branch.id, branchName: branch.name })),
     }));
   }
+
+  async findLastLoginByUids(
+    uids: string[],
+    emailsByUid?: Record<string, string | null>,
+  ): Promise<Record<string, Date | null>> {
+    if (uids.length === 0) return {};
+    const result: Record<string, Date | null> = {};
+    for (const uid of uids) {
+      result[uid] = null;
+    }
+
+    // 1. Buscar en user_sessions (rastreo de sesiones del servidor)
+    const sessions = await this.prisma.userSession.findMany({
+      where: { userId: { in: uids } },
+      orderBy: { startedAt: 'desc' },
+      distinct: ['userId'],
+      select: { userId: true, startedAt: true },
+    });
+    for (const session of sessions) {
+      result[session.userId] = session.startedAt;
+    }
+
+    // 2. Para uids sin sesión, consultar eventos de auditoría (SESSION_STARTED o LOGIN_ATTEMPT con outcome SUCCESS)
+    const missingUids = uids.filter((uid) => !result[uid]);
+    if (missingUids.length === 0) return result;
+
+    const emailToUid = new Map<string, string>();
+    const emails: string[] = [];
+    if (emailsByUid) {
+      for (const [uid, email] of Object.entries(emailsByUid)) {
+        if (email && missingUids.includes(uid)) {
+          const normalized = email.trim().toLowerCase();
+          emailToUid.set(normalized, uid);
+          emails.push(email.trim());
+        }
+      }
+    }
+
+    const orConditions: Prisma.AuditEventWhereInput[] = [
+      { actorUserId: { in: missingUids }, action: { in: ['SESSION_STARTED', 'LOGIN_ATTEMPT'] } },
+    ];
+    if (emails.length > 0) {
+      orConditions.push({
+        entityType: 'auth',
+        entityId: { in: emails },
+        action: 'LOGIN_ATTEMPT',
+      });
+    }
+
+    const auditEvents = await this.prisma.auditEvent.findMany({
+      where: {
+        OR: orConditions,
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { actorUserId: true, entityType: true, entityId: true, action: true, changes: true, createdAt: true },
+    });
+
+    for (const event of auditEvents) {
+      let targetUid: string | null = null;
+      if (event.actorUserId && missingUids.includes(event.actorUserId)) {
+        targetUid = event.actorUserId;
+      } else if (event.entityType === 'auth' && event.entityId && emailToUid.has(event.entityId.toLowerCase())) {
+        targetUid = emailToUid.get(event.entityId.toLowerCase())!;
+      }
+
+      if (!targetUid || result[targetUid]) continue;
+
+      if (event.action === 'SESSION_STARTED') {
+        result[targetUid] = event.createdAt;
+      } else if (event.action === 'LOGIN_ATTEMPT') {
+        const outcome = (event.changes as { outcome?: string } | null)?.outcome;
+        if (outcome === 'SUCCESS') {
+          result[targetUid] = event.createdAt;
+        }
+      }
+    }
+
+    return result;
+  }
 }

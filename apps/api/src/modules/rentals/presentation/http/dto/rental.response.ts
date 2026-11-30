@@ -182,6 +182,7 @@ export interface RentalResponse {
   alcoholTestResult: AlcoholTestResult | null;
   createdAt: string;
   createdBy: string;
+  createdByName?: string | null;
   updatedAt: string;
   updatedBy: string;
   version: number;

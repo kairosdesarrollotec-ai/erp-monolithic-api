@@ -10,6 +10,8 @@ import { isLocalDevStorageEnabled, localDevUploadTarget } from '../../../../comm
 const EXTENSION_BY_CONTENT_TYPE: Record<RentalEvidenceContentType, string> = {
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
+  'image/png': 'png',
+  'application/pdf': 'pdf',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
 };

@@ -42,6 +42,7 @@ export function toVehicleResponse(vehicle: FleetVehicle | FleetVehicleWithAvaila
     ratePlus: vehicle.ratePlus ?? null,
     rateLibre: vehicle.rateLibre ?? null,
     fuelPenaltyPerLine: vehicle.fuelPenaltyPerLine ?? null,
+    fuelLevelLinesCapacity: vehicle.fuelLevelLinesCapacity ?? null,
     operationalAvailable,
     operationalBlockReason,
     blockingIncidentId,

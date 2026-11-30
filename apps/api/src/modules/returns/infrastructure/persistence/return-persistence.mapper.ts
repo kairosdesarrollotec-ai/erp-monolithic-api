@@ -153,6 +153,7 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
     notes: row.notes,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
+    createdByName: row.createdByName ?? null,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
     version: row.version,

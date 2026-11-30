@@ -21,6 +21,10 @@ export interface VehicleOperationalRecordResult {
   /** Texto de detalle derivado (observaciones o datos del formato); null si no hay. */
   detail: string | null;
   observationStatus?: string | null;
+  severityGrade?: string | null;
+  sourceFormatType?: string | null;
+  sourceRecordId?: string | null;
+  sourceZone?: string | null;
   subsanacionAction?: string | null;
   subsanatedBy?: string | null;
   subsanatedByName?: string | null;
@@ -28,6 +32,102 @@ export interface VehicleOperationalRecordResult {
   performedBy: string;
   performedAt: Date;
   createdAt: Date;
+  documentUrl?: string | null;
+}
+
+interface BadConditionFinding {
+  zone: string;
+  itemKey?: string;
+  observation: string;
+}
+
+const FIV_ITEM_ZONE_MAP: Record<string, string> = {
+  fiv_puertas_capo_cajuela: 'EXTERIORES',
+  fiv_pintura_detalles: 'EXTERIORES',
+  fiv_faros_luces: 'EXTERIORES',
+  fiv_vidrios_faros: 'EXTERIORES',
+  fiv_parabrisas: 'EXTERIORES',
+  fiv_limpiaparabrisas: 'EXTERIORES',
+  fiv_llantas_estado: 'EXTERIORES',
+  fiv_presion_llantas: 'EXTERIORES',
+  fiv_llanta_repuesto_equipo: 'EXTERIORES',
+  fiv_retrovisores: 'EXTERIORES',
+  fiv_limpieza_interior: 'LIMPIEZA',
+  fiv_limpieza_exterior: 'LIMPIEZA',
+  fiv_kit_emergencia_presencia: 'KIT',
+  fiv_motor_aceite: 'MOTOR_MECANICA',
+  fiv_fugas_fluidos: 'MOTOR_MECANICA',
+  fiv_bateria_fijacion_bornes: 'MOTOR_MECANICA',
+  fiv_bateria_codigo: 'MOTOR_MECANICA',
+  fiv_refrigerante_nivel: 'MOTOR_MECANICA',
+  fiv_agua_limpiaparabrisas: 'MOTOR_MECANICA',
+  fiv_asientos_estado: 'INTERIOR',
+  fiv_cinturones_seguridad: 'INTERIOR',
+  fiv_tablero_indicadores: 'INTERIOR',
+  fiv_controles_volante: 'INTERIOR',
+  fiv_climatizacion: 'INTERIOR',
+  fiv_radio_sonido: 'INTERIOR',
+  fiv_vidrios_electricos: 'INTERIOR',
+  fiv_chasis_fugas: 'PARTE_BAJA',
+  fiv_chasis_danos: 'PARTE_BAJA',
+  fiv_chasis_cables_flojos: 'PARTE_BAJA',
+  fiv_placas_coincidencia: 'DOCUMENTACION_LEGAL',
+  fiv_tarjeta_propiedad: 'DOCUMENTACION_LEGAL',
+  fiv_revision_tecnica_vigente: 'DOCUMENTACION_LEGAL',
+  fiv_soat_vigente: 'DOCUMENTACION_LEGAL',
+  fiv_prueba_movimiento: 'PRUEBA_CONDUCCION',
+  fiv_arranque_motor: 'PRUEBA_CONDUCCION',
+  fiv_desempeno_frenos: 'PRUEBA_CONDUCCION',
+  fiv_rendimiento_motor: 'PRUEBA_CONDUCCION',
+  fiv_direccion_alineacion: 'PRUEBA_CONDUCCION',
+  fiv_suspension_ruidos: 'PRUEBA_CONDUCCION',
+};
+
+function extractBadConditionObservations(
+  formatType: string,
+  data: Record<string, unknown>,
+  topObservations?: string | null,
+): BadConditionFinding[] {
+  const findings: BadConditionFinding[] = [];
+  const zoneObs = (data.zoneObservations ?? data.observacionesPorZona ?? {}) as Record<string, string>;
+  const itemObs = (data.itemObservations ?? data.observacionesPorItem ?? {}) as Record<string, string>;
+
+  if (formatType === 'FORMATO_02_FIV' || formatType === 'FORMATO_01_FIVI') {
+    const groupedByZone: Record<string, string[]> = {};
+    for (const [key, val] of Object.entries(data)) {
+      if (val === 'M') {
+        const zone = FIV_ITEM_ZONE_MAP[key] ?? 'EXTERIORES';
+        if (!groupedByZone[zone]) groupedByZone[zone] = [];
+        groupedByZone[zone].push(key);
+      }
+    }
+
+    for (const [zone, items] of Object.entries(groupedByZone)) {
+      const obs = zoneObs[zone] || topObservations || `Observación en zona ${zone} (${items.join(', ')})`;
+      if (obs && obs.trim()) {
+        findings.push({
+          zone,
+          itemKey: items.join(', '),
+          observation: obs.trim(),
+        });
+      }
+    }
+  } else if (formatType === 'FORMATO_08_FCKE') {
+    for (const [key, val] of Object.entries(data)) {
+      if (val === 'M') {
+        const obs = itemObs[key] || topObservations || `Implemento ${key} en mal estado`;
+        if (obs && obs.trim()) {
+          findings.push({
+            zone: 'KIT',
+            itemKey: key,
+            observation: obs.trim(),
+          });
+        }
+      }
+    }
+  }
+
+  return findings;
 }
 
 @Injectable()
@@ -73,11 +173,49 @@ export class RecordVehicleOperationalFormatHandler {
     const performedAt = command.performedAt ?? now;
 
     const isRio = command.formatType === 'FORMATO_05_RIO';
+    const isRnc = command.formatType === 'FORMATO_06_RNC';
     const rawData = (command.data ?? {}) as Record<string, unknown>;
     const rioDesc = (typeof rawData.descripcion === 'string' && rawData.descripcion.trim()) || null;
     const finalObservations = command.observations?.trim() || rioDesc || null;
 
+    if (isRnc) {
+      let hasFuelPhoto = Boolean(
+        rawData.fuelPhotoUrl ||
+          rawData.fuelLevelPhotoUrl ||
+          rawData.fotoCombustibleUrl ||
+          rawData.fotoNivelCombustibleUrl ||
+          rawData.fuelPhoto,
+      );
+      let hasOdometerPhoto = Boolean(
+        rawData.odometerPhotoUrl || rawData.fotoOdometroUrl || rawData.odometerPhoto,
+      );
+
+      if ((!hasFuelPhoto || !hasOdometerPhoto) && command.processType === 'RENTAL' && command.processId) {
+        const rentalEvidences = await this.prisma.rentalEvidence.findMany({
+          where: {
+            rentalId: command.processId,
+            type: 'PHOTO',
+            zone: { in: ['FUEL_LEVEL', 'ODOMETER'] },
+          },
+        });
+        if (!hasFuelPhoto && rentalEvidences.some((e) => e.zone === 'FUEL_LEVEL')) {
+          hasFuelPhoto = true;
+        }
+        if (!hasOdometerPhoto && rentalEvidences.some((e) => e.zone === 'ODOMETER')) {
+          hasOdometerPhoto = true;
+        }
+      }
+
+      if (!hasFuelPhoto || !hasOdometerPhoto) {
+        throw new BadRequestException({
+          code: 'FUEL_AND_ODOMETER_PHOTOS_REQUIRED',
+          detail: 'El registro de combustible (RNC) requiere fotos obligatorias de nivel de combustible y odómetro.',
+        });
+      }
+    }
+
     let observationStatus: string | null = null;
+    let severityGrade: string | null = null;
     const subsanatedBy: string | null = null;
     const subsanatedByName: string | null = null;
     const subsanatedAt: Date | null = null;
@@ -88,6 +226,7 @@ export class RecordVehicleOperationalFormatHandler {
       // Se ignora cualquier valor de data.subsanacion o campo de subsanación enviado al registrar.
       // La subsanación solo se hace mediante el comando SubsanateOperationalObservation con permisos GERENCIA/PLATFORM_ADMIN.
       observationStatus = 'PENDIENTE';
+      severityGrade = command.severityGrade ?? 'PENDIENTE_CLASIFICAR';
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -105,6 +244,7 @@ export class RecordVehicleOperationalFormatHandler {
           data: (command.data ?? {}) as Prisma.InputJsonValue,
           observations: finalObservations,
           observationStatus,
+          severityGrade,
           subsanatedBy,
           subsanatedByName,
           subsanatedAt,
@@ -113,6 +253,57 @@ export class RecordVehicleOperationalFormatHandler {
           performedAt,
         },
       });
+
+      // T6: Creación automática de FORMATO_05_RIO cuando hay ítems en M con observación
+      if (
+        command.formatType === 'FORMATO_01_FIVI' ||
+        command.formatType === 'FORMATO_02_FIV' ||
+        command.formatType === 'FORMATO_08_FCKE'
+      ) {
+        const findings = extractBadConditionObservations(command.formatType, rawData, finalObservations);
+        for (const finding of findings) {
+          const existingRio = tx.vehicleOperationalRecord.findFirst
+            ? await tx.vehicleOperationalRecord.findFirst({
+                where: {
+                  vehicleId: command.vehicleId,
+                  formatType: 'FORMATO_05_RIO',
+                  sourceRecordId: record.id,
+                  sourceZone: finding.zone,
+                },
+              })
+            : null;
+          if (!existingRio) {
+            await tx.vehicleOperationalRecord.create({
+              data: {
+                organizationId: scope.organizationId,
+                operatingCompanyId: scope.operatingCompanyId,
+                branchId: scope.branchId,
+                vehicleId: command.vehicleId,
+                formatType: 'FORMATO_05_RIO',
+                processType: command.processType ?? null,
+                processId: command.processId ?? null,
+                odometerKm: command.odometerKm ?? null,
+                fuelLevelLines: command.fuelLevelLines ?? null,
+                data: {
+                  autoCreated: true,
+                  sourceFormatType: command.formatType,
+                  sourceRecordId: record.id,
+                  sourceZone: finding.zone,
+                  sourceItem: finding.itemKey ?? null,
+                },
+                observations: finding.observation,
+                observationStatus: 'PENDIENTE',
+                severityGrade: 'PENDIENTE_CLASIFICAR',
+                sourceFormatType: command.formatType,
+                sourceRecordId: record.id,
+                sourceZone: finding.zone,
+                performedBy: command.performedBy,
+                performedAt,
+              },
+            });
+          }
+        }
+      }
 
       // Llenar el formato cierra recordatorios pendientes o vencidos (R5)
       await tx.vehicleFormatReminder.updateMany({
@@ -161,6 +352,10 @@ export class RecordVehicleOperationalFormatHandler {
       observations: result.observations,
       detail: deriveOperationalRecordDetail(result.formatType, result.observations, result.data as Record<string, unknown>),
       observationStatus: result.observationStatus,
+      severityGrade: result.severityGrade,
+      sourceFormatType: result.sourceFormatType,
+      sourceRecordId: result.sourceRecordId,
+      sourceZone: result.sourceZone,
       subsanacionAction: result.subsanacionAction,
       subsanatedBy: result.subsanatedBy,
       subsanatedByName: result.subsanatedByName,

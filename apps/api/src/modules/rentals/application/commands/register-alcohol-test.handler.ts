@@ -1,11 +1,17 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
-import { AlcoholTestPhotoRequiredError, IdentityVerificationRequiredError, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  AlcoholTestPhotoRequiredError,
+  AlcoholTestVideoRequiredError,
+  IdentityVerificationRequiredError,
+  MtcAttachmentRequiredError,
+} from '../../domain/rental-errors';
+import { assertStepStatusAllowed, STEP2_ALLOWED_STATUSES } from '../../domain/rental-step-reversion';
 import {
   alcoholTestRequiresPhoto,
   isAlcoholTestPassing,
@@ -52,50 +58,47 @@ export class RegisterAlcoholTestHandler {
     if (!existing) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    if (existing.status !== 'VALIDATION') {
-      throw new RentalStateConflictError('registrar alcolímetro en', existing.status);
-    }
+    assertStepStatusAllowed(existing.status, STEP2_ALLOWED_STATUSES, 'registrar alcolímetro en');
 
     const isPassing = isAlcoholTestPassing(command.result);
 
-    // A-02 (Decisiones 29-oct #1): para continuar la entrega, RENIEC y MTC se confirman manualmente. Gerencia puede
-    // exceptuar RENIEC (con motivo); MTC no admite excepcion.
-    const reniecException = command.reniecExceptionReason?.trim();
+    // T3 / Tarea 2 (Ola 2): MTC se confirma manualmente y no admite excepcion. RENIEC paso a la evaluacion notarial (paso 3).
     if (isPassing) {
-      if (reniecException && !command.reniecVerified) {
-        // V-01: se valida por la accion de la matriz (la misma que habilita la excepcion en el front), no por el nombre del rol.
-        const canException = await this.matrixAuth.isAllowed(context.organizationId, context.roleId, 'RENTAL', 'APPROVE_NOTARY_EXCEPTION', {
-          companyId: context.companyId,
-          branchId: context.branchId,
-        });
-        if (!canException) {
-          throw new ForbiddenException({
-            code: 'RENIEC_EXCEPTION_FORBIDDEN',
-            detail: 'Solo Gerencia puede exceptuar la verificacion de RENIEC.',
-          });
-        }
-      }
-      const missing: string[] = [];
-      if (!command.reniecVerified && !reniecException) missing.push('RENIEC');
-      if (!command.mtcVerified) missing.push('MTC');
-      if (missing.length > 0) {
-        throw new IdentityVerificationRequiredError(missing);
+      if (!command.mtcVerified) {
+        throw new IdentityVerificationRequiredError(['MTC']);
       }
     }
-    const targetStatus = isPassing ? 'NOTARY_EVALUATION' : 'CANCELLED';
+    const targetStatus = !isPassing
+      ? 'CANCELLED'
+      : existing.status === 'VALIDATION'
+        ? 'NOTARY_EVALUATION'
+        : existing.status;
 
     return this.transactionManager.run(async (tx) => {
       const current = await this.rentals.findById(command.id, scope, tx);
       if (!current) {
         throw new NotFoundException('Alquiler no encontrado.');
       }
-      if (current.status !== 'VALIDATION') {
-        throw new RentalStateConflictError('registrar alcolímetro en', current.status);
+      assertStepStatusAllowed(current.status, STEP2_ALLOWED_STATUSES, 'registrar alcolímetro en');
+
+      const evidences = await this.evidenceRepository.list(command.id, scope);
+      const hasAlcoholVideo = evidences.some(
+        (e) => e.type === 'VIDEO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE,
+      );
+      if (!hasAlcoholVideo) {
+        throw new AlcoholTestVideoRequiredError();
+      }
+
+      if (isPassing) {
+        const hasMtcEvidence = evidences.some((e) => e.zone === 'MTC');
+        const hasMtcDoc = hasMtcEvidence || ((await this.rentals.countRentalDocumentsByType(command.id, 'MTC_RECORD', tx)) > 0);
+        if (!hasMtcDoc) {
+          throw new MtcAttachmentRequiredError();
+        }
       }
 
       let alcoholPhotoEvidenceId: string | undefined;
       if (alcoholTestRequiresPhoto(command.result)) {
-        const evidences = await this.evidenceRepository.list(command.id, scope);
         const photo = evidences.find((e) => e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE);
         if (!photo) {
           throw new AlcoholTestPhotoRequiredError();
@@ -140,9 +143,7 @@ export class RegisterAlcoholTestHandler {
             targetStatus,
             alcoholPhotoEvidenceId,
             notes: command.notes,
-            reniecVerified: command.reniecVerified,
             mtcVerified: command.mtcVerified,
-            reniecExceptionReason: reniecException || undefined,
           },
         },
         tx,

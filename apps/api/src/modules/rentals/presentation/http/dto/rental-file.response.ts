@@ -78,7 +78,12 @@ export interface RentalFileResponse {
   };
   requirements: RentalFileRequirementResponse[];
   verifications: {
-    reniec: { status: 'NOT_APPLICABLE'; reason: string };
+    reniec: {
+      status: string;
+      reason: string | null;
+      verifiedAt?: string | null;
+      verifiedBy?: string | null;
+    };
     mtc: { status: 'NOT_APPLICABLE'; reason: string };
     notaryBiometric: {
       verified: boolean;
@@ -156,6 +161,22 @@ export interface RentalFileResponse {
     requiredCount: number;
     percentage: number;
     items: Array<{ key: string; label: string; status: RentalFileItemStatus; details: string | null }>;
+  };
+  revalidationRequired?: {
+    validation: boolean;
+    notary: boolean;
+    contract: boolean;
+  };
+  videoCounts?: {
+    alcoholTest: number;
+    bodyworkAndCabin: number;
+    totalVideos: number;
+  };
+  reniecVerification?: {
+    status: string;
+    reason: string | null;
+    verifiedAt?: string | null;
+    verifiedBy?: string | null;
   };
   signedLinksLimited?: boolean;
 }

@@ -71,8 +71,8 @@ export class CancelReservationHandler {
   async execute(command: CancelReservationCommand): Promise<ReservationRecord> {
     // DEC-RES-CANCEL-001: enum cerrado tambien fuera del DTO.
     assertReservationCancelReason(command.reason);
-    // CR-06: motivo escrito obligatorio.
-    assertReservationCancelNote(command.note);
+    // CR-06: motivo escrito obligatorio para cambio solicitado; opcional para no-show.
+    assertReservationCancelNote(command.note, command.reason);
     const context = await this.workContext.authorize({
       firebaseUid: command.firebaseUid,
       companyId: command.companyId,
@@ -143,6 +143,8 @@ export class CancelReservationHandler {
           }
         }
 
+        const effectiveNote = command.note?.trim() || (command.reason === 'NO_SHOW' ? 'Cliente no se presentó' : '');
+
         const cancelled = await this.reservations.cancel(
           {
             id: command.id,
@@ -151,7 +153,7 @@ export class CancelReservationHandler {
             branchId: command.branchId,
             expectedVersion: command.expectedVersion,
             reason: command.reason,
-            note: command.note,
+            note: effectiveNote,
           },
           tx,
         );
@@ -160,7 +162,7 @@ export class CancelReservationHandler {
         if (current.inquiryId) {
           await this.reservations.cancelOriginInquiry(
             current.inquiryId,
-            `Reserva cancelada: ${command.reason}${command.note ? ` - ${command.note}` : ''}`,
+            `Reserva cancelada: ${command.reason}${effectiveNote ? ` - ${effectiveNote}` : ''}`,
             scope,
             tx,
           );
@@ -172,7 +174,7 @@ export class CancelReservationHandler {
             actorUserId: command.firebaseUid,
             reservationId: cancelled.id,
             action: 'RESERVATION_CANCELLED_FOR_CHANGE',
-            changes: { reason: command.reason, note: command.note ?? null },
+            changes: { reason: command.reason, note: effectiveNote },
           },
           tx,
         );

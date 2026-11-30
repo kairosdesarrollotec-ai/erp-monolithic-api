@@ -1,4 +1,4 @@
-import { IsIn, IsInt, IsUUID, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export const RENTAL_EVIDENCE_ZONES = [
@@ -9,9 +9,23 @@ export const RENTAL_EVIDENCE_ZONES = [
   'INTERIOR',
   // ENTREGA-02 (Respuestas 2026-10-20 #10): foto de la prueba de alcoholimetro, sin hora; se sube en VALIDATION.
   'ALCOHOL_TEST',
+  // T3 (27-nov-2026): adjunto de consulta al MTC (captura o PDF) en VALIDATION.
+  'MTC',
+  // T7 (27-nov-2026): fotos obligatorias en registro de combustible (RNC).
+  'FUEL_LEVEL',
+  'ODOMETER',
 ] as const;
 
 const MAX_VIDEO_BYTES = 200 * 1024 * 1024;
+
+export const RENTAL_EVIDENCE_CONTENT_TYPES = [
+  'image/jpeg',
+  'image/webp',
+  'image/png',
+  'application/pdf',
+  'video/mp4',
+  'video/webm',
+] as const;
 
 export class RequestEvidenceUploadSessionDto {
   @IsUUID() companyId!: string;
@@ -25,14 +39,18 @@ export class RequestEvidenceUploadSessionDto {
   })
   zone!: (typeof RENTAL_EVIDENCE_ZONES)[number];
 
-  @IsIn(['image/jpeg', 'image/webp', 'video/mp4', 'video/webm'], {
-    message: 'contentType must be image/jpeg, image/webp, video/mp4 or video/webm',
+  @IsIn(RENTAL_EVIDENCE_CONTENT_TYPES, {
+    message: `contentType must be one of: ${RENTAL_EVIDENCE_CONTENT_TYPES.join(', ')}`,
   })
-  contentType!: 'image/jpeg' | 'image/webp' | 'video/mp4' | 'video/webm';
+  contentType!: (typeof RENTAL_EVIDENCE_CONTENT_TYPES)[number];
 
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(MAX_VIDEO_BYTES)
   contentLength!: number;
+
+  @IsOptional()
+  @IsString()
+  videoTag?: string;
 }

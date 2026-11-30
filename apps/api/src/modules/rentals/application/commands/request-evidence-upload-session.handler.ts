@@ -3,7 +3,7 @@ import { RentalEvidenceStoragePort } from '../ports/rental-evidence-storage.port
 import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
-import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../domain/alcohol-test-result';
+import { isStep2EvidenceZone } from '../../domain/alcohol-test-result';
 import { EvidenceVideoLimitReachedError, MAX_EVIDENCE_VIDEOS, RentalStateConflictError } from '../../domain/rental-errors';
 import { RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
 import { RequestEvidenceUploadSessionCommand } from './request-evidence-upload-session.command';
@@ -53,14 +53,16 @@ export class RequestEvidenceUploadSessionHandler {
     if (!rental) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    // La foto del alcolimetro se sube en VALIDATION (antes de registrar el resultado); el resto, en PENDING_DELIVERY.
-    const allowedStatus = command.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE ? 'VALIDATION' : 'PENDING_DELIVERY';
+    // Evidencias de paso 2 (ALCOHOL_TEST y MTC) se suben en VALIDATION; el resto, en PENDING_DELIVERY.
+    const isStep2 = isStep2EvidenceZone(command.zone);
+    const allowedStatus = isStep2 ? 'VALIDATION' : 'PENDING_DELIVERY';
     if (rental.status !== allowedStatus) {
       throw new RentalStateConflictError('subir evidencia de entrega en', rental.status);
     }
 
     // BR-INS-002/003: tope de 3 videos por checklist, validado en servidor (no solo en la UI).
-    if (command.type === 'VIDEO') {
+    // Punto 8: los videos de paso 2 (alcoholímetro) no consumen el tope de carrocería/interior.
+    if (command.type === 'VIDEO' && !isStep2) {
       const counts = await this.evidence.countByType(command.rentalId, scope);
       if (counts.videos >= MAX_EVIDENCE_VIDEOS) {
         throw new EvidenceVideoLimitReachedError();

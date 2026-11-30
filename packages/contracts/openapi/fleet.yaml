@@ -491,7 +491,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/VehicleOperationalRecordResponse'
         '400':
-          description: Datos de ficha inválidos
+          description: Datos de ficha inválidos o FUEL_AND_ODOMETER_PHOTOS_REQUIRED (el registro de combustible RNC requiere fotos obligatorias de nivel de combustible y odómetro). Nota: las fotos FUEL_LEVEL y ODOMETER se exigen en este registro de formato de flota y no en complete-delivery.
           content:
             application/json:
               schema:
@@ -524,6 +524,120 @@ paths:
           schema:
             type: string
           description: Filtrar por tipo de formato (p. ej. FORMATO_01_FIVI)
+        - name: observationStatus
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filtrar por estado de observación (PENDIENTE, SUBSANADA)
+        - name: severityGrade
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filtrar por grado de afectación (PENDIENTE_CLASIFICAR, LEVE, MODERADA, GRAVE)
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Listado de fichas operativas del vehículo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleOperationalRecordsListResponse'
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente
+
+  /fleet/vehicles/{id}/operational-observations:
+    get:
+      operationId: listVehicleOperationalObservations
+      summary: Consulta de observaciones operativas abiertas (Formato 05 RIO) por vehículo
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: observationStatus
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Estado de la observación (default PENDIENTE)
+        - name: severityGrade
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filtrar por grado de afectación (PENDIENTE_CLASIFICAR, LEVE, MODERADA, GRAVE)
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Listado de observaciones operativas del vehículo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleOperationalRecordsListResponse'
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente para consultar observaciones operativas
+
+  /fleet/operational-records/{id}/document:
+    get:
+      operationId: getOperationalRecordDocument
+      summary: Obtener URL firmada del documento de una ficha operativa (Formato 05 RIO y otros)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID de la ficha operativa
         - name: companyId
           in: query
           required: true
@@ -538,15 +652,30 @@ paths:
             format: uuid
       responses:
         '200':
-          description: Listado de fichas operativas del vehículo
+          description: URL firmada del documento adjunto
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VehicleOperationalRecordsListResponse'
+                type: object
+                required:
+                  - recordId
+                  - formatType
+                  - documentUrl
+                properties:
+                  recordId:
+                    type: string
+                    format: uuid
+                  formatType:
+                    type: string
+                  documentUrl:
+                    type: string
+                    format: uri
         '401':
-          description: Token de autenticación ausente o inválido
+          description: Token ausente o inválido
         '403':
-          description: Permiso insuficiente
+          description: Permiso insuficiente (FLEET.VIEW_VEHICLE_OPERATIONAL_FORMAT)
+        '404':
+          description: Ficha operativa no encontrada o sin documento adjunto
 
   /fleet/operational-records/{id}/commands/subsanate:
     post:
@@ -800,6 +929,10 @@ components:
           type: number
           minimum: 0.01
           description: Obligatorio en el alta (decisión 28-oct-2026 #1). Precio en PEN por línea de combustible faltante (línea del RNC, Formato 06); la multa de devolución = líneas faltantes entre entrega y devolución x este precio.
+        fuelLevelLinesCapacity:
+          type: integer
+          nullable: true
+          description: Cantidad de líneas del tablero de combustible (P1, provisional).
         photoUrl:
           type: string
           format: uri
@@ -879,6 +1012,10 @@ components:
           type: number
           minimum: 0.01
           description: Obligatorio (decisión 07-nov-2026). Monto por línea faltante de combustible (PEN).
+        fuelLevelLinesCapacity:
+          type: integer
+          nullable: true
+          description: Cantidad de líneas del tablero de combustible (P1, provisional).
         passengerCapacity:
           type: integer
           minimum: 1
@@ -989,6 +1126,10 @@ components:
           type: number
           nullable: true
           description: 'Penalidad por línea faltante de combustible (PEN).'
+        fuelLevelLinesCapacity:
+          type: integer
+          nullable: true
+          description: Cantidad de líneas del tablero de combustible (P1, provisional).
         passengerCapacity:
           type: integer
           nullable: true
@@ -1218,9 +1359,30 @@ components:
           format: date-time
           nullable: true
           description: Fecha y hora de la subsanación
+        severityGrade:
+          type: string
+          nullable: true
+          description: Grado de afectación de la observación ('PENDIENTE_CLASIFICAR', 'LEVE', 'MODERADA', 'GRAVE')
+        sourceFormatType:
+          type: string
+          nullable: true
+          description: Formato de origen que generó la observación automáticamente (FIV, FCKE, FIVI)
+        sourceRecordId:
+          type: string
+          nullable: true
+          description: ID del registro operativo de origen
+        sourceZone:
+          type: string
+          nullable: true
+          description: Zona o ítem de origen de la observación
         createdAt:
           type: string
           format: date-time
+        documentUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: URL firmada del documento adjunto (si el formato incluye archivo adjunto)
 
     SubsanateOperationalObservationRequest:
       type: object

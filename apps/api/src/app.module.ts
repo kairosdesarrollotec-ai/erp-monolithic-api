@@ -1,8 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { FirebaseAuthGuard } from './modules/users/infrastructure/auth/firebase-auth.guard';
+import { UserActivityInterceptor } from './modules/audit/infrastructure/interceptors/user-activity.interceptor';
 import { HealthModule } from './modules/health/health.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { UsersModule } from './modules/users/users.module';
@@ -72,6 +73,8 @@ import { DevStorageModule } from './common/storage/dev-storage.module';
     // Guard global de autenticación Firebase (ADM-02): aplica a todos los endpoints excepto
     // los marcados con @Public() (/health y POST /audit/login-attempts).
     { provide: APP_GUARD, useClass: FirebaseAuthGuard },
+    // Interceptor global de sesiones y actividad de usuarios desde el servidor (Fase 2, punto 5.1).
+    { provide: APP_INTERCEPTOR, useClass: UserActivityInterceptor },
   ],
 })
 export class AppModule {}

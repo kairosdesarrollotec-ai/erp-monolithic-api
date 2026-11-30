@@ -103,6 +103,27 @@ export class CompleteDeliveryHandler {
     if (existing.alcoholTestResult == null) throw new AlcoholTestRequiredError();
     if (existing.alcoholTestResult !== 'FAVORABLE') throw new AlcoholTestUnfavorableError(existing.alcoholTestResult);
 
+    // TAREA 4 (Ola 2): Pago de garantía obligatorio para entrega salvo conductor de la empresa.
+    const hasCompanyDriver = isCompanyDriverVariantCode(existing.contract?.contractVariant) || existing.contract?.depositRequired === false;
+    if (!hasCompanyDriver && existing.contract?.depositRequired === true) {
+      const deposit = existing.deposit;
+      if (!deposit) {
+        throw new UnprocessableEntityException({
+          code: 'GUARANTEE_PAYMENT_REQUIRED',
+          detail: 'La garantía es obligatoria para entregar el vehículo.',
+        });
+      }
+      const totalAmount = Number(deposit.originalAmount);
+      const credit = Number(deposit.reservationCreditAmount ?? 0);
+      const diffToCollect = totalAmount - credit;
+      if (diffToCollect > 0 && !deposit.payment?.amount) {
+        throw new UnprocessableEntityException({
+          code: 'GUARANTEE_PAYMENT_REQUIRED',
+          detail: 'El cobro de la garantía es obligatorio para entregar el vehículo.',
+        });
+      }
+    }
+
     await this.syncGate?.assertSynced('ENTREGA', command.id, scope);
 
     const evidenceCounts = await this.evidenceRepository.countByType(command.id, scope);

@@ -107,6 +107,9 @@ export class GetRentalFileHandler {
         alcoholTestResult: true,
         companyDriverDailyRate: true,
         reservationId: true,
+        validationRequiresRecheck: true,
+        notaryRequiresRecheck: true,
+        contractRequiresRecheck: true,
         customer: {
           select: {
             id: true,
@@ -145,7 +148,18 @@ export class GetRentalFileHandler {
             depositRequired: true,
           },
         },
-        notaryEvaluation: { select: { result: true, biometricVerified: true, biometricVerifiedBy: true } },
+        notaryEvaluation: {
+          select: {
+            result: true,
+            biometricVerified: true,
+            biometricVerifiedBy: true,
+            reniecVerified: true,
+            reniecVerifiedAt: true,
+            reniecVerifiedBy: true,
+            reniecExceptionReason: true,
+            reniecExceptionApprovedBy: true,
+          },
+        },
         deposit: {
           select: {
             originalAmount: true,
@@ -488,7 +502,26 @@ export class GetRentalFileHandler {
       },
       requirements: signedRequirements,
       verifications: {
-        reniec: { status: 'NOT_APPLICABLE', reason: 'Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)' },
+        reniec: rental.notaryEvaluation?.reniecVerified
+          ? {
+              status: 'VERIFIED',
+              reason: 'Verificado en evaluación notarial',
+              verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
+              verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
+            }
+          : rental.notaryEvaluation?.reniecExceptionReason
+          ? {
+              status: 'EXCEPTION',
+              reason: rental.notaryEvaluation.reniecExceptionReason,
+              verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
+              verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+            }
+          : {
+              status: 'NOT_APPLICABLE',
+              reason: 'Pendiente de evaluación notarial',
+              verifiedAt: null,
+              verifiedBy: null,
+            },
         mtc: { status: 'NOT_APPLICABLE', reason: 'Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)' },
         notaryBiometric: {
           verified: rental.notaryEvaluation?.biometricVerified ?? false,
@@ -580,6 +613,36 @@ export class GetRentalFileHandler {
           }
         : null,
       completeness,
+      revalidationRequired: {
+        validation: rental.validationRequiresRecheck ?? false,
+        notary: rental.notaryRequiresRecheck ?? false,
+        contract: rental.contractRequiresRecheck ?? false,
+      },
+      videoCounts: {
+        alcoholTest: rental.evidence.filter((e) => e.type === 'VIDEO' && e.zone === 'ALCOHOL_TEST').length,
+        bodyworkAndCabin: rental.evidence.filter((e) => e.type === 'VIDEO' && e.zone !== 'ALCOHOL_TEST').length,
+        totalVideos: rental.evidence.filter((e) => e.type === 'VIDEO').length,
+      },
+      reniecVerification: rental.notaryEvaluation?.reniecVerified
+        ? {
+            status: 'VERIFIED',
+            reason: 'Verificado en evaluación notarial',
+            verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
+            verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
+          }
+        : rental.notaryEvaluation?.reniecExceptionReason
+        ? {
+            status: 'EXCEPTION',
+            reason: rental.notaryEvaluation.reniecExceptionReason,
+            verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
+            verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+          }
+        : {
+            status: 'NOT_APPLICABLE',
+            reason: 'Pendiente de evaluación notarial',
+            verifiedAt: null,
+            verifiedBy: null,
+          },
       ...(signedLinksLimited ? { signedLinksLimited: true } : {}),
     };
   }

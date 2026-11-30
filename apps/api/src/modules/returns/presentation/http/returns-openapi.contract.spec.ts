@@ -148,13 +148,13 @@ function controllerRoutes() {
 describe('Contrato OpenAPI returns.yaml vs backend', () => {
   const routes = controllerRoutes();
 
-  it('cada ruta del controller existe en OpenAPI y viceversa (30 operaciones)', () => {
+  it('cada ruta del controller existe en OpenAPI y viceversa (31 operaciones)', () => {
     const fromController = routes.map((r) => `${r.method} ${r.openApiPath}`).sort();
     const fromSpec = Object.entries(spec.paths)
       .flatMap(([p, ops]: [string, any]) => Object.keys(ops).map((m) => `${m} ${p}`))
       .sort();
     expect(fromController).toEqual(fromSpec);
-    expect(fromSpec).toHaveLength(30);
+    expect(fromSpec).toHaveLength(31);
   });
 
   it('el código de exito declarado en OpenAPI es el que devuelve NestJS', () => {

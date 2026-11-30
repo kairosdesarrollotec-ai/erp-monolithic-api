@@ -17,6 +17,10 @@ import {
   AuthenticatedRequest,
   FirebaseAuthGuard,
 } from '../../../users/infrastructure/auth/firebase-auth.guard';
+import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { GetEntityTimelineHandler } from '../../../audit/application/queries/get-entity-timeline.handler';
+import { EntityTimelineQueryDto } from '../../../audit/presentation/http/dto/entity-timeline-query.dto';
 import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
 import { CreateReturnHandler } from '../../application/commands/create-return.handler';
@@ -160,6 +164,9 @@ export class ReturnsController {
     private readonly getDepositReview: GetDepositReviewHandler,
     private readonly completeDepositReview: CompleteDepositReviewHandler,
     private readonly registerManualDeduction: RegisterManualDeductionHandler,
+    private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly workContextAuth: WorkContextAuthorizationService,
+    private readonly timelineHandler: GetEntityTimelineHandler,
   ) {}
 
   @Post()
@@ -193,6 +200,17 @@ export class ReturnsController {
       cursor = { createdAt: new Date(query.cursorCreatedAt), id: query.cursorId };
     }
 
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const scope = { companyId: query.companyId, branchId: query.branchId };
+    if (query.createdBy) {
+      await this.matrixAuth.assertAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+    }
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+
     const results = await this.listReturns.execute(
       new ListReturnsQuery(
         req.firebaseUid!,
@@ -201,9 +219,10 @@ export class ReturnsController {
         query.status,
         requestedLimit ?? RETURN_LIST_DEFAULT_LIMIT,
         cursor,
+        query.createdBy,
       ),
     );
-    return results.map(toReturnResponse);
+    return results.map((r) => toReturnResponse(r, { canViewActors }));
   }
 
   @Post('receive-provisional')
@@ -292,10 +311,45 @@ export class ReturnsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: ReturnScopeQueryDto,
   ): Promise<ReturnResponse> {
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', { companyId: query.companyId, branchId: query.branchId });
     const found = await this.getReturn.execute(
       new GetReturnQuery(id, req.firebaseUid!, query.companyId, query.branchId),
     );
-    return toReturnResponse(found);
+    return toReturnResponse(found, { canViewActors });
+  }
+
+  @Get(':id/timeline')
+  async getTimeline(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: EntityTimelineQueryDto,
+  ) {
+    const companyId = query.companyId;
+    const branchId = query.branchId;
+    if (!companyId || !branchId) {
+      throw new BadRequestException('companyId y branchId son requeridos para consultar la línea de tiempo.');
+    }
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId,
+      branchId,
+    });
+    return this.timelineHandler.execute({
+      organizationId: ctx.organizationId,
+      companyId: ctx.companyId,
+      branchId: ctx.branchId,
+      firebaseUid: req.firebaseUid!,
+      roleId: ctx.roleId,
+      entityType: 'return',
+      entityId: id,
+      limit: query.limit,
+      offset: query.offset,
+    });
   }
 
   /** PROP-015b — plantilla de documento de responsabilidad para la firma del cliente (BR-DEV-009). */
