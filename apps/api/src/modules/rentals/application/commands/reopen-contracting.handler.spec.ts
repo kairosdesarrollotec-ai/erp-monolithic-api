@@ -1,6 +1,11 @@
 import { ReopenContractingHandler } from './reopen-contracting.handler';
 import { ReopenContractingCommand } from './reopen-contracting.command';
-import { RentalAlreadyActiveError, RentalStateConflictError, RentalVersionConflictError } from '../../domain/rental-errors';
+import {
+  RentalAlreadyActiveError,
+  RentalStateConflictError,
+  RentalVersionConflictError,
+  ReopenReasonRequiredError,
+} from '../../domain/rental-errors';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 describe('ReopenContractingHandler (T9 - Reapertura Autorizada por Gerencia)', () => {
@@ -186,7 +191,7 @@ describe('ReopenContractingHandler (T9 - Reapertura Autorizada por Gerencia)', (
       handler.execute(
         new ReopenContractingCommand('rent-1', 'uid-gerente', 'comp-1', 'branch-1', 4, 'abc'),
       ),
-    ).rejects.toThrow(BadRequestException);
+    ).rejects.toThrow(ReopenReasonRequiredError);
   });
 
   it('bloquea reapertura si el alquiler ya esta en ACTIVE con 422 RENTAL_ALREADY_ACTIVE', async () => {

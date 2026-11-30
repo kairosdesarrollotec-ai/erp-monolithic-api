@@ -6,7 +6,11 @@ import { WorkContextAuthorizationService } from '../../../users/application/serv
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { RentalDocumentsIncompleteError, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  RentalAlreadyActiveError,
+  RentalDocumentsIncompleteError,
+  RentalStateConflictError,
+} from '../../domain/rental-errors';
 import { testRole } from '../../../users/testing/role-fixtures';
 
 describe('ValidateDocumentsHandler', () => {
@@ -139,7 +143,7 @@ describe('ValidateDocumentsHandler', () => {
           addressOrStayProofValid: true,
         }),
       ),
-    ).rejects.toThrow(RentalStateConflictError);
+    ).rejects.toThrow(RentalAlreadyActiveError);
   });
 
   const buildHandler = (deps: ReturnType<typeof buildDeps>) =>
@@ -300,6 +304,6 @@ describe('ValidateDocumentsHandler', () => {
           addressOrStayProofValid: true,
         }),
       ),
-    ).rejects.toThrow(RentalStateConflictError);
+    ).rejects.toThrow(RentalAlreadyActiveError);
   });
 });
