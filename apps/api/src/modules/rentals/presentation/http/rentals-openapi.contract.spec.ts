@@ -24,6 +24,7 @@ import { RegisterAuthorizedDriverDto } from './dto/register-authorized-driver.dt
 import { RegisterCompanionDto } from './dto/register-companion.dto';
 import { SetCompanyDriverDailyRateDto } from './dto/set-company-driver-daily-rate.dto';
 import { FormalizeContractDto } from './dto/formalize-contract.dto';
+import { ReopenContractingDto } from './dto/reopen-contracting.dto';
 import { GetContractTemplateQueryDto } from './dto/get-contract-template-query.dto';
 import { CompleteDeliveryDto } from './dto/complete-delivery.dto';
 import { RequestExtensionDto } from './dto/request-extension.dto';
@@ -210,6 +211,7 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
     ['RegisterCompanionRequest', RegisterCompanionDto],
     ['SetCompanyDriverDailyRateRequest', SetCompanyDriverDailyRateDto],
     ['FormalizeContractRequest', FormalizeContractDto],
+    ['ReopenContractingRequest', ReopenContractingDto],
     ['CompleteDeliveryRequest', CompleteDeliveryDto],
     ['RequestExtensionRequest', RequestExtensionDto],
     ['AuthorizeExtensionRequest', AuthorizeExtensionDto],

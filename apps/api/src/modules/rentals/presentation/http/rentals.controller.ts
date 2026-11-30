@@ -49,10 +49,13 @@ import { PrintRentalContractHandler } from '../../application/commands/print-ren
 import { PrintRentalContractCommand } from '../../application/commands/print-rental-contract.command';
 import { VoidContractNumberHandler } from '../../application/commands/void-contract-number.handler';
 import { VoidContractNumberCommand } from '../../application/commands/void-contract-number.command';
+import { ReopenContractingHandler } from '../../application/commands/reopen-contracting.handler';
+import { ReopenContractingCommand } from '../../application/commands/reopen-contracting.command';
 import { ListBranchContractSequencesHandler } from '../../application/queries/list-branch-contract-sequences.handler';
 import { ListBranchContractSequencesQuery } from '../../application/queries/list-branch-contract-sequences.query';
 import { PrintRentalContractDto } from './dto/print-contract.dto';
 import { VoidContractDto } from './dto/void-contract.dto';
+import { ReopenContractingDto } from './dto/reopen-contracting.dto';
 import { CompleteDeliveryHandler } from '../../application/commands/complete-delivery.handler';
 import { CompleteDeliveryCommand } from '../../application/commands/complete-delivery.command';
 import { CancelRentalHandler } from '../../application/commands/cancel-rental.handler';
@@ -116,6 +119,7 @@ export class RentalsController {
     private readonly getAirportService: GetRentalAirportServiceHandler,
     private readonly printRentalContract: PrintRentalContractHandler,
     private readonly voidContractNumberHandler: VoidContractNumberHandler,
+    private readonly reopenContractingHandler: ReopenContractingHandler,
     private readonly listBranchContractSequencesHandler: ListBranchContractSequencesHandler,
     private readonly rentals: RentalRepositoryPort,
   ) {}
@@ -539,6 +543,22 @@ export class RentalsController {
     return this.voidContractNumberHandler.execute(
       new VoidContractNumberCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, dto.reason, dto.authorizedBy),
     );
+  }
+
+  @Post(':id/commands/reopen-contracting')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async reopenContractingCommand(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReopenContractingDto,
+    @Headers('if-match') ifMatch: string,
+  ): Promise<RentalResponse> {
+    const expectedVersion = parseIfMatchVersion(ifMatch, dto.expectedVersion);
+    const updated = await this.reopenContractingHandler.execute(
+      new ReopenContractingCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, expectedVersion, dto.reason),
+    );
+    return toRentalResponse(updated);
   }
 
   @Get('branches/:branchId/contract-sequences')

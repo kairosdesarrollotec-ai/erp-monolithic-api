@@ -245,6 +245,9 @@ export function toRentalRecord(row: RentalWithRelations): RentalRecord {
     deposit: toRentalDepositRecord(row.deposit),
     reservationCreditTarget: (row as any).reservationCreditTarget ?? 'GUARANTEE',
     payments: ((row as any).payments ?? []).map(toRentalPaymentRecord),
+    validationRequiresRecheck: (row as any).validationRequiresRecheck ?? false,
+    notaryRequiresRecheck: (row as any).notaryRequiresRecheck ?? false,
+    contractRequiresRecheck: (row as any).contractRequiresRecheck ?? false,
   };
 }
 

@@ -722,6 +722,37 @@ paths:
         '428':
           description: Falta header If-Match
 
+  /rentals/{id}/commands/reopen-contracting:
+    post:
+      operationId: reopenContracting
+      summary: Reabrir contratación autorizada por Gerencia (T9)
+      description: >
+        Permite volver del estado PENDING_DELIVERY a CONTRACTING únicamente con permiso de Gerencia
+        y motivo justificado. Anula automáticamente el número de contrato asignado, conserva pagos y exige
+        nueva firma y huella.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReopenContractingRequest' }
+      responses:
+        '200':
+          description: Contratación reabierta exitosamente (estado pasa a CONTRACTING)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RentalResponse' }
+        '400': { description: REASON_REQUIRED (motivo < 5 caracteres) }
+        '403': { description: Permiso denegado (requiere rol GERENCIA) }
+        '404': { description: Alquiler no encontrado }
+        '409': { description: Estado incompatible (debe estar en PENDING_DELIVERY) }
+        '412': { description: Versión no coincide (If-Match) }
+        '422': { description: RENTAL_ALREADY_ACTIVE (bloqueado si el vehículo ya fue entregado) }
+        '428': { description: Falta header If-Match }
+
   /rentals/{id}/commands/cancel:
     post:
       operationId: cancelRental
@@ -1298,6 +1329,18 @@ components:
         baseAmount: { type: string, description: 'Garantia del vehiculo en Flota' }
         multiplier: { type: integer, enum: [1, 2] }
         amount: { type: string }
+
+    ReopenContractingRequest:
+      type: object
+      required: [companyId, branchId, expectedVersion, reason]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        expectedVersion: { type: integer }
+        reason:
+          type: string
+          minLength: 5
+          description: Motivo obligatorio de reapertura autorizado por Gerencia
 
     CancelRentalRequest:
       type: object
@@ -2445,3 +2488,22 @@ components:
           description: >
             Presente (true) solo si el expediente tenía más enlaces de archivos que el tope por lote (100) y los excedentes se devuelven sin firmar.
             Ausente cuando todos los enlaces fueron firmados (campo aditivo opcional; O-1).
+        revalidationRequired:
+          type: object
+          properties:
+            validation: { type: boolean }
+            notary: { type: boolean }
+            contract: { type: boolean }
+        videoCounts:
+          type: object
+          properties:
+            alcoholTest: { type: integer }
+            bodyworkAndCabin: { type: integer }
+            totalVideos: { type: integer }
+        reniecVerification:
+          type: object
+          properties:
+            status: { type: string, example: VERIFIED }
+            reason: { type: string, nullable: true }
+            verifiedAt: { type: string, format: date-time, nullable: true }
+            verifiedBy: { type: string, nullable: true }

@@ -1095,6 +1095,11 @@ model Rental {
 
   reservationCreditTarget String? @default("GUARANTEE") @map("reservation_credit_target") @db.VarChar(20)
 
+  /// T9 (Ola 2): Banderas de revalidación cuando se re-guardan pasos anteriores con cambios críticos.
+  validationRequiresRecheck Boolean @default(false) @map("validation_requires_recheck")
+  notaryRequiresRecheck     Boolean @default(false) @map("notary_requires_recheck")
+  contractRequiresRecheck   Boolean @default(false) @map("contract_requires_recheck")
+
   parties          RentalParty[]
   notaryEvaluation NotaryEvaluation?
   contract         RentalContract?

@@ -15,6 +15,7 @@ import { ApproveNotaryExceptionHandler } from './application/commands/approve-no
 import { FormalizeContractHandler } from './application/commands/formalize-contract.handler';
 import { PrintRentalContractHandler } from './application/commands/print-rental-contract.handler';
 import { VoidContractNumberHandler } from './application/commands/void-contract-number.handler';
+import { ReopenContractingHandler } from './application/commands/reopen-contracting.handler';
 import { ListBranchContractSequencesHandler } from './application/queries/list-branch-contract-sequences.handler';
 import { CompleteDeliveryHandler } from './application/commands/complete-delivery.handler';
 import { CancelRentalHandler } from './application/commands/cancel-rental.handler';
@@ -85,6 +86,7 @@ import { PrismaAirportServiceRepository } from '../reservations/infrastructure/p
     FormalizeContractHandler,
     PrintRentalContractHandler,
     VoidContractNumberHandler,
+    ReopenContractingHandler,
     ListBranchContractSequencesHandler,
     CompleteDeliveryHandler,
     CancelRentalHandler,

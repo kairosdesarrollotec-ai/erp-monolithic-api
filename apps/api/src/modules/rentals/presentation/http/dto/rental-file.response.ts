@@ -162,5 +162,21 @@ export interface RentalFileResponse {
     percentage: number;
     items: Array<{ key: string; label: string; status: RentalFileItemStatus; details: string | null }>;
   };
+  revalidationRequired?: {
+    validation: boolean;
+    notary: boolean;
+    contract: boolean;
+  };
+  videoCounts?: {
+    alcoholTest: number;
+    bodyworkAndCabin: number;
+    totalVideos: number;
+  };
+  reniecVerification?: {
+    status: string;
+    reason: string | null;
+    verifiedAt?: string | null;
+    verifiedBy?: string | null;
+  };
   signedLinksLimited?: boolean;
 }

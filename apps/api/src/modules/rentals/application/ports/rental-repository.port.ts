@@ -165,6 +165,10 @@ export interface RentalRecord {
   /** TAREA 4 (Ola 2): Pagos de alquiler independientes de la garantía. */
   payments?: RentalPaymentRecord[];
   reservationCreditTarget?: 'GUARANTEE' | 'RENT' | null;
+  /** T9 (Ola 2): Banderas de revalidación cuando se re-guardan pasos previos con cambios críticos. */
+  validationRequiresRecheck?: boolean;
+  notaryRequiresRecheck?: boolean;
+  contractRequiresRecheck?: boolean;
   /**
    * P0-03 (a): traslado reserva -> garantia. Lo completa GetRentalHandler (no
    * se persiste): vista previa mientras el contrato no se formaliza.
