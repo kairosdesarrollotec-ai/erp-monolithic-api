@@ -94,11 +94,10 @@ export class FormalizeContractDto {
   @Type(() => GuaranteePaymentDto)
   guaranteePayment?: GuaranteePaymentDto;
 
-  /** TAREA 4 (Ola 2): Pago independiente de alquiler (puede quedar pendiente). */
-  @IsOptional()
+  /** Decisión 30-nov: El alquiler se cobra en el mismo paso que la garantía; no se formaliza con alquiler pendiente. */
   @ValidateNested()
   @Type(() => RentPaymentDto)
-  rentPayment?: RentPaymentDto;
+  rentPayment!: RentPaymentDto;
 
   /** TAREA 4 (Ola 2): Destino del crédito de reserva ('GUARANTEE' | 'RENT'). */
   @IsOptional()

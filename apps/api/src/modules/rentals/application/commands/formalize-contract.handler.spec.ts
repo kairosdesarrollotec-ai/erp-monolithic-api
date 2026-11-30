@@ -98,6 +98,27 @@ describe('FormalizeContractHandler', () => {
     const rental = options.rental ?? fakeRental;
     const rentals = {
       findById: jest.fn().mockResolvedValue(rental),
+      findVehicleById: jest.fn().mockResolvedValue({
+        id: rental.vehicleId ?? 'veh-1',
+        depositMinimum: 500,
+        dailyRate: 100,
+        rateNormal: 100,
+        ratePlus: 120,
+        rateLibre: 150,
+      }),
+      findCompanyBankAccountById: jest.fn().mockImplementation(async (id: string) => {
+        if (id === 'acc-not-found') return null;
+        return {
+          id,
+          organizationId: 'org-1',
+          operatingCompanyId: 'comp-1',
+          bankName: 'BCP',
+          accountNumber: '191-1234567-0-01',
+          currency: 'PEN',
+          active: true,
+          createdAt: new Date(),
+        };
+      }),
       findReservationCreditSource: jest.fn().mockResolvedValue(options.reservation ?? null),
       countRentalDocumentsByType: jest.fn().mockResolvedValue(options.responsibilityDocs ?? 0),
       findRentalDocumentById: jest.fn().mockResolvedValue(options.voucher ?? null),
@@ -154,6 +175,8 @@ describe('FormalizeContractHandler', () => {
     contractVariant?: ConstructorParameters<typeof FormalizeContractCommand>[9];
     /** undefined = comprobante por defecto (EFECTIVO con nº de recibo); null = sin comprobante. */
     payment?: ConstructorParameters<typeof FormalizeContractCommand>[10] | null;
+    rentPayment?: ConstructorParameters<typeof FormalizeContractCommand>[12] | null;
+    reservationCreditTarget?: 'GUARANTEE' | 'RENT';
   } = {}) {
     return new FormalizeContractCommand(
       overrides.id ?? 'rent-500',
@@ -175,6 +198,14 @@ describe('FormalizeContractHandler', () => {
             payerIsExternalAgent: false,
             externalAgentVerified: false,
           }),
+      true,
+      overrides.rentPayment === null
+        ? undefined
+        : (overrides.rentPayment ?? {
+            method: 'EFECTIVO',
+            amount: '500.00',
+          }),
+      overrides.reservationCreditTarget,
     );
   }
 
@@ -640,13 +671,30 @@ describe('FormalizeContractHandler', () => {
     it('sin depositAmount usa la tarifa de Flota', async () => {
       const deps = buildDeps({ rental: withMin() });
       await deps.handler.execute(
-        new FormalizeContractCommand('rent-500', 'uid-1', 'comp-1', 'branch-1', 4, 'doc', undefined, undefined, undefined, undefined, {
-          method: 'EFECTIVO',
-          operationNumber: 'R-2',
-          payerName: 'Luis',
-          payerIsExternalAgent: false,
-          externalAgentVerified: false,
-        }),
+        new FormalizeContractCommand(
+          'rent-500',
+          'uid-1',
+          'comp-1',
+          'branch-1',
+          4,
+          'doc',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          {
+            method: 'EFECTIVO',
+            operationNumber: 'R-2',
+            payerName: 'Luis',
+            payerIsExternalAgent: false,
+            externalAgentVerified: false,
+          },
+          true,
+          {
+            method: 'EFECTIVO',
+            amount: '500.00',
+          },
+        ),
       );
       expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
         expect.objectContaining({ depositAmount: '500.00', currency: 'PEN' }),
@@ -699,6 +747,10 @@ describe('FormalizeContractHandler', () => {
             externalAgentVerified: false,
           },
           true,
+          {
+            method: 'EFECTIVO',
+            amount: '500.00',
+          },
         ),
       );
 
@@ -746,6 +798,10 @@ describe('FormalizeContractHandler', () => {
             externalAgentVerified: false,
           },
           false,
+          {
+            method: 'EFECTIVO',
+            amount: '500.00',
+          },
         ),
       );
 
@@ -823,6 +879,7 @@ describe('FormalizeContractHandler', () => {
               payerIsExternalAgent: false,
               externalAgentVerified: false,
               voucherDocumentId: 'doc-voucher-1',
+              destinationBankAccountId: 'acc-1',
               destinationBankName: 'BCP',
               destinationAccountNumber: '191-1234567-0-01',
             },
@@ -895,6 +952,66 @@ describe('FormalizeContractHandler', () => {
             reservationCreditTarget: 'RENT',
             payment: expect.objectContaining({
               amount: '500.00', // Cobro completo de la garantia, el credito fue al alquiler
+            }),
+          }),
+          fakeTx,
+        );
+      });
+
+      it('rentPayment obligatorio: formalizar sin rentPayment lanza 422 RENT_PAYMENT_REQUIRED', async () => {
+        const deps = buildDeps();
+        await expect(
+          deps.handler.execute(command({ rentPayment: null })),
+        ).rejects.toMatchObject({
+          code: 'RENT_PAYMENT_REQUIRED',
+        });
+      });
+
+      it('monto menor al exigido: rentPayment menor a la tarifa diaria calculada lanza 422 INVALID_RENT_AMOUNT', async () => {
+        const deps = buildDeps();
+        await expect(
+          deps.handler.execute(command({ rentPayment: { method: 'EFECTIVO', amount: '10.00' } })),
+        ).rejects.toMatchObject({
+          code: 'INVALID_RENT_AMOUNT',
+        });
+      });
+
+      it('cuenta bancaria destino inexistente o inactiva: lanza 404 DESTINATION_ACCOUNT_NOT_FOUND', async () => {
+        const deps = buildDeps();
+        await expect(
+          deps.handler.execute(
+            command({
+              rentPayment: {
+                method: 'TRANSFERENCIA',
+                amount: '500.00',
+                destinationBankAccountId: 'acc-not-found',
+              },
+            }),
+          ),
+        ).rejects.toMatchObject({
+          code: 'DESTINATION_ACCOUNT_NOT_FOUND',
+        });
+      });
+
+      it('conductor de la empresa: no cobra garantia pero exige y cobra el alquiler', async () => {
+        const deps = buildDeps();
+        const cmd = command({
+          contractVariant: { holderType: 'NATURAL', withCompanyDriver: true },
+          rentPayment: {
+            method: 'EFECTIVO',
+            amount: '500.00',
+          },
+        });
+
+        const result = await deps.handler.execute(cmd);
+        expect(result.status).toBe('PENDING_DELIVERY');
+        expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+          expect.objectContaining({
+            depositRequired: false,
+            depositAmount: '0.00',
+            rentPayment: expect.objectContaining({
+              method: 'EFECTIVO',
+              amount: '500.00',
             }),
           }),
           fakeTx,

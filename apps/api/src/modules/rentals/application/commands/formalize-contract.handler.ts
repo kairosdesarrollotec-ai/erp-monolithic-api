@@ -8,17 +8,22 @@ import { TransactionManagerPort } from '../../../../common/application/ports/tra
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import {
+  DestinationAccountNotFoundError,
   DepositNotApplicableWithCompanyDriverError,
   ExternalAgentVerificationRequiredError,
   GuaranteeBelowRequiredError,
   GuaranteePaymentProofRequiredError,
   GuaranteeVoucherNotFoundError,
+  InvalidRentAmountError,
+  RentPaymentRequiredError,
   RentalStateConflictError,
 } from '../../domain/rental-errors';
-import { computeDepositBreakdown, computeNoDepositBreakdown, resolveReservationCredit, toCents, ReservationCreditResolution } from '../../domain/reservation-credit';
+import { computeDepositBreakdown, computeNoDepositBreakdown, resolveReservationCredit, toCents, fromCents, ReservationCreditResolution } from '../../domain/reservation-credit';
 import { requiredGuarantee } from '../../domain/guarantee-requirement';
 import { missingPaymentProof, PAYMENT_METHODS, PaymentMethod } from '../../../reservations/domain/reservation-payment-method';
 import { contractVariantCode, contractVariantLabel } from '../../domain/contract-variant';
+import { computeRentalCosts, VehicleRates } from '../../domain/rental-file-rules';
+import { computeCompanyDriverCharge } from '../../domain/company-driver-charge';
 import { FormalizeContractCommand } from './formalize-contract.command';
 
 /**
@@ -167,9 +172,68 @@ export class FormalizeContractHandler {
             currency: credit.currency ?? depositCurrency,
           };
 
-      // Decision 8: comprobante del cobro (solo si hay diferencia a cobrar).
-      const mustCollect = depositRequired && toCents(breakdown.amountToCollect) > 0;
+      // Decision 8: comprobante del cobro de garantía (solo si hay diferencia a cobrar no cubierta previamente).
+      const existingGuaranteePaidCents = current.deposit?.payment ? toCents(current.deposit.payment.amount) : 0;
+      const mustCollect = depositRequired && toCents(breakdown.amountToCollect) > existingGuaranteePaidCents;
       const payment = mustCollect ? await this.resolvePayment(command, breakdown.amountToCollect, tx) : undefined;
+
+      // Decisión 30-nov: El alquiler y la garantía se cobran en el mismo paso. No se formaliza con alquiler pendiente.
+      const vehicle = await this.rentals.findVehicleById(current.vehicleId, tx);
+      const vehicleRates: VehicleRates = {
+        dailyRate: (vehicle as any)?.dailyRate ?? 100,
+        rateNormal: (vehicle as any)?.rateNormal ?? null,
+        ratePlus: (vehicle as any)?.ratePlus ?? null,
+        rateLibre: (vehicle as any)?.rateLibre ?? null,
+      };
+      const costs = computeRentalCosts({
+        planCode: current.planCode,
+        vehicle: vehicleRates,
+        startAt: current.startAt,
+        expectedEndAt: current.expectedEndAt,
+        airportServiceAmount: null,
+        lateFee: null,
+        fuelPenalty: null,
+      });
+      let totalRentCents = toCents(costs.rentalTotal);
+
+      const withCompanyDriver = command.contractVariant?.withCompanyDriver === true || current.contract?.contractVariant?.includes('COMPANY_DRIVER');
+      if (withCompanyDriver) {
+        const driverCharge = computeCompanyDriverCharge({
+          dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
+          currency: 'PEN',
+          manualDailyRate: current.companyDriverDailyRate,
+          startAt: current.startAt,
+          expectedEndAt: current.expectedEndAt,
+        });
+        if (driverCharge.configured) {
+          totalRentCents += toCents(driverCharge.total);
+        }
+      }
+
+      // Crédito de reserva aplicado al alquiler
+      const creditAppliedToRentCents =
+        (reservationCreditTarget === 'RENT' || !depositRequired) && rawCredit.applicable
+          ? toCents(rawCredit.amount)
+          : 0;
+
+      // Pagos de alquiler ya registrados previamente (en caso de re-formalización tras reapertura)
+      const existingRentPaidCents = (current.payments ?? [])
+        .filter((p) => p.status !== 'VOIDED')
+        .reduce((acc, p) => acc + toCents(p.amount), 0);
+
+      const requiredRentCents = Math.max(0, totalRentCents - creditAppliedToRentCents - existingRentPaidCents);
+
+      if (!command.rentPayment) {
+        throw new RentPaymentRequiredError();
+      }
+
+      if (toCents(command.rentPayment.amount) < requiredRentCents) {
+        throw new InvalidRentAmountError(
+          command.rentPayment.amount,
+          fromCents(requiredRentCents),
+        );
+      }
+
       const rentPayment = await this.resolveRentPayment(command, tx);
 
       const updated = await this.rentals.formalizeContract(
@@ -311,15 +375,19 @@ export class FormalizeContractHandler {
     if (missing.length > 0) {
       throw new GuaranteePaymentProofRequiredError(missing);
     }
-    if (
-      (input.method === 'TRANSFERENCIA' || input.method === 'DEPOSITO') &&
-      !input.destinationBankAccountId &&
-      (!input.destinationBankName?.trim() || !input.destinationAccountNumber?.trim())
-    ) {
-      throw new BadRequestException({
-        code: 'DESTINATION_BANK_ACCOUNT_REQUIRED',
-        detail: 'Para transferencias o depósitos debe indicar la cuenta bancaria destino de la empresa.',
-      });
+    if (input.method === 'TRANSFERENCIA' || input.method === 'DEPOSITO') {
+      if (!input.destinationBankAccountId) {
+        throw new BadRequestException({
+          code: 'DESTINATION_BANK_ACCOUNT_REQUIRED',
+          detail: 'Para transferencias o depósitos debe indicar la cuenta bancaria destino de la empresa.',
+        });
+      }
+      const account = await this.rentals.findCompanyBankAccountById(input.destinationBankAccountId, command.companyId, tx);
+      if (!account || !account.active) {
+        throw new DestinationAccountNotFoundError();
+      }
+      input.destinationBankName = account.bankName;
+      input.destinationAccountNumber = account.accountNumber;
     }
     if (input.payerIsExternalAgent && (!input.externalAgentVerified || !input.payerDocumentNumber?.trim())) {
       throw new ExternalAgentVerificationRequiredError();
@@ -367,15 +435,19 @@ export class FormalizeContractHandler {
         detail: 'El monto de pago de alquiler debe ser mayor a cero.',
       });
     }
-    if (
-      (input.method === 'TRANSFERENCIA' || input.method === 'DEPOSITO') &&
-      !input.destinationBankAccountId &&
-      (!input.destinationBankName?.trim() || !input.destinationAccountNumber?.trim())
-    ) {
-      throw new BadRequestException({
-        code: 'DESTINATION_BANK_ACCOUNT_REQUIRED',
-        detail: 'Para transferencias o depósitos de alquiler debe indicar la cuenta bancaria destino de la empresa.',
-      });
+    if (input.method === 'TRANSFERENCIA' || input.method === 'DEPOSITO') {
+      if (!input.destinationBankAccountId) {
+        throw new BadRequestException({
+          code: 'DESTINATION_BANK_ACCOUNT_REQUIRED',
+          detail: 'Para transferencias o depósitos de alquiler debe indicar la cuenta bancaria destino de la empresa.',
+        });
+      }
+      const account = await this.rentals.findCompanyBankAccountById(input.destinationBankAccountId, command.companyId, tx);
+      if (!account || !account.active) {
+        throw new DestinationAccountNotFoundError();
+      }
+      input.destinationBankName = account.bankName;
+      input.destinationAccountNumber = account.accountNumber;
     }
     if (input.voucherDocumentId) {
       const voucher = await this.rentals.findRentalDocumentById(input.voucherDocumentId, command.id, tx);

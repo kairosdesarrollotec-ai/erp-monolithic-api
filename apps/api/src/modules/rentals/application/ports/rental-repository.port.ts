@@ -454,6 +454,10 @@ export abstract class RentalRepositoryPort {
     /** Garantia del vehiculo (Flota, `deposit_minimum`); null = no definida. */
     depositMinimum?: number | null;
     thirdPathEligible?: boolean;
+    dailyRate?: number | null;
+    rateNormal?: number | null;
+    ratePlus?: number | null;
+    rateLibre?: number | null;
   } | null>;
   abstract findInquiryForRental(id: string, organizationId: string, tx?: Prisma.TransactionClient): Promise<RentalInquiryRecord | null>;
   /**
@@ -612,4 +616,9 @@ export abstract class RentalRepositoryPort {
     companyId: string,
     organizationId?: string,
   ): Promise<CompanyBankAccountRecord[]>;
+  abstract findCompanyBankAccountById(
+    id: string,
+    companyId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<CompanyBankAccountRecord | null>;
 }

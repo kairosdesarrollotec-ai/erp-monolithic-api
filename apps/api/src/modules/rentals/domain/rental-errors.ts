@@ -565,3 +565,36 @@ export class EvidenceVideoLimitReachedError extends DomainUnprocessableError {
     );
   }
 }
+
+export class DestinationAccountNotFoundError extends DomainNotFoundError {
+  readonly code = 'DESTINATION_ACCOUNT_NOT_FOUND';
+
+  constructor() {
+    super('La cuenta bancaria destino no existe o no pertenece a la empresa operativa.');
+  }
+}
+
+export class InvalidRentAmountError extends DomainUnprocessableError {
+  readonly code = 'INVALID_RENT_AMOUNT';
+
+  constructor(provided: string, required: string) {
+    super(`El monto de alquiler a pagar (${provided}) no puede ser menor al monto exigido (${required}).`);
+  }
+}
+
+export class RentPaymentRequiredError extends DomainUnprocessableError {
+  readonly code = 'RENT_PAYMENT_REQUIRED';
+
+  constructor() {
+    super('El pago del alquiler es obligatorio para formalizar el contrato.');
+  }
+}
+
+export class RentalAlreadyActiveError extends DomainUnprocessableError {
+  readonly code = 'RENTAL_ALREADY_ACTIVE';
+
+  constructor() {
+    super('No se puede modificar ni reabrir un alquiler que ya se encuentra activo.');
+  }
+}
+

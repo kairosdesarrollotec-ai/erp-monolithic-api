@@ -164,10 +164,21 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
         status: true,
         depositMinimum: true,
         thirdPathEligible: true,
+        dailyRate: true,
+        rateNormal: true,
+        ratePlus: true,
+        rateLibre: true,
       },
     });
     if (!row) return null;
-    return { ...row, depositMinimum: row.depositMinimum != null ? Number(row.depositMinimum) : null };
+    return {
+      ...row,
+      depositMinimum: row.depositMinimum != null ? Number(row.depositMinimum) : null,
+      dailyRate: row.dailyRate != null ? Number(row.dailyRate) : null,
+      rateNormal: row.rateNormal != null ? Number(row.rateNormal) : null,
+      ratePlus: row.ratePlus != null ? Number(row.ratePlus) : null,
+      rateLibre: row.rateLibre != null ? Number(row.rateLibre) : null,
+    };
   }
 
   async findInquiryForRental(id: string, organizationId: string, tx?: Prisma.TransactionClient): Promise<RentalInquiryRecord | null> {
@@ -767,5 +778,29 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
       active: r.active,
       createdAt: r.createdAt,
     }));
+  }
+
+  async findCompanyBankAccountById(
+    id: string,
+    companyId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<CompanyBankAccountRecord | null> {
+    const client = tx ?? this.prisma;
+    const row = await client.companyBankAccount.findFirst({
+      where: { id, operatingCompanyId: companyId },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      organizationId: row.organizationId,
+      operatingCompanyId: row.operatingCompanyId,
+      bankName: row.bankName,
+      accountNumber: row.accountNumber,
+      cci: row.cci,
+      currency: row.currency,
+      alias: row.alias,
+      active: row.active,
+      createdAt: row.createdAt,
+    };
   }
 }

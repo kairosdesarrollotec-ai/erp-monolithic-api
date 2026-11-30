@@ -1424,7 +1424,7 @@ components:
 
     FormalizeContractRequest:
       type: object
-      required: [companyId, branchId, documentRef, fingerprintTaken]
+      required: [companyId, branchId, documentRef, fingerprintTaken, rentPayment]
       description: >
         Con conductor de la empresa (`withCompanyDriver=true`) no hay garantía (DEC-ALQ-COMPANY-DRIVER-004). En el resto,
         `depositAmount`/`depositCurrency` son opcionales si Flota define la garantía del vehículo (el servidor usa la exigida,
