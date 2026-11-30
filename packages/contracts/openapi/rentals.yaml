@@ -728,18 +728,20 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/RentalResponse' }
         '400':
-          description: Monto de garantía inválido, o NO_ACTIVE_CONTRACT_TEMPLATE (la empresa no tiene plantilla vigente para la combinación)
+          description: Monto de garantía o alquiler inválido, o NO_ACTIVE_CONTRACT_TEMPLATE (la empresa no tiene plantilla vigente para la combinación)
         '401':
           description: Token de autenticación ausente o inválido
         '403':
           description: No autorizado para el contexto o rol insuficiente
+        '404':
+          description: DESTINATION_ACCOUNT_NOT_FOUND (cuenta bancaria destino no encontrada o no pertenece a la empresa)
         '409':
           description: Estado incompatible (debe estar en CONTRACTING)
         '412':
           description: Versión no coincide (If-Match)
         '422':
           description: >-
-            DEPOSIT_NOT_APPLICABLE_WITH_COMPANY_DRIVER (se envió garantía con conductor de la empresa). RESERVATION_CREDIT_CURRENCY_MISMATCH (moneda distinta). INVALID_DEPOSIT_AMOUNT (garantia menor a la exigida; tarifa de Flota, x2 con DOUBLE_DEPOSIT). PAYMENT_PROOF_REQUIRED (hay cobro y falta payment/comprobante; en EFECTIVO basta nro de recibo o comprobante). EXTERNAL_AGENT_VERIFICATION_REQUIRED (BR-ALQ-011). GUARANTEE_VOUCHER_NOT_FOUND. RESPONSIBILITY_DOCUMENT_REQUIRED (tercera via sin documento de responsabilidad). Un monto de reserva mayor que la garantia no es posible: se rechaza al crear el alquiler desde la reserva (RESERVATION_EXCEEDS_GUARANTEE).
+            RENT_PAYMENT_REQUIRED (objeto rentPayment es obligatorio). INVALID_RENT_AMOUNT (monto menor al alquiler exigido). DEPOSIT_NOT_APPLICABLE_WITH_COMPANY_DRIVER (se envió garantía con conductor de la empresa). RESERVATION_CREDIT_CURRENCY_MISMATCH (moneda distinta). INVALID_DEPOSIT_AMOUNT (garantia menor a la exigida; tarifa de Flota, x2 con DOUBLE_DEPOSIT). PAYMENT_PROOF_REQUIRED (hay cobro y falta payment/comprobante; en EFECTIVO basta nro de recibo o comprobante). EXTERNAL_AGENT_VERIFICATION_REQUIRED (BR-ALQ-011). GUARANTEE_VOUCHER_NOT_FOUND. RESPONSIBILITY_DOCUMENT_REQUIRED (tercera via sin documento de responsabilidad). Un monto de reserva mayor que la garantia no es posible: se rechaza al crear el alquiler desde la reserva (RESERVATION_EXCEEDS_GUARANTEE).
         '428':
           description: Falta header If-Match
 
@@ -749,7 +751,7 @@ paths:
       summary: Reabrir contratación autorizada por Gerencia (T9)
       description: >
         Permite volver del estado PENDING_DELIVERY a CONTRACTING únicamente con permiso de Gerencia
-        y motivo justificado. Anula automáticamente el número de contrato asignado, conserva pagos y exige
+        (permiso RENTAL.APPROVE_NOTARY_EXCEPTION) y motivo justificado. Anula automáticamente el número de contrato asignado, conserva pagos y exige
         nueva firma y huella.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -766,12 +768,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RentalResponse' }
-        '400': { description: REASON_REQUIRED (motivo < 5 caracteres) }
-        '403': { description: Permiso denegado (requiere rol GERENCIA) }
+        '400': { description: REASON_REQUIRED (motivo obligatorio < 5 caracteres) }
+        '401': { description: Token de autenticación ausente o inválido }
+        '403': { description: Permiso denegado (requiere permiso APPROVE_NOTARY_EXCEPTION y rol GERENCIA) }
         '404': { description: Alquiler no encontrado }
-        '409': { description: Estado incompatible (debe estar en PENDING_DELIVERY) }
-        '412': { description: Versión no coincide (If-Match) }
-        '422': { description: RENTAL_ALREADY_ACTIVE (bloqueado si el vehículo ya fue entregado) }
+        '409': { description: RENTAL_STATE_CONFLICT (estado incompatible; debe estar en PENDING_DELIVERY) }
+        '412': { description: RENTAL_VERSION_CONFLICT (versión no coincide con If-Match) }
+        '422': { description: RENTAL_ALREADY_ACTIVE (bloqueado si el vehículo ya fue entregado o está activo) }
         '428': { description: Falta header If-Match }
 
   /rentals/{id}/commands/cancel:
