@@ -169,4 +169,39 @@ export class PrismaAdminUserRepository implements AdminUserRepositoryPort {
       branches: company.branches.map((branch) => ({ branchId: branch.id, branchName: branch.name })),
     }));
   }
+
+  async findLastLoginByUids(uids: string[]): Promise<Record<string, Date | null>> {
+    if (uids.length === 0) return {};
+    const sessions = await this.prisma.userSession.findMany({
+      where: { userId: { in: uids } },
+      orderBy: { startedAt: 'desc' },
+      distinct: ['userId'],
+      select: { userId: true, startedAt: true },
+    });
+    const result: Record<string, Date | null> = {};
+    for (const uid of uids) {
+      result[uid] = null;
+    }
+    for (const session of sessions) {
+      result[session.userId] = session.startedAt;
+    }
+    const missingUids = uids.filter((uid) => !result[uid]);
+    if (missingUids.length > 0) {
+      const auditEvents = await this.prisma.auditEvent.findMany({
+        where: {
+          actorUserId: { in: missingUids },
+          action: { in: ['SESSION_STARTED', 'LOGIN_SUCCESS'] },
+        },
+        orderBy: { createdAt: 'desc' },
+        distinct: ['actorUserId'],
+        select: { actorUserId: true, createdAt: true },
+      });
+      for (const event of auditEvents) {
+        if (event.actorUserId && !result[event.actorUserId]) {
+          result[event.actorUserId] = event.createdAt;
+        }
+      }
+    }
+    return result;
+  }
 }

@@ -114,4 +114,9 @@ export abstract class AdminUserRepositoryPort {
    * completo, no solo el contexto de trabajo actual del admin.
    */
   abstract listCompaniesWithBranches(organizationId: string): Promise<CompanyWithBranches[]>;
+
+  /**
+   * Obtiene la fecha y hora del último ingreso de los usuarios especificados.
+   */
+  abstract findLastLoginByUids(uids: string[]): Promise<Record<string, Date | null>>;
 }

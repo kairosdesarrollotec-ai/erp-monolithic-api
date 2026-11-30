@@ -634,7 +634,7 @@ components:
           items: { $ref: '#/components/schemas/OrganizationBranch' }
     OrganizationUser:
       type: object
-      required: [id, firebaseUid, email, companyId, companyName, branchId, branchName, role, active, mfaEnrolled]
+      required: [id, firebaseUid, email, companyId, companyName, branchId, branchName, role, active, mfaEnrolled, lastLoginAt]
       properties:
         id: { type: string, format: uuid }
         firebaseUid: { type: string }
@@ -646,6 +646,10 @@ components:
         role: { $ref: '#/components/schemas/RoleRef' }
         active: { type: boolean }
         mfaEnrolled: { type: boolean }
+        lastLoginAt:
+          type: [string, 'null']
+          format: date-time
+          description: Fecha y hora del último ingreso del usuario (solo visible para quien tenga AUDIT.VIEW_ACTORS; null para el resto).
     AssignUserRequest:
       type: object
       required: [companyId, branchId, targetEmail, targetCompanyId, targetBranchId, targetRoleId]
