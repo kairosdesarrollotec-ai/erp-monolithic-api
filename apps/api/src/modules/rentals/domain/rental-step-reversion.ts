@@ -1,6 +1,9 @@
 import { RentalStatus } from './rental-status';
-import { RentalStateConflictError, RentalAlreadyActiveError } from './rental-errors';
-import { BadRequestException } from '@nestjs/common';
+import {
+  RentalStateConflictError,
+  RentalAlreadyActiveError,
+  ReopenReasonRequiredError,
+} from './rental-errors';
 
 /**
  * T9: Estados pre-formalización donde volver y re-guardar los pasos 1 a 3 es libre.
@@ -124,9 +127,6 @@ export function assertReopenContractingAllowed(
     throw new RentalStateConflictError('reabrir formalización en', status as RentalStatus);
   }
   if (!reason || reason.trim().length < 5) {
-    throw new BadRequestException({
-      code: 'REASON_REQUIRED',
-      detail: 'Debe ingresar un motivo de reapertura de al menos 5 caracteres.',
-    });
+    throw new ReopenReasonRequiredError();
   }
 }

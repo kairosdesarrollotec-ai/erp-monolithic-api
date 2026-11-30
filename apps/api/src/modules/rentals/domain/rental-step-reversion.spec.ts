@@ -6,8 +6,11 @@ import {
   STEP2_ALLOWED_STATUSES,
   STEP3_ALLOWED_STATUSES,
 } from './rental-step-reversion';
-import { RentalAlreadyActiveError, RentalStateConflictError } from './rental-errors';
-import { BadRequestException } from '@nestjs/common';
+import {
+  RentalAlreadyActiveError,
+  RentalStateConflictError,
+  ReopenReasonRequiredError,
+} from './rental-errors';
 
 describe('rental-step-reversion (T9 - Dominio y Reapertura)', () => {
   describe('assertStepStatusAllowed', () => {
@@ -117,8 +120,8 @@ describe('rental-step-reversion (T9 - Dominio y Reapertura)', () => {
     });
 
     it('rechaza reapertura sin motivo o con menos de 5 caracteres con 400 REASON_REQUIRED', () => {
-      expect(() => assertReopenContractingAllowed('PENDING_DELIVERY', '')).toThrow(BadRequestException);
-      expect(() => assertReopenContractingAllowed('PENDING_DELIVERY', 'abc')).toThrow(BadRequestException);
+      expect(() => assertReopenContractingAllowed('PENDING_DELIVERY', '')).toThrow(ReopenReasonRequiredError);
+      expect(() => assertReopenContractingAllowed('PENDING_DELIVERY', 'abc')).toThrow(ReopenReasonRequiredError);
     });
 
     it('bloquea reapertura en ACTIVE con 422 RENTAL_ALREADY_ACTIVE', () => {

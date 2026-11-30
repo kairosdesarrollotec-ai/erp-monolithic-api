@@ -598,3 +598,11 @@ export class RentalAlreadyActiveError extends DomainUnprocessableError {
   }
 }
 
+export class ReopenReasonRequiredError extends DomainBadRequestError {
+  readonly code = 'REASON_REQUIRED';
+
+  constructor() {
+    super('Debe ingresar un motivo de reapertura de al menos 5 caracteres.');
+  }
+}
+
