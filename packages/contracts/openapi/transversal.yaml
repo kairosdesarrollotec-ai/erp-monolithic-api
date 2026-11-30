@@ -74,6 +74,51 @@ paths:
           description: Evento de auditoria registrado
         '400':
           description: Payload invalido
+
+  /audit/timeline/{entityType}/{entityId}:
+    get:
+      operationId: getAuditEntityTimeline
+      summary: Línea de tiempo cronológica transversal por tipo y ID de entidad (exige AUDIT.VIEW_ACTORS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: entityType, in: path, required: true, schema: { type: string, enum: [inquiry, reservation, rental, return] } }
+        - { name: entityId, in: path, required: true, schema: { type: string } }
+        - { name: companyId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Línea de tiempo de la entidad
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityTimelineResponse' }
+        '400': { description: Parámetros inválidos }
+        '403': { description: Permiso AUDIT.VIEW_ACTORS requerido }
+        '404': { description: Entidad no encontrada }
+
+  /audit/user-activity:
+    get:
+      operationId: getUserActivityHistory
+      summary: Historial de sesiones y actividad de usuarios (exige AUDIT.VIEW_ACTORS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: userId, in: query, required: false, schema: { type: string } }
+        - { name: companyId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 20 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Historial de actividad de usuarios
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserActivityHistoryResponse' }
+        '400': { description: Parámetros inválidos }
+        '403': { description: Permiso AUDIT.VIEW_ACTORS requerido }
+
   /users/me/assignments:
     get:
       operationId: getWorkContextAssignments
@@ -472,3 +517,77 @@ components:
                 type: string
         error:
           type: string
+
+    TimelineItemResponse:
+      type: object
+      required: [id, action, rawAction, actorUserId, actorName, occurredAt]
+      properties:
+        id: { type: string }
+        action: { type: string }
+        rawAction: { type: string }
+        actorUserId: { type: [string, 'null'] }
+        actorName: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+        details: { type: [object, 'null'], additionalProperties: true }
+    EntityTimelineResponse:
+      type: object
+      required: [entityType, entityId, total, startedAt, completedAt, durationMinutes, items]
+      properties:
+        entityType: { type: string }
+        entityId: { type: string }
+        total: { type: integer }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        durationMinutes: { type: [integer, 'null'] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineItemResponse' }
+    UserSessionItemResponse:
+      type: object
+      required: [id, startedAt, lastActivityAt, estimatedEndedAt, branchId]
+      properties:
+        id: { type: string }
+        startedAt: { type: string, format: date-time }
+        lastActivityAt: { type: string, format: date-time }
+        estimatedEndedAt: { type: string, format: date-time }
+        branchId: { type: string, format: uuid }
+    UserLastRecordItemResponse:
+      type: object
+      required: [id, entityType, action, occurredAt]
+      properties:
+        id: { type: string }
+        entityType: { type: string }
+        action: { type: string }
+        occurredAt: { type: string, format: date-time }
+    UserProcessAveragesResponse:
+      type: object
+      required: [rentalMinutesAvg, returnMinutesAvg]
+      properties:
+        rentalMinutesAvg: { type: [number, 'null'] }
+        returnMinutesAvg: { type: [number, 'null'] }
+    UserActivityItemResponse:
+      type: object
+      required: [userId, userName, lastLoginAt, lastActivityAt, sessionsCount, sessions, lastRecords, processAverages]
+      properties:
+        userId: { type: string }
+        userName: { type: string }
+        lastLoginAt: { type: [string, 'null'], format: date-time }
+        lastActivityAt: { type: [string, 'null'], format: date-time }
+        sessionsCount: { type: integer }
+        sessions:
+          type: array
+          items: { $ref: '#/components/schemas/UserSessionItemResponse' }
+        lastRecords:
+          type: array
+          items: { $ref: '#/components/schemas/UserLastRecordItemResponse' }
+        processAverages: { $ref: '#/components/schemas/UserProcessAveragesResponse' }
+    UserActivityHistoryResponse:
+      type: object
+      required: [total, limit, offset, items]
+      properties:
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/UserActivityItemResponse' }
