@@ -95,6 +95,9 @@ function isAllowedByExistingPolicy(role: WorkerRole, module: PermissionModule, a
     } else if (module === 'EXPENSE') {
       // Bloque G (Duodécima tanda): nacen DENEGADOS en matrices v0; se configuran desde ADM-02.
       return false;
+    } else if (module === 'AUDIT') {
+      // Fase 2 (punto 5): por defecto lo tienen Gerencia y Administrador de Plataforma.
+      return role === 'GERENCIA' || role === 'PLATFORM_ADMIN';
     } else {
       assertAdminRoleAllowed(role, action as AdminAction);
     }

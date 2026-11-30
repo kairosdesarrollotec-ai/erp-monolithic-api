@@ -713,7 +713,7 @@ components:
         CANCEL_CUSTOMER_REQUESTED_CHANGE, CANCEL_NO_SHOW, FLAG_SALE,
         RESOLVE_SALE y CHANGE_VEHICLE. Una version ya guardada que no incluya
         una accion nueva la deniega hasta que se guarde la matriz (deny-by-default).
-      enum: [RESERVATION, INQUIRY, ADMIN, RENTAL, INCIDENT, RETURN, FLEET, CUSTOMER, RECRUITMENT, TEMPLATE, HR_ADMINISTRATION, PAYMENT, REPORT, NOTIFICATIONS, EVIDENCE, SYNC, EXPENSE]
+      enum: [RESERVATION, INQUIRY, ADMIN, RENTAL, INCIDENT, RETURN, FLEET, CUSTOMER, RECRUITMENT, TEMPLATE, HR_ADMINISTRATION, PAYMENT, REPORT, NOTIFICATIONS, EVIDENCE, SYNC, EXPENSE, AUDIT]
     RolePermissionEntry:
       type: object
       required: [roleId, module, action, allowed]

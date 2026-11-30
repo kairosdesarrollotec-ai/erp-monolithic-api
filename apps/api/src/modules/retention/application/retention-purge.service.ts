@@ -53,6 +53,7 @@ export class RetentionPurgeService {
       ['OUTBOX_PROCESSED', c.outboxProcessedDays],
       ['OUTBOX_DEAD_LETTER', c.outboxDeadLetterDays],
       ['DASHBOARD_ITEMS_SEEN', c.dashboardSeenDays],
+      ['USER_SESSIONS', c.userSessionsDays],
     ];
     const results: RetentionTargetResult[] = [];
     for (const [target, days] of plan) {

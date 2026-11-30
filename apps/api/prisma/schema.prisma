@@ -257,6 +257,26 @@ model AuditEvent {
   @@map("audit_events")
 }
 
+/// Historial de sesiones de uso por usuario iniciadas desde el servidor (Fase 2, punto 5.1).
+model UserSession {
+  id                 String    @id @default(uuid())
+  organizationId     String    @map("organization_id")
+  operatingCompanyId String    @map("operating_company_id")
+  branchId           String    @map("branch_id")
+  userId             String    @map("user_id") @db.VarChar(128)
+  startedAt          DateTime  @default(now()) @map("started_at")
+  lastActivityAt     DateTime  @default(now()) @map("last_activity_at")
+  endedAt            DateTime? @map("ended_at")
+  ipAddress          String?   @map("ip_address") @db.VarChar(64)
+  userAgent          String?   @map("user_agent") @db.VarChar(300)
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([organizationId, operatingCompanyId, branchId, startedAt(sort: Desc)])
+  @@index([userId, startedAt(sort: Desc)])
+  @@map("user_sessions")
+}
+
 /// TDD-KAIROS-TRANSVERSAL.md 7.4 - compromisos de vehiculo compartidos
 /// entre Reserva y Alquiler (evita doble asignacion del mismo vehiculo)
 model VehicleCommitment {
@@ -674,6 +694,7 @@ model Inquiry {
   closedReason           String?             @map("closed_reason")
   createdAt              DateTime            @default(now()) @map("created_at")
   createdBy              String              @map("created_by")
+  createdByName          String?             @map("created_by_name") @db.VarChar(200)
   version                Int                 @default(1)
 
   /// FK COMPUESTA hacia Company(id, organizationId) - mismo patron que
@@ -694,6 +715,7 @@ model Inquiry {
 
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId])
+  @@index([operatingCompanyId, createdBy])
   /// Hallazgo MEDIO de revalidacion PR#7 ("keyset real createdAt/id"):
   /// respalda el filtro de scope + orden (created_at DESC, id DESC) de la
   /// bandeja paginada.
@@ -829,6 +851,7 @@ model Reservation {
   confirmedAt           DateTime?         @map("confirmed_at")
   createdAt             DateTime          @default(now()) @map("created_at")
   createdBy             String            @map("created_by")
+  createdByName         String?           @map("created_by_name") @db.VarChar(200)
   version               Int               @default(1)
 
   /// Hallazgo ALTO de revision de seguimiento de PR#6 (d442508,
@@ -866,6 +889,7 @@ model Reservation {
   // mutaciones - antes solo existia el indice por operatingCompanyId.
   @@index([organizationId, operatingCompanyId, branchId, status, createdAt])
   @@index([customerId, createdAt])
+  @@index([operatingCompanyId, createdBy])
   @@map("reservations")
 }
 
@@ -1075,6 +1099,7 @@ model Rental {
   alcoholTestResult  AlcoholTestResult? @map("alcohol_test_result")
   createdAt          DateTime           @default(now()) @map("created_at")
   createdBy          String             @map("created_by")
+  createdByName      String?            @map("created_by_name") @db.VarChar(200)
   updatedAt          DateTime           @default(now()) @updatedAt @map("updated_at")
   updatedBy          String             @map("updated_by")
   version            Int                @default(1)
@@ -1116,6 +1141,7 @@ model Rental {
   @@index([operatingCompanyId, status, createdAt(sort: Desc)])
   @@index([organizationId, operatingCompanyId, branchId, status, createdAt(sort: Desc)])
   @@index([customerId, createdAt(sort: Desc)])
+  @@index([operatingCompanyId, createdBy])
   @@map("rentals")
 }
 
@@ -1577,6 +1603,7 @@ model RentalReturn {
   notes                 String?
   createdAt             DateTime           @default(now()) @map("created_at")
   createdBy             String             @map("created_by")
+  createdByName         String?            @map("created_by_name") @db.VarChar(200)
   updatedAt             DateTime           @default(now()) @updatedAt @map("updated_at")
   updatedBy             String             @map("updated_by")
   version               Int                @default(1)
@@ -1600,6 +1627,7 @@ model RentalReturn {
   @@index([operatingCompanyId, status, createdAt(sort: Desc)])
   @@index([organizationId, operatingCompanyId, branchId, status, createdAt(sort: Desc)])
   @@index([rentalId])
+  @@index([operatingCompanyId, createdBy])
   @@map("returns")
 }
 

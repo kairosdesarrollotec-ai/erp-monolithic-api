@@ -116,7 +116,7 @@ export class PrismaAuditEventRepository implements AuditEventRepositoryPort, Aud
     await client.auditEvent.create({
       data: {
         organizationId: input.organizationId,
-        actorUserId: null,
+        actorUserId: input.actorUserId ?? null,
         entityType: 'inquiry',
         entityId: input.inquiryId,
         action: input.action,
