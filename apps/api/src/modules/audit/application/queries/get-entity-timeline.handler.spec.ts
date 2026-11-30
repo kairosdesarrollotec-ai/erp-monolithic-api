@@ -11,18 +11,20 @@ describe('GetEntityTimelineHandler', () => {
     prismaMock = {
       auditEvent: {
         findMany: jest.fn(),
+        findFirst: jest.fn(),
+        count: jest.fn(),
       },
       inquiry: {
-        findUnique: jest.fn(),
+        findFirst: jest.fn(),
       },
       reservation: {
-        findUnique: jest.fn(),
+        findFirst: jest.fn(),
       },
       rental: {
-        findUnique: jest.fn(),
+        findFirst: jest.fn(),
       },
       rentalReturn: {
-        findUnique: jest.fn(),
+        findFirst: jest.fn(),
       },
     };
     matrixAuthMock = {
@@ -67,11 +69,17 @@ describe('GetEntityTimelineHandler', () => {
     const now = new Date('2026-11-30T10:00:00.000Z');
     const deliveryTime = new Date('2026-11-30T10:45:00.000Z');
 
-    prismaMock.rental.findUnique.mockResolvedValueOnce({
+    prismaMock.rental.findFirst.mockResolvedValueOnce({
       createdAt: now,
       status: 'ACTIVE',
       updatedAt: deliveryTime,
     });
+
+    prismaMock.auditEvent.findFirst.mockResolvedValueOnce({
+      createdAt: deliveryTime,
+    });
+
+    prismaMock.auditEvent.count.mockResolvedValueOnce(3);
 
     prismaMock.auditEvent.findMany.mockResolvedValueOnce([
       {
@@ -141,13 +149,15 @@ describe('GetEntityTimelineHandler', () => {
   it('resuelve línea de tiempo para devoluciones incluyendo eventos asociados de rental', async () => {
     matrixAuthMock.assertAllowed.mockResolvedValueOnce(undefined);
 
-    prismaMock.rentalReturn.findUnique.mockResolvedValueOnce({
+    prismaMock.rentalReturn.findFirst.mockResolvedValueOnce({
       rentalId: 'rental-99',
       createdAt: new Date('2026-11-30T12:00:00.000Z'),
       closedAt: new Date('2026-11-30T12:30:00.000Z'),
       receivedAt: new Date('2026-11-30T12:00:00.000Z'),
       status: 'CERRADA',
     });
+
+    prismaMock.auditEvent.count.mockResolvedValueOnce(2);
 
     prismaMock.auditEvent.findMany.mockResolvedValueOnce([
       {

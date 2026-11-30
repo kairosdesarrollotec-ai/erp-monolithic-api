@@ -129,13 +129,6 @@ export class GetUserActivityHandler {
     const namesMap = await this.nameResolver.resolveNames(pagedUserIds, query.companyId);
 
     // 4. Consultas agrupadas para toda la página en lugar de N consultas por usuario
-    const dateRangeFilter = fromDate || toDate ? {
-      createdAt: {
-        ...(fromDate ? { gte: fromDate } : {}),
-        ...(toDate ? { lte: toDate } : {}),
-      },
-    } : {};
-
     const [allInquiries, allReservations, allRentals, allReturns] = await Promise.all([
       this.prisma.inquiry.findMany({
         where: {

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { UserActorNameResolverService } from '../services/user-actor-name-resolver.service';
@@ -111,69 +111,41 @@ export class GetEntityTimelineHandler {
     const scope = { companyId: query.companyId, branchId: query.branchId };
     await this.matrixAuth.assertAllowed(query.organizationId, query.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
 
-    // 1. Obtener eventos de auditoría para la entidad
-    let rawEvents: any[];
-    let returnRecord: any = null;
-
-    if (query.entityType === 'return') {
-      returnRecord = await this.prisma.rentalReturn.findUnique({
-        where: { id: query.entityId },
-        select: { rentalId: true, createdAt: true, closedAt: true, receivedAt: true, status: true },
-      });
-      rawEvents = await this.prisma.auditEvent.findMany({
-        where: {
-          organizationId: query.organizationId,
-          OR: [
-            { entityType: 'return', entityId: query.entityId },
-            ...(returnRecord?.rentalId ? [{ entityType: 'rental', entityId: returnRecord.rentalId, action: { startsWith: 'RETURN_' } }] : []),
-          ],
-        },
-        orderBy: { createdAt: 'asc' },
-      });
-    } else {
-      rawEvents = await this.prisma.auditEvent.findMany({
-        where: {
-          organizationId: query.organizationId,
-          entityType: query.entityType,
-          entityId: query.entityId,
-        },
-        orderBy: { createdAt: 'asc' },
-      });
-    }
-
-    const total = rawEvents.length;
-    const offset = query.offset ?? 0;
-    const limit = query.limit ?? 100;
-    const pagedEvents = rawEvents.slice(offset, offset + limit);
-
-    // 2. Resolver nombres de actores
-    const actorIds = pagedEvents.map((e) => e.actorUserId).filter(Boolean) as string[];
-    const namesMap = await this.nameResolver.resolveNames(actorIds, query.companyId);
-
-    // 3. Obtener tiempos del proceso según el tipo de entidad
+    // 1. Validar existencia y pertenencia a la empresa operativa autorizada (Punto 4)
     let startedAt: Date | null = null;
     let completedAt: Date | null = null;
+    let returnRecord: { rentalId: string; createdAt: Date; closedAt: Date | null; receivedAt: Date | null; status: string } | null = null;
 
     if (query.entityType === 'rental') {
-      const rental = await this.prisma.rental.findUnique({
-        where: { id: query.entityId },
+      const rental = await this.prisma.rental.findFirst({
+        where: { id: query.entityId, operatingCompanyId: query.companyId },
         select: { createdAt: true, status: true, updatedAt: true },
       });
-      if (rental) {
-        startedAt = rental.createdAt;
-        if (rental.status === 'ACTIVE') {
-          const deliveryEvent = rawEvents.find((e) => e.action === 'DELIVERY_COMPLETED');
-          completedAt = deliveryEvent ? deliveryEvent.createdAt : rental.updatedAt;
-        }
+      if (!rental) {
+        throw new NotFoundException(`Alquiler ${query.entityId} no encontrado o no pertenece a la empresa autorizada.`);
+      }
+      startedAt = rental.createdAt;
+      if (rental.status === 'ACTIVE') {
+        const deliveryEvent = await this.prisma.auditEvent.findFirst({
+          where: { organizationId: query.organizationId, entityType: 'rental', entityId: query.entityId, action: 'DELIVERY_COMPLETED' },
+          select: { createdAt: true },
+        });
+        completedAt = deliveryEvent ? deliveryEvent.createdAt : rental.updatedAt;
       }
     } else if (query.entityType === 'return') {
-      if (returnRecord) {
-        startedAt = returnRecord.createdAt ?? returnRecord.receivedAt;
-        completedAt = returnRecord.closedAt;
+      const rec = await this.prisma.rentalReturn.findFirst({
+        where: { id: query.entityId, operatingCompanyId: query.companyId },
+        select: { rentalId: true, createdAt: true, closedAt: true, receivedAt: true, status: true },
+      });
+      if (!rec) {
+        throw new NotFoundException(`Devolución ${query.entityId} no encontrada o no pertenece a la empresa autorizada.`);
       }
+      returnRecord = rec;
+      startedAt = rec.createdAt ?? rec.receivedAt;
+      completedAt = rec.closedAt;
     } else if (query.entityType === 'inquiry') {
-      const inq = await this.prisma.inquiry.findUnique({
-        where: { id: query.entityId },
+      const inq = await this.prisma.inquiry.findFirst({
+        where: { id: query.entityId, operatingCompanyId: query.companyId },
         select: {
           createdAt: true,
           quickCompletedAt: true,
@@ -181,27 +153,70 @@ export class GetEntityTimelineHandler {
           quotations: { select: { createdAt: true }, orderBy: { createdAt: 'asc' }, take: 1 },
         },
       });
-      if (inq) {
-        startedAt = inq.createdAt;
-        if (inq.quotations.length > 0) {
-          completedAt = inq.quotations[0].createdAt;
-        } else if (inq.quickCompletedAt) {
-          completedAt = inq.quickCompletedAt;
-        } else if (inq.status === 'CONVERTIDA' || inq.status === 'CERRADA_SIN_CONVERSION') {
-          const closeEvent = rawEvents.find((e) => e.action === 'INQUIRY_CLOSED' || e.action.startsWith('CONVERT_TO'));
-          completedAt = closeEvent ? closeEvent.createdAt : null;
-        }
+      if (!inq) {
+        throw new NotFoundException(`Consulta ${query.entityId} no encontrada o no pertenece a la empresa autorizada.`);
+      }
+      startedAt = inq.createdAt;
+      if (inq.quotations.length > 0) {
+        completedAt = inq.quotations[0].createdAt;
+      } else if (inq.quickCompletedAt) {
+        completedAt = inq.quickCompletedAt;
+      } else if (inq.status === 'CONVERTIDA' || inq.status === 'CERRADA_SIN_CONVERSION') {
+        const closeEvent = await this.prisma.auditEvent.findFirst({
+          where: {
+            organizationId: query.organizationId,
+            entityType: 'inquiry',
+            entityId: query.entityId,
+            action: { in: ['INQUIRY_CLOSED', 'CONVERT_TO_RESERVATION', 'CONVERT_TO_RENTAL'] },
+          },
+          select: { createdAt: true },
+        });
+        completedAt = closeEvent ? closeEvent.createdAt : null;
       }
     } else if (query.entityType === 'reservation') {
-      const res = await this.prisma.reservation.findUnique({
-        where: { id: query.entityId },
+      const res = await this.prisma.reservation.findFirst({
+        where: { id: query.entityId, operatingCompanyId: query.companyId },
         select: { createdAt: true, confirmedAt: true },
       });
-      if (res) {
-        startedAt = res.createdAt;
-        completedAt = res.confirmedAt;
+      if (!res) {
+        throw new NotFoundException(`Reserva ${query.entityId} no encontrada o no pertenece a la empresa autorizada.`);
       }
+      startedAt = res.createdAt;
+      completedAt = res.confirmedAt;
     }
+
+    // 2. Obtener eventos de auditoría paginados con take/skip y count en base de datos (Punto 3)
+    const whereAudit = {
+      organizationId: query.organizationId,
+      ...(query.entityType === 'return'
+        ? {
+            OR: [
+              { entityType: 'return', entityId: query.entityId },
+              ...(returnRecord?.rentalId ? [{ entityType: 'rental', entityId: returnRecord.rentalId, action: { startsWith: 'RETURN_' } }] : []),
+            ],
+          }
+        : {
+            entityType: query.entityType,
+            entityId: query.entityId,
+          }),
+    };
+
+    const offset = query.offset ?? 0;
+    const limit = query.limit ?? 100;
+
+    const [total, pagedEvents] = await Promise.all([
+      this.prisma.auditEvent.count({ where: whereAudit }),
+      this.prisma.auditEvent.findMany({
+        where: whereAudit,
+        orderBy: { createdAt: 'asc' },
+        skip: offset,
+        take: limit,
+      }),
+    ]);
+
+    // 3. Resolver nombres de actores
+    const actorIds = pagedEvents.map((e) => e.actorUserId).filter(Boolean) as string[];
+    const namesMap = await this.nameResolver.resolveNames(actorIds, query.companyId);
 
     let durationMinutes: number | null = null;
     if (startedAt && completedAt) {

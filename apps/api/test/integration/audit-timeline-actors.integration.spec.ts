@@ -22,7 +22,7 @@ import { PrismaAuditEventRepository } from '../../src/modules/audit/infrastructu
 import { PrismaAdminUserRepository } from '../../src/modules/admin/infrastructure/persistence/prisma-admin-user.repository';
 import { PrismaOutboxEventRepository } from '../../src/modules/outbox/infrastructure/persistence/prisma-outbox-event.repository';
 import { SystemClock } from '../../src/common/application/ports/clock.port';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { InquiryStatus } from '../../src/modules/inquiries/domain/inquiry-status';
 
 describe('Audit, Responsables, Sesiones y Línea de Tiempo (Postgres real kairos_verify)', () => {
@@ -430,6 +430,84 @@ describe('Audit, Responsables, Sesiones y Línea de Tiempo (Postgres real kairos
       expect(result[UID_WITH_LOGIN_FAILURE]).toBeNull();
       // d) Sin nada devuelve null
       expect(result[UID_WITHOUT_NOTHING]).toBeNull();
+    });
+
+    it('(Punto 4) usuario con AUDIT.VIEW_ACTORS en empresa A recibe 404 al pedir timeline de expediente de empresa B', async () => {
+      // 1. Crear empresa B en la misma organización con su cliente y vehículo
+      const companyB = randomUUID();
+      const branchB = randomUUID();
+      const customerB = randomUUID();
+      const vehicleB = randomUUID();
+
+      await prisma.company.create({ data: { id: companyB, organizationId: org, name: 'Empresa B Otra' } });
+      await prisma.branch.create({ data: { id: branchB, companyId: companyB, name: 'Sede B' } });
+
+      await prisma.customer.create({
+        data: {
+          id: customerB,
+          organizationId: org,
+          operatingCompanyId: companyB,
+          fullName: 'Cliente Empresa B',
+          documentType: 'DNI',
+          documentNumber: `B${randomUUID().slice(0, 7)}`,
+          status: 'VERDE',
+        },
+      });
+
+      await prisma.vehicle.create({
+        data: {
+          id: vehicleB,
+          organizationId: org,
+          operatingCompanyId: companyB,
+          plate: `B-${vehicleB.slice(0, 5)}`,
+          brand: 'Toyota',
+          model: 'Yaris',
+        },
+      });
+
+      // 2. Crear un rental en la empresa B
+      const rentalBId = randomUUID();
+      await prisma.rental.create({
+        data: {
+          id: rentalBId,
+          organizationId: org,
+          operatingCompanyId: companyB,
+          branchId: branchB,
+          customerId: customerB,
+          vehicleId: vehicleB,
+          planCode: 'NORMAL',
+          status: 'DRAFT',
+          startAt: new Date('2026-12-01T10:00:00Z'),
+          expectedEndAt: new Date('2026-12-05T10:00:00Z'),
+          createdBy: UID_ASESOR,
+          updatedBy: UID_ASESOR,
+        },
+      });
+
+      // 3. Crear evento de auditoría para ese rental de empresa B
+      await prisma.auditEvent.create({
+        data: {
+          organizationId: org,
+          entityType: 'rental',
+          entityId: rentalBId,
+          action: 'RENTAL_CREATED',
+          actorUserId: UID_ASESOR,
+        },
+      });
+
+      // 4. El usuario solicita timeline contextuado en empresa A (company)
+      // Debe recibir 404 NotFoundException porque el expediente pertenece a empresa B
+      await expect(
+        timelineHandler.execute({
+          organizationId: org,
+          companyId: company, // Empresa A
+          branchId: branch,
+          firebaseUid: UID_GERENTE,
+          roleId: roleIds.get('GERENCIA')!,
+          entityType: 'rental',
+          entityId: rentalBId,
+        }),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });
