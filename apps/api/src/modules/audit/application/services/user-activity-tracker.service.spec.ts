@@ -127,4 +127,117 @@ describe('UserActivityTrackerService', () => {
     expect(result.sessionId).toBe('sess-db-existing');
     expect(prismaMock.userSession.create).not.toHaveBeenCalled();
   });
+
+  describe('Seguridad y Concurrencia', () => {
+    it('(Punto 2) 5 llamadas simultáneas a trackActivity para el mismo usuario crean exactamente 1 sesión y 1 SESSION_STARTED', async () => {
+      const t0 = new Date('2026-11-30T10:00:00Z');
+      prismaMock.userSession.create.mockImplementation(async ({ data }: any) => {
+        // Simular latencia de I/O en base de datos
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { id: 'sess-parallel-1', ...data };
+      });
+
+      const promises = Array.from({ length: 5 }, () =>
+        service.trackActivity({ ...baseInput, now: t0 }),
+      );
+
+      const results = await Promise.all(promises);
+
+      // Todos reciben un sessionId válido y apuntan a la misma sesión
+      expect(results.length).toBe(5);
+      const sessionIds = results.map((r) => r.sessionId);
+      expect(new Set(sessionIds).size).toBe(1);
+      expect(sessionIds[0]).toBe('sess-parallel-1');
+
+      // Solo una llamada fue newSession
+      const newSessions = results.filter((r) => r.isNewSession);
+      expect(newSessions.length).toBe(1);
+
+      // En BD se creó exactamente 1 sesión y 1 evento SESSION_STARTED
+      expect(prismaMock.userSession.create).toHaveBeenCalledTimes(1);
+      expect(prismaMock.auditEvent.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('(Punto 1a) trackRequest con un header x-organization-id ajeno no crea sesión en esa organización', async () => {
+      prismaMock.userCompanyAssignment = {
+        findMany: jest.fn().mockResolvedValue([
+          { organizationId: 'org-legitima', companyId: 'comp-legitima', branchId: 'branch-legitima' },
+        ]),
+      };
+
+      const req = {
+        firebaseUid: 'user-001',
+        headers: {
+          'x-organization-id': 'org-forjada-atacante',
+          'x-company-id': 'comp-legitima',
+          'x-branch-id': 'branch-legitima',
+        },
+      };
+
+      await service.trackRequest(req);
+
+      expect(prismaMock.userSession.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          organizationId: 'org-legitima',
+          operatingCompanyId: 'comp-legitima',
+          branchId: 'branch-legitima',
+        }),
+      });
+      expect(prismaMock.userSession.create).not.toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          organizationId: 'org-forjada-atacante',
+        }),
+      });
+    });
+
+    it('(Punto 1b) trackRequest ignora companyId y branchId que no coinciden con asignación activa del usuario', async () => {
+      prismaMock.userCompanyAssignment = {
+        findMany: jest.fn().mockResolvedValue([
+          { organizationId: 'org-real', companyId: 'comp-real', branchId: 'branch-real' },
+        ]),
+      };
+
+      const req = {
+        firebaseUid: 'user-001',
+        headers: {
+          'x-company-id': 'comp-ajena-no-asignada',
+          'x-branch-id': 'branch-ajena-no-asignada',
+        },
+      };
+
+      await service.trackRequest(req);
+
+      expect(prismaMock.userSession.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          organizationId: 'org-real',
+          operatingCompanyId: 'comp-real',
+          branchId: 'branch-real',
+        }),
+      });
+    });
+
+    it('(Punto 5) trackRequest no consulta userCompanyAssignment en BD si ya existe sesión activa en memoria', async () => {
+      prismaMock.userCompanyAssignment = {
+        findMany: jest.fn().mockResolvedValue([
+          { organizationId: 'org-real', companyId: 'comp-real', branchId: 'branch-real' },
+        ]),
+      };
+
+      const req = {
+        firebaseUid: 'user-001',
+        headers: {
+          'x-company-id': 'comp-real',
+          'x-branch-id': 'branch-real',
+        },
+      };
+
+      // Primera petición: no hay memoria, consulta BD
+      await service.trackRequest(req);
+      expect(prismaMock.userCompanyAssignment.findMany).toHaveBeenCalledTimes(1);
+
+      // Segunda petición consecutiva: consulta memoria, NO vuelve a consultar userCompanyAssignment
+      await service.trackRequest(req);
+      expect(prismaMock.userCompanyAssignment.findMany).toHaveBeenCalledTimes(1);
+    });
+  });
 });
