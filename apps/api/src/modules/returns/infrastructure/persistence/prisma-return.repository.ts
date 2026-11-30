@@ -72,6 +72,7 @@ export class PrismaReturnRepository implements ReturnRepositoryPort {
           returnIdentityVerifiedBy: input.returnIdentityVerifiedBy,
           returnIdentityNotes: input.returnIdentityNotes,
           createdBy: input.createdBy,
+          createdByName: input.createdByName,
           updatedBy: input.createdBy,
         },
         include: RETURN_INCLUDE,
@@ -196,6 +197,7 @@ export class PrismaReturnRepository implements ReturnRepositoryPort {
       operatingCompanyId: filter.operatingCompanyId,
       branchId: filter.branchId,
       ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.createdBy ? { createdBy: filter.createdBy } : {}),
       ...(filter.cursor
         ? {
             OR: [

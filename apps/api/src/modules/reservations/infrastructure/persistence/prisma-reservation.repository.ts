@@ -104,6 +104,7 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
           currency: input.currency,
           paymentPolicyVersion: input.paymentPolicyVersion,
           createdBy: input.createdBy,
+          createdByName: input.createdByName,
         },
         include: RESERVATION_INCLUDE,
       });
@@ -142,6 +143,7 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
         operatingCompanyId: filter.operatingCompanyId,
         branchId: filter.branchId,
         status: filter.status,
+        ...(filter.createdBy ? { createdBy: filter.createdBy } : {}),
       },
       include: RESERVATION_INCLUDE,
       // Hallazgo medio "listado sin paginacion": cursor estable

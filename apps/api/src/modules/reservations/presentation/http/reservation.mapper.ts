@@ -16,6 +16,7 @@ export interface ReservationResponseExtras {
   reminder?: ReservationReminderRecord | null;
   airportService?: AirportServiceRecord | null;
   now?: Date;
+  canViewActors?: boolean;
 }
 
 export function toReservationReminderResponse(record: ReservationReminderRecord): ReservationReminderResponse {
@@ -108,6 +109,8 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
       : null,
     confirmedAt: record.confirmedAt ? record.confirmedAt.toISOString() : null,
     createdAt: record.createdAt.toISOString(),
+    createdBy: record.createdBy,
+    createdByName: extras.canViewActors ? (record.createdByName ?? null) : null,
     startDatePassed: (extras.now ?? new Date()).getTime() >= record.startAt.getTime(),
     ...(extras.saleResolution === undefined
       ? {}

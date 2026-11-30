@@ -4,6 +4,7 @@ import { RentalRepositoryPort } from '../../../rentals/application/ports/rental-
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import { ReturnRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
 import { ReturnAccessService } from '../services/return-access.service';
@@ -38,6 +39,7 @@ export class ReceiveProvisionalHandler {
     @Optional() private readonly recipients?: ReturnAlertRecipientsPort,
     @Optional() private readonly dashboardAlerts?: ReturnDashboardAlertPort,
     @Optional() private readonly bell?: ReturnBellNotificationPort,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: ReceiveProvisionalCommand): Promise<ReturnRecord> {
@@ -52,6 +54,7 @@ export class ReceiveProvisionalHandler {
     }
 
     const now = this.clock.now();
+    const createdByName = this.nameResolver ? await this.nameResolver.resolveName(command.firebaseUid) : null;
 
     return this.transactionManager.run(async (tx) => {
       const rental = await this.rentals.findById(command.rentalId, scope, tx);
@@ -104,6 +107,7 @@ export class ReceiveProvisionalHandler {
             receivedAt: now,
             notes: command.notes,
             createdBy: command.firebaseUid,
+            createdByName,
             ...identityFields,
           },
           tx,

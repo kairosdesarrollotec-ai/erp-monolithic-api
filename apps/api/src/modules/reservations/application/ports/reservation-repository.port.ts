@@ -36,6 +36,7 @@ export interface ReservationRecord {
   payment?: ReservationPaymentRecord | null;
   createdAt: Date;
   createdBy: string;
+  createdByName?: string | null;
   version: number;
 }
 
@@ -74,6 +75,7 @@ export interface CreateReservationInput {
   currency: string;
   paymentPolicyVersion: number;
   createdBy: string;
+  createdByName?: string | null;
 }
 
 export interface ReservationCustomerRecord {
@@ -113,6 +115,7 @@ export interface ListReservationsFilter extends ReservationScope {
   status?: ReservationStatus;
   cursor?: { createdAt: Date; id: string };
   limit: number;
+  createdBy?: string;
 }
 
 export interface CancelReservationInput extends ReservationScope {

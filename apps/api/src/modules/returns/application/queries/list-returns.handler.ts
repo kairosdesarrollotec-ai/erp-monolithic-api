@@ -26,6 +26,7 @@ export class ListReturnsHandler {
       status: query.status,
       limit: query.limit,
       cursor: query.cursor,
+      createdBy: query.createdBy,
     });
     const now = this.clock.now();
     return rows.map((row) => ({ ...row, alerts: computeReturnAlerts(row, now),

@@ -184,7 +184,10 @@ export function toReturnAlertItemResponse(item: ReturnAlertItem): ReturnAlertIte
   };
 }
 
-export function toReturnResponse(record: ReturnRecord): ReturnResponse {
+export function toReturnResponse(
+  record: ReturnRecord,
+  options?: { canViewActors?: boolean },
+): ReturnResponse {
   return {
     id: record.id,
     organizationId: record.organizationId,
@@ -219,6 +222,7 @@ export function toReturnResponse(record: ReturnRecord): ReturnResponse {
     notes: record.notes,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
+    createdByName: options?.canViewActors ? (record.createdByName ?? null) : null,
     updatedAt: record.updatedAt.toISOString(),
     updatedBy: record.updatedBy,
     version: record.version,

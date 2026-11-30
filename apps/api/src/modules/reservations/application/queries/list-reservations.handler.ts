@@ -35,6 +35,7 @@ export class ListReservationsHandler {
       status: query.status,
       limit: query.limit,
       cursor: query.cursor,
+      createdBy: query.createdBy,
     });
   }
 }

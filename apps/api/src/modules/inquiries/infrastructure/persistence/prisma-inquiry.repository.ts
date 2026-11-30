@@ -68,6 +68,7 @@ function toSummary(row: InquiryRow): InquirySummaryRecord {
     quickCompletedAt: row.quickCompletedAt,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
+    createdByName: (row as any).createdByName ?? null,
     version: row.version,
   };
 }
@@ -145,6 +146,7 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         isDirtRoad: input.isDirtRoad ?? false,
         dataOrigin: 'CON02',
         createdBy: input.createdBy,
+        createdByName: input.createdByName ?? null,
         // P-06: primera fila del historial (append-only) al registrar.
         interactions: { create: { channel: input.channel, outcome: 'REGISTRADA', note: null } },
       },
@@ -168,6 +170,7 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         status: 'SOLO_PRECIO',
         createdAt: input.inquiryDate ?? new Date(),
         createdBy: input.createdBy,
+        createdByName: input.createdByName ?? null,
         interactions: {
           create: {
             channel: input.channel,
@@ -315,6 +318,7 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         customerId: filter.customerId,
         channel: filter.channel,
         status: filter.status,
+        ...(filter.createdBy ? { createdBy: filter.createdBy } : {}),
         AND: and,
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

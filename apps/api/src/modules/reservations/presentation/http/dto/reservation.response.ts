@@ -81,6 +81,8 @@ export interface ReservationResponse {
   payment: ReservationPaymentResponse | null;
   confirmedAt: string | null;
   createdAt: string;
+  createdBy?: string;
+  createdByName?: string | null;
   /** RES-08: true si ya llego la fecha pactada (now >= startAt). El no-show NO es automatico (pendiente de Fiorella). */
   startDatePassed: boolean;
   /** RES-07: ultima resolucion por venta del vehiculo. Solo el detalle (GET /reservations/{id}) la incluye. */

@@ -141,6 +141,7 @@ paths:
         - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/ReturnStatus' } }
+        - { name: createdBy, in: query, required: false, schema: { type: string }, description: 'Filtro por responsable (exige AUDIT.VIEW_ACTORS)' }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: cursorCreatedAt, in: query, required: false, schema: { type: string, format: date-time } }
         - { name: cursorId, in: query, required: false, schema: { type: string, format: uuid } }
@@ -311,6 +312,26 @@ paths:
           description: Devolución no encontrada en la empresa/sede
         '500':
           description: Error interno del servidor
+
+  /returns/{id}/timeline:
+    get:
+      operationId: getReturnTimeline
+      summary: Línea de tiempo cronológica de acciones sobre la devolución (exige AUDIT.VIEW_ACTORS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Línea de tiempo de la devolución
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityTimelineResponse' }
+        '403': { description: 'ROLE_NOT_ALLOWED - exige permiso AUDIT.VIEW_ACTORS' }
+        '404': { description: 'RETURN_NOT_FOUND' }
 
   /returns/{id}/responsibility-template:
     get:
@@ -1822,6 +1843,7 @@ components:
         - scheduledAt
         - createdAt
         - createdBy
+        - createdByName
         - updatedAt
         - updatedBy
         - version
@@ -1908,6 +1930,7 @@ components:
         notes: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
+        createdByName: { type: [string, 'null'] }
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
         version: { type: integer }
@@ -2185,6 +2208,31 @@ components:
           enum: [LIMPIEZA, LLANTA, OTROS]
         amount: { type: number, minimum: 0.01 }
         reason: { type: string, minLength: 3 }
+
+    TimelineItemResponse:
+      type: object
+      required: [id, action, rawAction, actorUserId, actorName, occurredAt]
+      properties:
+        id: { type: string }
+        action: { type: string }
+        rawAction: { type: string }
+        actorUserId: { type: [string, 'null'] }
+        actorName: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+        details: { type: [object, 'null'], additionalProperties: true }
+    EntityTimelineResponse:
+      type: object
+      required: [entityType, entityId, total, startedAt, completedAt, durationMinutes, items]
+      properties:
+        entityType: { type: string }
+        entityId: { type: string }
+        total: { type: integer }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        durationMinutes: { type: [integer, 'null'] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineItemResponse' }
 
 
 

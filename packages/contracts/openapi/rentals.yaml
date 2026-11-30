@@ -149,6 +149,7 @@ paths:
         - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/RentalStatus' } }
+        - { name: createdBy, in: query, required: false, schema: { type: string }, description: 'Filtro por responsable (exige AUDIT.VIEW_ACTORS)' }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: cursorCreatedAt, in: query, required: false, schema: { type: string, format: date-time } }
         - { name: cursorId, in: query, required: false, schema: { type: string, format: uuid } }
@@ -288,6 +289,26 @@ paths:
         '403': { description: Permiso RENTAL.VIEW_FILE requerido }
         '404': { description: Alquiler no encontrado }
         '500': { description: Error interno del servidor }
+
+  /rentals/{id}/timeline:
+    get:
+      operationId: getRentalTimeline
+      summary: Línea de tiempo cronológica de acciones sobre el alquiler (exige AUDIT.VIEW_ACTORS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Línea de tiempo del alquiler
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityTimelineResponse' }
+        '403': { description: 'ROLE_NOT_ALLOWED - exige permiso AUDIT.VIEW_ACTORS' }
+        '404': { description: 'RENTAL_NOT_FOUND' }
 
   /rentals/{id}/commands/validate-documents:
     post:
@@ -1920,6 +1941,7 @@ components:
         - status
         - createdAt
         - createdBy
+        - createdByName
         - updatedAt
         - updatedBy
         - version
@@ -1977,6 +1999,7 @@ components:
         alcoholTestResult: { $ref: '#/components/schemas/AlcoholTestResult', nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
+        createdByName: { type: [string, 'null'] }
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
         version: { type: integer }
@@ -2507,3 +2530,28 @@ components:
             reason: { type: string, nullable: true }
             verifiedAt: { type: string, format: date-time, nullable: true }
             verifiedBy: { type: string, nullable: true }
+
+    TimelineItemResponse:
+      type: object
+      required: [id, action, rawAction, actorUserId, actorName, occurredAt]
+      properties:
+        id: { type: string }
+        action: { type: string }
+        rawAction: { type: string }
+        actorUserId: { type: [string, 'null'] }
+        actorName: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+        details: { type: [object, 'null'], additionalProperties: true }
+    EntityTimelineResponse:
+      type: object
+      required: [entityType, entityId, total, startedAt, completedAt, durationMinutes, items]
+      properties:
+        entityType: { type: string }
+        entityId: { type: string }
+        total: { type: integer }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        durationMinutes: { type: [integer, 'null'] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineItemResponse' }

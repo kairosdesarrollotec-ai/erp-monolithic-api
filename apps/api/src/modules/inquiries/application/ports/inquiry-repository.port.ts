@@ -61,6 +61,7 @@ export interface InquirySummaryRecord extends InquirySnapshot {
   quickCompletedAt?: Date | null;
   createdAt: Date;
   createdBy: string;
+  createdByName?: string | null;
   version: number;
 }
 
@@ -86,6 +87,7 @@ export interface CreateInquiryInput {
   partySize?: number;
   isDirtRoad?: boolean;
   createdBy: string;
+  createdByName?: string | null;
 }
 
 export interface CreateQuickInquiryInput {
@@ -98,6 +100,7 @@ export interface CreateQuickInquiryInput {
   inquiryDetails: string;
   inquiryDate?: Date;
   createdBy: string;
+  createdByName?: string | null;
 }
 
 export interface CompleteQuickInquiryInput extends InquiryScope {
@@ -144,6 +147,7 @@ export interface ListInquiriesFilter extends InquiryScope {
   customerId?: string;
   channel?: InquiryChannel;
   status?: InquiryStatus;
+  createdBy?: string;
   createdFrom?: Date;
   createdTo?: Date;
   /**

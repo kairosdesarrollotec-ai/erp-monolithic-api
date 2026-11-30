@@ -120,6 +120,7 @@ paths:
         - { name: createdFrom, in: query, required: false, schema: { type: string, format: date-time } }
         - { name: createdTo, in: query, required: false, schema: { type: string, format: date-time } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: createdBy, in: query, required: false, schema: { type: string }, description: 'Filtro por responsable (exige AUDIT.VIEW_ACTORS)' }
         - name: cursorCreatedAt
           in: query
           required: false
@@ -352,6 +353,25 @@ paths:
         '422': { description: 'INQUIRY_NOT_TRANSITIONABLE (la consulta no esta COTIZADA), INQUIRY_NOT_TOURIST_USE o CUSTOMER_BLOCKED (cliente ROJO)' }
         '428': { description: IF_MATCH_REQUIRED }
         '503': { $ref: '#/components/responses/QuotingNotProductionReady' }
+  /inquiries/{id}/timeline:
+    get:
+      operationId: getInquiryTimeline
+      summary: Línea de tiempo cronológica de acciones sobre la consulta (exige AUDIT.VIEW_ACTORS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/InquiryId' }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Línea de tiempo de la consulta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityTimelineResponse' }
+        '403': { description: 'ROLE_NOT_ALLOWED - exige permiso AUDIT.VIEW_ACTORS' }
+        '404': { description: 'INQUIRY_NOT_FOUND' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: 'Firebase ID token' }
@@ -532,7 +552,7 @@ components:
         [id, companyId, branchId, status, channel, touristUse, customerId,
          destination, estimatedDays, isDirtRoad, travelStartDate, partySize,
          dataOrigin, closedReason, contactName, contactPhone, inquiryDetails,
-         quickCompletedAt, version, createdAt]
+         quickCompletedAt, version, createdAt, createdBy, createdByName]
       properties:
         id: { type: string, format: uuid }
         companyId: { type: string, format: uuid }
@@ -556,6 +576,8 @@ components:
         quickCompletedAt: { type: [string, 'null'], format: date-time }
         version: { type: integer }
         createdAt: { type: string, format: date-time }
+        createdBy: { type: string }
+        createdByName: { type: [string, 'null'] }
     InquiryResponse:
       allOf:
         - { $ref: '#/components/schemas/InquirySummaryResponse' }
@@ -623,3 +645,27 @@ components:
         rental:
           description: 'Ver packages/contracts/openapi/rentals.yaml#/components/schemas/RentalResponse (status DRAFT, startAt/expectedEndAt null, inquiryId = id de la consulta)'
           type: object
+    TimelineItemResponse:
+      type: object
+      required: [id, action, rawAction, actorUserId, actorName, occurredAt]
+      properties:
+        id: { type: string }
+        action: { type: string }
+        rawAction: { type: string }
+        actorUserId: { type: [string, 'null'] }
+        actorName: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+        details: { type: [object, 'null'], additionalProperties: true }
+    EntityTimelineResponse:
+      type: object
+      required: [entityType, entityId, total, startedAt, completedAt, durationMinutes, items]
+      properties:
+        entityType: { type: string }
+        entityId: { type: string }
+        total: { type: integer }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        durationMinutes: { type: [integer, 'null'] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineItemResponse' }

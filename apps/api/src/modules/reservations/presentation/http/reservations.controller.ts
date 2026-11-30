@@ -18,6 +18,10 @@ import {
   AuthenticatedRequest,
   FirebaseAuthGuard,
 } from '../../../users/infrastructure/auth/firebase-auth.guard';
+import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { GetEntityTimelineHandler } from '../../../audit/application/queries/get-entity-timeline.handler';
+import { EntityTimelineQueryDto } from '../../../audit/presentation/http/dto/entity-timeline-query.dto';
 import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { CreateReservationHandler } from '../../application/commands/create-reservation.handler';
 import { CreateReservationCommand } from '../../application/commands/create-reservation.command';
@@ -99,6 +103,9 @@ export class ReservationsController {
     private readonly registerReminder: RegisterReservationReminderHandler,
     private readonly requestAirportService: RequestReservationAirportServiceHandler,
     private readonly getAirportService: GetReservationAirportServiceHandler,
+    private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly workContextAuth: WorkContextAuthorizationService,
+    private readonly timelineHandler: GetEntityTimelineHandler,
   ) {}
 
   /**
@@ -151,6 +158,17 @@ export class ReservationsController {
       cursor = { createdAt: new Date(query.cursorCreatedAt), id: query.cursorId };
     }
 
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const scope = { companyId: query.companyId, branchId: query.branchId };
+    if (query.createdBy) {
+      await this.matrixAuth.assertAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+    }
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+
     const results = await this.listReservations.execute(
       new ListReservationsQuery(
         req.firebaseUid!,
@@ -159,9 +177,10 @@ export class ReservationsController {
         query.status,
         limit ?? 20,
         cursor,
+        query.createdBy,
       ),
     );
-    return results.map((record) => toReservationResponse(record));
+    return results.map((record) => toReservationResponse(record, { canViewActors }));
   }
 
   @Get(':id')
@@ -170,11 +189,46 @@ export class ReservationsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: GetReservationQueryDto,
   ): Promise<ReservationResponse> {
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', { companyId: query.companyId, branchId: query.branchId });
     const reservation = await this.getReservation.execute(
       new GetReservationQuery(id, req.firebaseUid!, query.companyId, query.branchId),
     );
     const { saleResolution, ...record } = reservation;
-    return toReservationResponse(record, { saleResolution });
+    return toReservationResponse(record, { saleResolution, canViewActors });
+  }
+
+  @Get(':id/timeline')
+  async getTimeline(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: EntityTimelineQueryDto,
+  ) {
+    const companyId = query.companyId;
+    const branchId = query.branchId;
+    if (!companyId || !branchId) {
+      throw new BadRequestException('companyId y branchId son requeridos para consultar la línea de tiempo.');
+    }
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId,
+      branchId,
+    });
+    return this.timelineHandler.execute({
+      organizationId: ctx.organizationId,
+      companyId: ctx.companyId,
+      branchId: ctx.branchId,
+      firebaseUid: req.firebaseUid!,
+      roleId: ctx.roleId,
+      entityType: 'reservation',
+      entityId: id,
+      limit: query.limit,
+      offset: query.offset,
+    });
   }
 
   @Post(':id/commands/register-payment')

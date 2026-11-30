@@ -1,7 +1,8 @@
-import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
@@ -47,6 +48,7 @@ export class CreateRentalFromReservationHandler {
     private readonly outboxRepository: OutboxEventRepositoryPort,
     private readonly clock: ClockPort,
     private readonly availabilityService: VehicleOperationalAvailabilityService,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: CreateRentalFromReservationCommand): Promise<RentalRecord> {
@@ -159,6 +161,8 @@ export class CreateRentalFromReservationHandler {
       });
     }
 
+    const createdByName = this.nameResolver ? await this.nameResolver.resolveName(command.firebaseUid) : null;
+
     return this.transactionManager.run(async (tx) => {
       const converted = await this.rentals.markReservationConverted(reservation.id, scope, tx);
       if (!converted) {
@@ -180,6 +184,7 @@ export class CreateRentalFromReservationHandler {
           startAt: realStartAt,
           expectedEndAt: realExpectedEndAt,
           createdBy: command.firebaseUid,
+          createdByName,
         },
         tx,
       );

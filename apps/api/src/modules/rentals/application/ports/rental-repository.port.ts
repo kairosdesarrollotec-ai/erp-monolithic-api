@@ -155,6 +155,7 @@ export interface RentalRecord {
   alcoholTestResult: AlcoholTestResult | null;
   createdAt: Date;
   createdBy: string;
+  createdByName?: string | null;
   updatedAt: Date;
   updatedBy: string;
   version: number;
@@ -206,6 +207,7 @@ export interface CreateRentalInput {
   reservationId?: string;
   inquiryId?: string;
   createdBy: string;
+  createdByName?: string | null;
 }
 
 export interface ValidateDocumentsInput {
@@ -377,6 +379,7 @@ export interface ListRentalsFilter extends RentalScope {
   status?: RentalStatus;
   cursor?: { createdAt: Date; id: string };
   limit: number;
+  createdBy?: string;
 }
 
 export interface RentalExtensionRecord {

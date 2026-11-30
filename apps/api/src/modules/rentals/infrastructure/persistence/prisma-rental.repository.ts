@@ -76,6 +76,7 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
           reservationId: input.reservationId,
           inquiryId: input.inquiryId,
           createdBy: input.createdBy,
+          createdByName: input.createdByName,
           updatedBy: input.createdBy,
           parties: {
             create: {
@@ -466,6 +467,7 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
       operatingCompanyId: filter.operatingCompanyId,
       branchId: filter.branchId,
       ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.createdBy ? { createdBy: filter.createdBy } : {}),
       ...(filter.cursor
         ? {
             OR: [

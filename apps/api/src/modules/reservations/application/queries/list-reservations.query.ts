@@ -16,5 +16,6 @@ export class ListReservationsQuery {
     public readonly status?: ReservationStatus,
     public readonly limit: number = 20,
     public readonly cursor?: { createdAt: Date; id: string },
+    public readonly createdBy?: string,
   ) {}
 }

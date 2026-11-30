@@ -6,7 +6,10 @@ import { evaluateExtensionRequirements } from '../../domain/extension-requiremen
 import { requiredDocumentsFor, resolveNationality } from '../../domain/required-documents';
 import { requiredGuarantee } from '../../domain/guarantee-requirement';
 
-export function toRentalResponse(record: RentalRecord): RentalResponse {
+export function toRentalResponse(
+  record: RentalRecord,
+  options?: { canViewActors?: boolean },
+): RentalResponse {
   const nationality = resolveNationality(record.customerNationality, record.customerDocumentType);
   return {
     id: record.id,
@@ -56,6 +59,7 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
     alcoholTestResult: record.alcoholTestResult,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
+    createdByName: options?.canViewActors ? (record.createdByName ?? null) : null,
     updatedAt: record.updatedAt.toISOString(),
     updatedBy: record.updatedBy,
     version: record.version,

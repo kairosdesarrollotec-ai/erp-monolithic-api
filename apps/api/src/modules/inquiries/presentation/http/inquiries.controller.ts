@@ -56,6 +56,10 @@ import { toInquiryResponse, toInquirySummaryResponse } from './inquiry.mapper';
 import { toReservationResponse } from '../../../reservations/presentation/http/reservation.mapper';
 import { toRentalResponse } from '../../../rentals/presentation/http/rental.mapper';
 import { parseBusinessInstant } from '../../../../common/time/lima-time';
+import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { GetEntityTimelineHandler } from '../../../audit/application/queries/get-entity-timeline.handler';
+import { EntityTimelineQueryDto } from '../../../audit/presentation/http/dto/entity-timeline-query.dto';
 
 /** travelStartDate es una fecha calendario (@db.Date): se guarda como medianoche UTC del mismo dia. */
 function toUtcDate(dateOnly: string | undefined): Date | undefined {
@@ -88,6 +92,9 @@ export class InquiriesController {
     private readonly getInquiry: GetInquiryHandler,
     private readonly listInquiries: ListInquiriesHandler,
     private readonly updateInquiry: UpdateInquiryHandler,
+    private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly workContextAuth: WorkContextAuthorizationService,
+    private readonly timelineHandler: GetEntityTimelineHandler,
   ) {}
 
   @Post('quick')
@@ -195,6 +202,17 @@ export class InquiriesController {
       cursor = { createdAt: new Date(query.cursorCreatedAt), id: query.cursorId };
     }
 
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const scope = { companyId: query.companyId, branchId: query.branchId };
+    if (query.createdBy) {
+      await this.matrixAuth.assertAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+    }
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+
     const results = await this.listInquiries.execute(
       new ListInquiriesQuery(
         req.firebaseUid!,
@@ -207,9 +225,10 @@ export class InquiriesController {
         query.createdTo ? parseBusinessInstant(query.createdTo) : undefined,
         query.limit ? Number(query.limit) : INQUIRY_LIST_DEFAULT_LIMIT,
         cursor,
+        query.createdBy,
       ),
     );
-    return results.map(toInquirySummaryResponse);
+    return results.map((r) => toInquirySummaryResponse(r, { canViewActors }));
   }
 
   @Get(':id')
@@ -218,8 +237,43 @@ export class InquiriesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: GetInquiryQueryDto,
   ): Promise<InquiryResponse> {
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', { companyId: query.companyId, branchId: query.branchId });
     const inquiry = await this.getInquiry.execute(new GetInquiryQuery(id, req.firebaseUid!, query.companyId, query.branchId));
-    return toInquiryResponse(inquiry);
+    return toInquiryResponse(inquiry, { canViewActors });
+  }
+
+  @Get(':id/timeline')
+  async getTimeline(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: EntityTimelineQueryDto,
+  ) {
+    const companyId = query.companyId;
+    const branchId = query.branchId;
+    if (!companyId || !branchId) {
+      throw new BadRequestException('companyId y branchId son requeridos para consultar la línea de tiempo.');
+    }
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId,
+      branchId,
+    });
+    return this.timelineHandler.execute({
+      organizationId: ctx.organizationId,
+      companyId: ctx.companyId,
+      branchId: ctx.branchId,
+      firebaseUid: req.firebaseUid!,
+      roleId: ctx.roleId,
+      entityType: 'inquiry',
+      entityId: id,
+      limit: query.limit,
+      offset: query.offset,
+    });
   }
 
   @Patch(':id')

@@ -231,6 +231,7 @@ export function toRentalRecord(row: RentalWithRelations): RentalRecord {
     alcoholTestResult: row.alcoholTestResult,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
+    createdByName: row.createdByName ?? null,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
     version: row.version,

@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InquiryRepositoryPort, InquiryRecord } from '../ports/inquiry-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { InquiryCustomerRedError, InvalidEstimatedDaysError } from '../../domain/inquiry-errors';
 import { assertValidIdentityDocument } from '../../../../common/domain/identity-document';
 import { RegisterInquiryCommand } from './register-inquiry.command';
@@ -23,6 +24,7 @@ export class RegisterInquiryHandler {
     private readonly inquiries: InquiryRepositoryPort,
     private readonly workContext: WorkContextAuthorizationService,
     private readonly matrixAuth: MatrixAuthorizationService,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: RegisterInquiryCommand): Promise<InquiryRecord> {
@@ -88,6 +90,8 @@ export class RegisterInquiryHandler {
       customerId = created.id;
     }
 
+    const createdByName = this.nameResolver ? await this.nameResolver.resolveName(command.firebaseUid, context.companyId) : null;
+
     return this.inquiries.create({
       organizationId: context.organizationId,
       operatingCompanyId: context.companyId,
@@ -101,6 +105,7 @@ export class RegisterInquiryHandler {
       partySize: command.snapshot.partySize,
       isDirtRoad: command.snapshot.isDirtRoad ?? false,
       createdBy: command.firebaseUid,
+      createdByName,
     });
   }
 }

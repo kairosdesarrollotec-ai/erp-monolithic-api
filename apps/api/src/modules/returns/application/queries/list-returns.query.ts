@@ -9,5 +9,6 @@ export class ListReturnsQuery {
     public readonly status?: ReturnStatus,
     public readonly limit: number = RETURN_LIST_DEFAULT_LIMIT,
     public readonly cursor?: { createdAt: Date; id: string },
+    public readonly createdBy?: string,
   ) {}
 }

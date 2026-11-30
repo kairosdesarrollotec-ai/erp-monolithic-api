@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { InquiryRepositoryPort, InquiryRecord, QuotationRecord } from '../ports/inquiry-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
@@ -72,6 +73,7 @@ export class ConvertToReservationHandler {
     private readonly depositPolicy: ReservationDepositPolicyPort,
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly availabilityService: VehicleOperationalAvailabilityService,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: ConvertToReservationCommand): Promise<ConvertToReservationResult> {
@@ -83,6 +85,8 @@ export class ConvertToReservationHandler {
     await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'INQUIRY', 'CONVERT_TO_RESERVATION', { companyId: context.companyId, branchId: context.branchId });
     await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'RESERVATION', 'CREATE', { companyId: context.companyId, branchId: context.branchId });
     this.quotingGuard.assertReady();
+
+    const createdByName = this.nameResolver ? await this.nameResolver.resolveName(command.firebaseUid) : null;
 
     // PEND-08 / BR-RES-005: modalidad coherente con la ubicacion declarada (422 CHANNEL_MODE_MISMATCH).
     assertChannelModeCoherent(command.channelMode, command.canComeToOffice, command.customerLocation);
@@ -189,6 +193,7 @@ export class ConvertToReservationHandler {
               currency: depositPolicy.currency,
               paymentPolicyVersion: depositPolicy.version,
               createdBy: command.firebaseUid,
+              createdByName,
             },
             tx,
           );

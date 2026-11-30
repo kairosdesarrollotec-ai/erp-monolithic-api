@@ -208,6 +208,7 @@ export interface ReturnResponse {
   notes: string | null;
   createdAt: string;
   createdBy: string;
+  createdByName?: string | null;
   updatedAt: string;
   updatedBy: string;
   version: number;
