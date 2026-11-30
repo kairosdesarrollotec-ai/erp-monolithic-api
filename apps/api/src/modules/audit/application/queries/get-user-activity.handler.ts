@@ -68,7 +68,7 @@ export class GetUserActivityHandler {
     const fromDate = query.from ? new Date(query.from) : undefined;
     const toDate = query.to ? new Date(query.to) : undefined;
 
-    // 1. Obtener sesiones según filtros
+    // 1. Obtener los usuarios paginados agrupando por userId en base de datos
     const whereSession = {
       organizationId: query.organizationId,
       operatingCompanyId: query.companyId,
@@ -84,39 +84,134 @@ export class GetUserActivityHandler {
         : {}),
     };
 
-    const allSessions = await this.prisma.userSession.findMany({
-      where: whereSession,
+    const offset = query.offset ?? 0;
+    const limit = query.limit ?? 50;
+
+    let pagedUserIds: string[];
+    let totalUsers: number;
+
+    if (query.userId) {
+      pagedUserIds = [query.userId];
+      totalUsers = 1;
+    } else {
+      const distinctUsers = await this.prisma.userSession.groupBy({
+        by: ['userId'],
+        where: whereSession,
+        _count: { id: true },
+        orderBy: { _max: { startedAt: 'desc' } },
+      });
+
+      totalUsers = distinctUsers.length;
+      pagedUserIds = distinctUsers.slice(offset, offset + limit).map((u) => u.userId);
+    }
+
+    if (pagedUserIds.length === 0) {
+      return { totalUsers, items: [] };
+    }
+
+    // 2. Traer sesiones SOLO para los usuarios paginados
+    const sessions = await this.prisma.userSession.findMany({
+      where: {
+        ...whereSession,
+        userId: { in: pagedUserIds },
+      },
       orderBy: { startedAt: 'desc' },
     });
 
-    // 2. Agrupar sesiones por usuario
-    const sessionsByUser = new Map<string, typeof allSessions>();
-    for (const session of allSessions) {
+    const sessionsByUser = new Map<string, typeof sessions>();
+    for (const session of sessions) {
       const list = sessionsByUser.get(session.userId) || [];
       list.push(session);
       sessionsByUser.set(session.userId, list);
     }
 
-    // Si se especificó un usuario en particular que no tiene sesiones registradas aún, incluirlo
-    if (query.userId && !sessionsByUser.has(query.userId)) {
-      sessionsByUser.set(query.userId, []);
-    }
-
-    const userIds = Array.from(sessionsByUser.keys());
-    const totalUsers = userIds.length;
-    const offset = query.offset ?? 0;
-    const limit = query.limit ?? 50;
-    const pagedUserIds = userIds.slice(offset, offset + limit);
-
-    // 3. Resolver nombres legibles
+    // 3. Resolver nombres legibles para la página
     const namesMap = await this.nameResolver.resolveNames(pagedUserIds, query.companyId);
 
-    // 4. Para cada usuario paginado, construir los datos de actividad, últimos registros y promedios
+    // 4. Consultas agrupadas para toda la página en lugar de N consultas por usuario
+    const dateRangeFilter = fromDate || toDate ? {
+      createdAt: {
+        ...(fromDate ? { gte: fromDate } : {}),
+        ...(toDate ? { lte: toDate } : {}),
+      },
+    } : {};
+
+    const [allInquiries, allReservations, allRentals, allReturns] = await Promise.all([
+      this.prisma.inquiry.findMany({
+        where: {
+          createdBy: { in: pagedUserIds },
+          operatingCompanyId: query.companyId,
+        },
+        select: {
+          id: true,
+          createdBy: true,
+          createdAt: true,
+          quickCompletedAt: true,
+          quotations: { select: { createdAt: true }, orderBy: { createdAt: 'asc' }, take: 1 },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.reservation.findMany({
+        where: {
+          createdBy: { in: pagedUserIds },
+          operatingCompanyId: query.companyId,
+        },
+        select: { id: true, createdBy: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.rental.findMany({
+        where: {
+          createdBy: { in: pagedUserIds },
+          operatingCompanyId: query.companyId,
+        },
+        select: { id: true, createdBy: true, createdAt: true, status: true, updatedAt: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.rentalReturn.findMany({
+        where: {
+          createdBy: { in: pagedUserIds },
+          operatingCompanyId: query.companyId,
+        },
+        select: { id: true, createdBy: true, createdAt: true, status: true, closedAt: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    // Indexar por usuario
+    const inquiriesByUser = new Map<string, typeof allInquiries>();
+    for (const inq of allInquiries) {
+      const list = inquiriesByUser.get(inq.createdBy) || [];
+      list.push(inq);
+      inquiriesByUser.set(inq.createdBy, list);
+    }
+
+    const reservationsByUser = new Map<string, typeof allReservations>();
+    for (const res of allReservations) {
+      const list = reservationsByUser.get(res.createdBy) || [];
+      list.push(res);
+      reservationsByUser.set(res.createdBy, list);
+    }
+
+    const rentalsByUser = new Map<string, typeof allRentals>();
+    for (const rent of allRentals) {
+      const list = rentalsByUser.get(rent.createdBy) || [];
+      list.push(rent);
+      rentalsByUser.set(rent.createdBy, list);
+    }
+
+    const returnsByUser = new Map<string, typeof allReturns>();
+    for (const ret of allReturns) {
+      const list = returnsByUser.get(ret.createdBy) || [];
+      list.push(ret);
+      returnsByUser.set(ret.createdBy, list);
+    }
+
+    // 5. Construir items de la página
     const items: UserActivityItemDto[] = [];
 
     for (const uid of pagedUserIds) {
       const uSessions = sessionsByUser.get(uid) || [];
-      const firstSession = uSessions[0]; // ordenado desc
+      const firstSession = uSessions[0];
       const lastLoginAt = firstSession ? firstSession.startedAt.toISOString() : null;
       const lastActivityAt = firstSession ? firstSession.lastActivityAt.toISOString() : null;
 
@@ -128,29 +223,15 @@ export class GetUserActivityHandler {
         companyId: s.operatingCompanyId,
       }));
 
-      // Últimos registros por entidad
-      const [lastInq, lastRes, lastRent, lastRet] = await Promise.all([
-        this.prisma.inquiry.findFirst({
-          where: { createdBy: uid, operatingCompanyId: query.companyId },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true, createdAt: true },
-        }),
-        this.prisma.reservation.findFirst({
-          where: { createdBy: uid, operatingCompanyId: query.companyId },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true, createdAt: true },
-        }),
-        this.prisma.rental.findFirst({
-          where: { createdBy: uid, operatingCompanyId: query.companyId },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true, createdAt: true },
-        }),
-        this.prisma.rentalReturn.findFirst({
-          where: { createdBy: uid, operatingCompanyId: query.companyId },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true, createdAt: true },
-        }),
-      ]);
+      const userInquiries = inquiriesByUser.get(uid) || [];
+      const userReservations = reservationsByUser.get(uid) || [];
+      const userRentals = rentalsByUser.get(uid) || [];
+      const userReturns = returnsByUser.get(uid) || [];
+
+      const lastInq = userInquiries[0];
+      const lastRes = userReservations[0];
+      const lastRent = userRentals[0];
+      const lastRet = userReturns[0];
 
       const lastRecords: UserLastRecordsDto = {
         inquiry: lastInq ? { id: lastInq.id, occurredAt: lastInq.createdAt.toISOString() } : null,
@@ -159,28 +240,14 @@ export class GetUserActivityHandler {
         return: lastRet ? { id: lastRet.id, occurredAt: lastRet.createdAt.toISOString() } : null,
       };
 
-      // Tiempos promedio de proceso en el rango
-      const dateRangeFilter = fromDate || toDate ? {
-        createdAt: {
-          ...(fromDate ? { gte: fromDate } : {}),
-          ...(toDate ? { lte: toDate } : {}),
-        },
-      } : {};
-
-      // Consultas creadas por el usuario: tiempo hasta cotización o cierre
-      const inqs = await this.prisma.inquiry.findMany({
-        where: { createdBy: uid, operatingCompanyId: query.companyId, ...dateRangeFilter },
-        select: {
-          createdAt: true,
-          quickCompletedAt: true,
-          quotations: { select: { createdAt: true }, orderBy: { createdAt: 'asc' }, take: 1 },
-        },
-        take: 50,
-      });
+      // Tiempos promedio de proceso
+      const inqFiltered = fromDate || toDate
+        ? userInquiries.filter((i) => (!fromDate || i.createdAt >= fromDate) && (!toDate || i.createdAt <= toDate))
+        : userInquiries;
 
       let inquiryDurationsSum = 0;
       let inquiryCompletedCount = 0;
-      for (const i of inqs) {
+      for (const i of inqFiltered.slice(0, 50)) {
         const completed = i.quotations[0]?.createdAt ?? i.quickCompletedAt;
         if (completed) {
           inquiryDurationsSum += (completed.getTime() - i.createdAt.getTime()) / 60000;
@@ -188,28 +255,24 @@ export class GetUserActivityHandler {
         }
       }
 
-      // Alquileres creados por el usuario: tiempo hasta entrega (ACTIVE)
-      const rents = await this.prisma.rental.findMany({
-        where: { createdBy: uid, operatingCompanyId: query.companyId, status: 'ACTIVE', ...dateRangeFilter },
-        select: { createdAt: true, updatedAt: true },
-        take: 50,
-      });
+      const rentFiltered = (fromDate || toDate
+        ? userRentals.filter((r) => (!fromDate || r.createdAt >= fromDate) && (!toDate || r.createdAt <= toDate))
+        : userRentals
+      ).filter((r) => r.status === 'ACTIVE');
 
       let rentalDurationsSum = 0;
-      for (const r of rents) {
+      for (const r of rentFiltered.slice(0, 50)) {
         rentalDurationsSum += (r.updatedAt.getTime() - r.createdAt.getTime()) / 60000;
       }
 
-      // Devoluciones creadas por el usuario: tiempo hasta cierre
-      const rets = await this.prisma.rentalReturn.findMany({
-        where: { createdBy: uid, operatingCompanyId: query.companyId, status: 'CERRADA', ...dateRangeFilter },
-        select: { createdAt: true, closedAt: true },
-        take: 50,
-      });
+      const retFiltered = (fromDate || toDate
+        ? userReturns.filter((r) => (!fromDate || r.createdAt >= fromDate) && (!toDate || r.createdAt <= toDate))
+        : userReturns
+      ).filter((r) => r.status === 'CERRADA');
 
       let returnDurationsSum = 0;
       let returnClosedCount = 0;
-      for (const r of rets) {
+      for (const r of retFiltered.slice(0, 50)) {
         if (r.closedAt) {
           returnDurationsSum += (r.closedAt.getTime() - r.createdAt.getTime()) / 60000;
           returnClosedCount++;
@@ -218,7 +281,7 @@ export class GetUserActivityHandler {
 
       const processAverages: UserProcessAveragesDto = {
         inquiryDurationMinutes: inquiryCompletedCount > 0 ? Math.round(inquiryDurationsSum / inquiryCompletedCount) : null,
-        rentalDurationMinutes: rents.length > 0 ? Math.round(rentalDurationsSum / rents.length) : null,
+        rentalDurationMinutes: rentFiltered.length > 0 ? Math.round(rentalDurationsSum / rentFiltered.length) : null,
         returnDurationMinutes: returnClosedCount > 0 ? Math.round(returnDurationsSum / returnClosedCount) : null,
       };
 

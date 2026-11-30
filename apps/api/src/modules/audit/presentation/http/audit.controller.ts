@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
@@ -48,7 +49,7 @@ export class AuditController {
   async getTimeline(
     @Req() req: AuthenticatedRequest,
     @Param('entityType') entityType: string,
-    @Param('entityId') entityId: string,
+    @Param('entityId', ParseUUIDPipe) entityId: string,
     @Query() query: EntityTimelineQueryDto,
   ) {
     if (!['inquiry', 'reservation', 'rental', 'return'].includes(entityType)) {

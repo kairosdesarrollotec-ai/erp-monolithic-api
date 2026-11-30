@@ -10,21 +10,19 @@ describe('GetUserActivityHandler', () => {
   beforeEach(() => {
     prismaMock = {
       userSession: {
+        groupBy: jest.fn(),
         findMany: jest.fn(),
       },
       inquiry: {
-        findFirst: jest.fn(),
         findMany: jest.fn(),
       },
       reservation: {
-        findFirst: jest.fn(),
+        findMany: jest.fn(),
       },
       rental: {
-        findFirst: jest.fn(),
         findMany: jest.fn(),
       },
       rentalReturn: {
-        findFirst: jest.fn(),
         findMany: jest.fn(),
       },
     };
@@ -67,6 +65,10 @@ describe('GetUserActivityHandler', () => {
     const sessionStart = new Date('2026-11-30T08:00:00.000Z');
     const sessionLastAct = new Date('2026-11-30T08:45:00.000Z');
 
+    prismaMock.userSession.groupBy.mockResolvedValueOnce([
+      { userId: 'user-advisor', _count: { id: 1 } },
+    ]);
+
     prismaMock.userSession.findMany.mockResolvedValueOnce([
       {
         id: 'sess-1',
@@ -84,35 +86,26 @@ describe('GetUserActivityHandler', () => {
       new Map([['user-advisor', 'Ana Asesora']]),
     );
 
-    // Últimos registros
-    prismaMock.inquiry.findFirst.mockResolvedValueOnce({
-      id: 'inq-99',
-      createdAt: new Date('2026-11-30T08:15:00.000Z'),
-    });
-    prismaMock.reservation.findFirst.mockResolvedValueOnce(null);
-    prismaMock.rental.findFirst.mockResolvedValueOnce({
-      id: 'rent-88',
-      createdAt: new Date('2026-11-30T08:20:00.000Z'),
-    });
-    prismaMock.rentalReturn.findFirst.mockResolvedValueOnce(null);
-
-    // Promedios: consulta que duró 10 min
+    // Consultas agrupadas para toda la página (findMany)
     prismaMock.inquiry.findMany.mockResolvedValueOnce([
       {
+        id: 'inq-99',
+        createdBy: 'user-advisor',
         createdAt: new Date('2026-11-30T08:00:00.000Z'),
         quickCompletedAt: new Date('2026-11-30T08:10:00.000Z'),
         quotations: [],
       },
     ]);
-
-    // Promedios: alquiler que duró 25 min hasta entrega
+    prismaMock.reservation.findMany.mockResolvedValueOnce([]);
     prismaMock.rental.findMany.mockResolvedValueOnce([
       {
+        id: 'rent-88',
+        createdBy: 'user-advisor',
+        status: 'ACTIVE',
         createdAt: new Date('2026-11-30T08:00:00.000Z'),
         updatedAt: new Date('2026-11-30T08:25:00.000Z'),
       },
     ]);
-
     prismaMock.rentalReturn.findMany.mockResolvedValueOnce([]);
 
     const result = await handler.execute({
