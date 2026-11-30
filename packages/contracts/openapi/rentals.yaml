@@ -501,7 +501,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - $ref: '#/components/parameters/IdempotencyKey'
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
       requestBody:
         required: true
         content:
@@ -529,7 +529,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - $ref: '#/components/parameters/IdempotencyKey'
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
       requestBody:
         required: true
         content:
