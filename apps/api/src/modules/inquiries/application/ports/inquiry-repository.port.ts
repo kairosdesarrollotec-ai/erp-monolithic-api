@@ -113,6 +113,22 @@ export interface CompleteQuickInquiryInput extends InquiryScope {
   quickCompletedAt: Date;
 }
 
+export interface UpdateInquiryInput extends InquiryScope {
+  id: string;
+  expectedVersion?: number;
+  channel?: InquiryChannel;
+  customerId?: string;
+  touristUse?: boolean;
+  destination?: string;
+  estimatedDays?: number;
+  travelStartDate?: Date | null;
+  partySize?: number | null;
+  isDirtRoad?: boolean;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  inquiryDetails?: string | null;
+}
+
 /**
  * Toda lectura o mutacion puntual se identifica por el scope completo
  * (organizationId + operatingCompanyId + branchId), nunca solo por
@@ -214,6 +230,7 @@ export abstract class InquiryRepositoryPort {
   abstract create(input: CreateInquiryInput): Promise<InquiryRecord>;
   abstract createQuick(input: CreateQuickInquiryInput): Promise<InquiryRecord>;
   abstract completeQuick(input: CompleteQuickInquiryInput): Promise<InquiryRecord>;
+  abstract update(input: UpdateInquiryInput): Promise<InquiryRecord>;
   abstract findById(id: string, scope: InquiryScope, tx?: Prisma.TransactionClient): Promise<InquiryRecord | null>;
   abstract list(filter: ListInquiriesFilter): Promise<InquirySummaryRecord[]>;
 

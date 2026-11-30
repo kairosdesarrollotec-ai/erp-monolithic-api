@@ -9,6 +9,7 @@ import { getMetadataStorage } from 'class-validator';
 import { $Enums } from '@prisma/client';
 import { InquiriesController } from './inquiries.controller';
 import { RegisterInquiryDto } from './dto/register-inquiry.dto';
+import { UpdateInquiryDto } from './dto/update-inquiry.dto';
 import { QuoteDto } from './dto/quote.dto';
 import { CloseInquiryDto } from './dto/close-inquiry.dto';
 import { ConvertToReservationDto } from './dto/convert-to-reservation.dto';
@@ -66,7 +67,11 @@ function dtoFields(dto: new () => unknown): { all: string[]; required: string[] 
   return { all, required: all.filter((p) => !optional.has(p)).sort() };
 }
 
-const HTTP: Record<number, string> = { [RequestMethod.GET]: 'get', [RequestMethod.POST]: 'post' };
+const HTTP: Record<number, string> = {
+  [RequestMethod.GET]: 'get',
+  [RequestMethod.POST]: 'post',
+  [RequestMethod.PATCH]: 'patch',
+};
 
 function controllerRoutes() {
   const proto = InquiriesController.prototype as any;
@@ -102,8 +107,8 @@ describe('Contrato OpenAPI inquiries.yaml vs backend', () => {
     }
   });
 
-  it('todo comando (POST) aplica IdempotencyInterceptor y documenta Idempotency-Key + 409', () => {
-    for (const route of routes.filter((r) => r.method === 'post')) {
+  it('todo comando (POST/PATCH) aplica IdempotencyInterceptor y documenta Idempotency-Key + 409', () => {
+    for (const route of routes.filter((r) => r.method === 'post' || r.method === 'patch')) {
       const op: Operation = spec.paths[route.openApiPath][route.method];
       const params = (op.parameters ?? []).map(deref).map((p: any) => p.name);
       expect({ op: op.operationId, interceptor: route.idempotent, header: params.includes('Idempotency-Key'), has409: '409' in op.responses }).toEqual({
@@ -117,6 +122,7 @@ describe('Contrato OpenAPI inquiries.yaml vs backend', () => {
 
   it.each([
     ['RegisterInquiryRequest', RegisterInquiryDto],
+    ['UpdateInquiryRequest', UpdateInquiryDto],
     ['QuoteRequest', QuoteDto],
     ['CloseInquiryRequest', CloseInquiryDto],
     ['ConvertToReservationRequest', ConvertToReservationDto],

@@ -9,6 +9,7 @@ import {
   CreateInquiryInput,
   CreateQuickInquiryInput,
   CompleteQuickInquiryInput,
+  UpdateInquiryInput,
   CreateCustomerInput,
   ListInquiriesFilter,
   QuoteInquiryInput,
@@ -214,6 +215,62 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         outcome: 'REGISTRADA',
         note: 'Consulta completada desde Solo precio',
       });
+      const updated = await tx.inquiry.findFirstOrThrow({
+        where: scopeWhere(input.id, input),
+        include: DETAIL_INCLUDE,
+      });
+      return toRecord(updated);
+    });
+  }
+
+  async update(input: UpdateInquiryInput): Promise<InquiryRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.inquiry.findFirst({
+        where: scopeWhere(input.id, input),
+      });
+      if (!existing) {
+        throw new InquiryVersionConflictError();
+      }
+
+      const where: Prisma.InquiryWhereInput = {
+        ...scopeWhere(input.id, input),
+      };
+      if (input.expectedVersion !== undefined) {
+        where.version = input.expectedVersion;
+      }
+
+      const data: Prisma.InquiryUpdateInput = {
+        version: { increment: 1 },
+      };
+      if (input.channel !== undefined) data.channel = input.channel;
+      if (input.customerId !== undefined) {
+        data.customer = input.customerId ? { connect: { id: input.customerId } } : { disconnect: true };
+      }
+      if (input.touristUse !== undefined) data.touristUse = input.touristUse;
+      if (input.destination !== undefined) data.destination = input.destination;
+      if (input.estimatedDays !== undefined) data.estimatedDays = input.estimatedDays;
+      if (input.travelStartDate !== undefined) data.travelStartDate = input.travelStartDate;
+      if (input.partySize !== undefined) data.partySize = input.partySize;
+      if (input.isDirtRoad !== undefined) data.isDirtRoad = input.isDirtRoad;
+      if (input.contactName !== undefined) data.contactName = input.contactName;
+      if (input.contactPhone !== undefined) data.contactPhone = input.contactPhone;
+      if (input.inquiryDetails !== undefined) data.inquiryDetails = input.inquiryDetails;
+
+      const result = await tx.inquiry.updateMany({
+        where,
+        data,
+      });
+
+      if (result.count === 0) {
+        throw new InquiryVersionConflictError();
+      }
+
+      await appendInteraction(tx, input.id, {
+        channel: input.channel ?? existing.channel ?? 'WHATSAPP',
+        outcome: existing.status,
+        note: 'Consulta modificada',
+      });
+
       const updated = await tx.inquiry.findFirstOrThrow({
         where: scopeWhere(input.id, input),
         include: DETAIL_INCLUDE,

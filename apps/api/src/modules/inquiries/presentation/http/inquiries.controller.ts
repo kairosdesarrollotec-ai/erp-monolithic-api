@@ -8,6 +8,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Req,
@@ -19,6 +20,8 @@ import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
 import { RegisterInquiryHandler } from '../../application/commands/register-inquiry.handler';
 import { RegisterInquiryCommand } from '../../application/commands/register-inquiry.command';
+import { UpdateInquiryHandler } from '../../application/commands/update-inquiry.handler';
+import { UpdateInquiryCommand } from '../../application/commands/update-inquiry.command';
 import { CreateQuickInquiryHandler } from '../../application/commands/create-quick-inquiry.handler';
 import { CreateQuickInquiryCommand } from '../../application/commands/create-quick-inquiry.command';
 import { CompleteQuickInquiryHandler } from '../../application/commands/complete-quick-inquiry.handler';
@@ -37,6 +40,7 @@ import { ListInquiriesHandler } from '../../application/queries/list-inquiries.h
 import { ListInquiriesQuery } from '../../application/queries/list-inquiries.query';
 import { INQUIRY_LIST_DEFAULT_LIMIT } from '../../domain/inquiry-pagination';
 import { RegisterInquiryDto } from './dto/register-inquiry.dto';
+import { UpdateInquiryDto } from './dto/update-inquiry.dto';
 import { CreateQuickInquiryDto } from './dto/create-quick-inquiry.dto';
 import { CompleteQuickInquiryDto } from './dto/complete-quick-inquiry.dto';
 import { QuoteDto } from './dto/quote.dto';
@@ -83,6 +87,7 @@ export class InquiriesController {
     private readonly convertToRental: ConvertToRentalHandler,
     private readonly getInquiry: GetInquiryHandler,
     private readonly listInquiries: ListInquiriesHandler,
+    private readonly updateInquiry: UpdateInquiryHandler,
   ) {}
 
   @Post('quick')
@@ -215,6 +220,39 @@ export class InquiriesController {
   ): Promise<InquiryResponse> {
     const inquiry = await this.getInquiry.execute(new GetInquiryQuery(id, req.firebaseUid!, query.companyId, query.branchId));
     return toInquiryResponse(inquiry);
+  }
+
+  @Patch(':id')
+  @UseInterceptors(IdempotencyInterceptor)
+  async update(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateInquiryDto,
+    @Headers('if-match') ifMatch?: string,
+  ): Promise<InquiryResponse> {
+    const updated = await this.updateInquiry.execute(
+      new UpdateInquiryCommand(
+        id,
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        ifMatch ? parseVersionIfMatch(ifMatch) : undefined,
+        {
+          destination: dto.destination,
+          estimatedDays: dto.estimatedDays,
+          touristUse: dto.touristUse,
+          travelStartDate: toUtcDate(dto.travelStartDate),
+          partySize: dto.partySize,
+          isDirtRoad: dto.isDirtRoad,
+        },
+        dto.channel,
+        dto.customerId,
+        dto.contactName,
+        dto.contactPhone,
+        dto.inquiryDetails,
+      ),
+    );
+    return toInquiryResponse(updated);
   }
 
   @Post(':id/commands/quote')

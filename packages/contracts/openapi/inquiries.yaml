@@ -158,6 +158,31 @@ paths:
         '400': { description: 'id, companyId o branchId no son UUID' }
         '403': { description: 'Empresa/sede no autorizada, o ROLE_NOT_ALLOWED' }
         '404': { description: 'Consulta no encontrada en el scope (una consulta de otra sede/empresa tambien responde 404)' }
+    patch:
+      operationId: updateInquiry
+      summary: Edita una consulta activa (SOLO_PRECIO, REGISTRADA, COTIZADA)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/InquiryId' }
+        - { $ref: '#/components/parameters/IfMatch' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateInquiryRequest' }
+      responses:
+        '200':
+          description: Consulta actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InquiryResponse' }
+        '400': { description: 'DESTINATION_REQUIRED, INVALID_ESTIMATED_DAYS o validación' }
+        '403': { description: 'ROLE_NOT_ALLOWED' }
+        '404': { description: 'INQUIRY_NOT_FOUND, CUSTOMER_NOT_FOUND' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '412': { description: 'INQUIRY_VERSION_CONFLICT' }
+        '422': { description: 'INQUIRY_NOT_TRANSITIONABLE (estados terminales), CUSTOMER_BLOCKED' }
   /inquiries/{id}/commands/quote:
     post:
       operationId: quoteInquiry
@@ -451,6 +476,22 @@ components:
             travelStartDate: { type: string, format: date }
             partySize: { type: integer, minimum: 1 }
             isDirtRoad: { type: boolean }
+    UpdateInquiryRequest:
+      allOf:
+        - { $ref: '#/components/schemas/CommandScopeRequest' }
+        - type: object
+          properties:
+            channel: { $ref: '#/components/schemas/InquiryChannel' }
+            customerId: { type: string, format: uuid }
+            touristUse: { type: boolean }
+            destination: { type: string, minLength: 1, maxLength: 200 }
+            estimatedDays: { type: integer, minimum: 1 }
+            travelStartDate: { type: string, format: date }
+            partySize: { type: integer, minimum: 1 }
+            isDirtRoad: { type: boolean }
+            contactName: { type: string, maxLength: 150 }
+            contactPhone: { type: string, maxLength: 40 }
+            inquiryDetails: { type: string }
     QuoteRequest:
       allOf:
         - { $ref: '#/components/schemas/CommandScopeRequest' }

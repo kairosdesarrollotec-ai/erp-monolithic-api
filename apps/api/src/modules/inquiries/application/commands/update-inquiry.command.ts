@@ -1,0 +1,26 @@
+import { InquiryChannel } from '../../domain/inquiry-channel';
+
+export interface UpdateInquirySnapshot {
+  destination?: string;
+  estimatedDays?: number;
+  travelStartDate?: Date;
+  partySize?: number;
+  isDirtRoad?: boolean;
+  touristUse?: boolean;
+}
+
+export class UpdateInquiryCommand {
+  constructor(
+    public readonly inquiryId: string,
+    public readonly firebaseUid: string,
+    public readonly companyId: string,
+    public readonly branchId: string,
+    public readonly expectedVersion?: number,
+    public readonly snapshot?: UpdateInquirySnapshot,
+    public readonly channel?: InquiryChannel,
+    public readonly customerId?: string,
+    public readonly contactName?: string,
+    public readonly contactPhone?: string,
+    public readonly inquiryDetails?: string,
+  ) {}
+}
