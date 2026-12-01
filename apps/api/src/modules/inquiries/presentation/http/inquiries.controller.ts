@@ -66,6 +66,13 @@ function toUtcDate(dateOnly: string | undefined): Date | undefined {
   return dateOnly ? new Date(`${dateOnly}T00:00:00.000Z`) : undefined;
 }
 
+/** Variante para PATCH: null explícito limpia el campo; undefined lo deja sin cambios. */
+function toNullableUtcDate(dateOnly: string | null | undefined): Date | null | undefined {
+  if (dateOnly === undefined) return undefined;
+  if (dateOnly === null) return null;
+  return new Date(`${dateOnly}T00:00:00.000Z`);
+}
+
 /**
  * TDD-CON-001.md seccion 11 - contrato HTTP de Consulta (HU-26), definido en
  * packages/contracts/openapi/inquiries.yaml. No expone `PATCH status`.
@@ -295,7 +302,7 @@ export class InquiriesController {
           destination: dto.destination,
           estimatedDays: dto.estimatedDays,
           touristUse: dto.touristUse,
-          travelStartDate: toUtcDate(dto.travelStartDate),
+          travelStartDate: toNullableUtcDate(dto.travelStartDate),
           partySize: dto.partySize,
           isDirtRoad: dto.isDirtRoad,
         },

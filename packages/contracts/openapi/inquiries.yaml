@@ -504,14 +504,35 @@ components:
             channel: { $ref: '#/components/schemas/InquiryChannel' }
             customerId: { type: string, format: uuid }
             touristUse: { type: boolean }
-            destination: { type: string, minLength: 1, maxLength: 200 }
-            estimatedDays: { type: integer, minimum: 1 }
-            travelStartDate: { type: string, format: date }
-            partySize: { type: integer, minimum: 1 }
+            destination:
+              type: string
+              minLength: 1
+              maxLength: 200
+              description: No admite null ni cadena vacía (si se omite conserva el valor actual).
+            estimatedDays:
+              type: integer
+              minimum: 1
+              description: Entero positivo; no admite null (si se omite conserva el valor actual).
+            travelStartDate:
+              type: [string, 'null']
+              format: date
+              description: Enviar null explícito borra la fecha; omitir el campo conserva el valor actual.
+            partySize:
+              type: [integer, 'null']
+              minimum: 1
+              description: Enviar null explícito borra el valor; omitir el campo conserva el valor actual.
             isDirtRoad: { type: boolean }
-            contactName: { type: string, maxLength: 150 }
-            contactPhone: { type: string, maxLength: 40 }
-            inquiryDetails: { type: string }
+            contactName:
+              type: [string, 'null']
+              maxLength: 150
+              description: Enviar null explícito borra el nombre de contacto; omitir conserva el valor actual.
+            contactPhone:
+              type: [string, 'null']
+              maxLength: 40
+              description: Enviar null explícito borra el teléfono de contacto; omitir conserva el valor actual.
+            inquiryDetails:
+              type: [string, 'null']
+              description: Enviar null explícito borra el detalle; omitir conserva el valor actual.
     QuoteRequest:
       allOf:
         - { $ref: '#/components/schemas/CommandScopeRequest' }
