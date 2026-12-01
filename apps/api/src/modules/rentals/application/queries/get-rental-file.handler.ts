@@ -4,7 +4,10 @@ import { WorkContextAuthorizationService } from '../../../users/application/serv
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { REQUIRED_RETURN_PHOTOS, REQUIRED_RETURN_VIDEOS } from '../../../returns/domain/return-evidence-requirements';
-import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../domain/alcohol-test-result';
+import {
+  isNonChecklistEvidenceZone,
+  RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE,
+} from '../../domain/alcohol-test-result';
 import { formatRentalCode } from '../../domain/rental-code.helper';
 import { resolveNationality } from '../../domain/required-documents';
 import {
@@ -284,8 +287,8 @@ export class GetRentalFileHandler {
         : Promise.resolve(null),
     ]);
 
-    // --- Evidencia (el alcolimetro no cuenta en las 35 fotos del checklist, igual que complete-delivery) ---------------
-    const checklistEvidence = rental.evidence.filter((e) => !(e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE));
+    // --- Evidencia (paso 2 y paso 3 no cuentan en las 35 fotos / 3 videos del checklist, igual que complete-delivery) --
+    const checklistEvidence = rental.evidence.filter((e) => !isNonChecklistEvidenceZone(e.zone));
     const deliveryCounts = {
       photos: checklistEvidence.filter((e) => e.type === 'PHOTO').length,
       videos: checklistEvidence.filter((e) => e.type === 'VIDEO').length,
@@ -619,8 +622,8 @@ export class GetRentalFileHandler {
         contract: rental.contractRequiresRecheck ?? false,
       },
       videoCounts: {
-        alcoholTest: rental.evidence.filter((e) => e.type === 'VIDEO' && e.zone === 'ALCOHOL_TEST').length,
-        bodyworkAndCabin: rental.evidence.filter((e) => e.type === 'VIDEO' && e.zone !== 'ALCOHOL_TEST').length,
+        alcoholTest: rental.evidence.filter((e) => e.type === 'VIDEO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE).length,
+        bodyworkAndCabin: rental.evidence.filter((e) => e.type === 'VIDEO' && !isNonChecklistEvidenceZone(e.zone)).length,
         totalVideos: rental.evidence.filter((e) => e.type === 'VIDEO').length,
       },
       reniecVerification: rental.notaryEvaluation?.reniecVerified

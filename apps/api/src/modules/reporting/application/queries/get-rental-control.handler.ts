@@ -15,7 +15,10 @@ import {
   toNumberOrNull,
 } from '../../../rentals/domain/rental-file-rules';
 import { rentalBillableDays } from '../../../rentals/domain/company-driver-charge';
-import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../../rentals/domain/alcohol-test-result';
+import {
+  isNonChecklistEvidenceZone,
+  RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE,
+} from '../../../rentals/domain/alcohol-test-result';
 import { REQUIRED_DELIVERY_PHOTOS, REQUIRED_DELIVERY_VIDEOS } from '../../../rentals/application/commands/complete-delivery.handler';
 import { REQUIRED_RETURN_PHOTOS, REQUIRED_RETURN_VIDEOS } from '../../../returns/domain/return-evidence-requirements';
 
@@ -132,7 +135,7 @@ export class GetRentalControlHandler {
       }
 
       const deliveryChecklist = r.evidence.filter(
-        (e) => !(e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE),
+        (e) => !isNonChecklistEvidenceZone(e.zone),
       );
       const deliveryCounts = {
         photos: deliveryChecklist.filter((e) => e.type === 'PHOTO').length,
