@@ -27,6 +27,7 @@ import { FormalizeContractDto } from './dto/formalize-contract.dto';
 import { ReopenContractingDto } from './dto/reopen-contracting.dto';
 import { GetContractTemplateQueryDto } from './dto/get-contract-template-query.dto';
 import { CompleteDeliveryDto } from './dto/complete-delivery.dto';
+import { RecordEvidenceDto } from './dto/record-evidence.dto';
 import { RequestExtensionDto } from './dto/request-extension.dto';
 import { AuthorizeExtensionDto } from './dto/authorize-extension.dto';
 import { RejectExtensionDto } from './dto/reject-extension.dto';
@@ -213,6 +214,7 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
     ['FormalizeContractRequest', FormalizeContractDto],
     ['ReopenContractingRequest', ReopenContractingDto],
     ['CompleteDeliveryRequest', CompleteDeliveryDto],
+    ['RecordEvidenceRequest', RecordEvidenceDto],
     ['RequestExtensionRequest', RequestExtensionDto],
     ['AuthorizeExtensionRequest', AuthorizeExtensionDto],
     ['RejectExtensionRequest', RejectExtensionDto],

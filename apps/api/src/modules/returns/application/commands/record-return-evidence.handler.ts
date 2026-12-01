@@ -3,11 +3,17 @@ import { ReturnEvidenceRecord, ReturnRepositoryPort } from '../ports/return-repo
 import { ReturnAccessService } from '../services/return-access.service';
 import {
   InvalidReturnEvidenceError,
+  ReturnEvidenceVideoTooShortError,
   ReturnNotFoundError,
   ReturnStateConflictError,
   ReturnVideoLimitReachedError,
 } from '../../domain/return-errors';
-import { MAX_RETURN_VIDEOS, RETURN_EVIDENCE_ALLOWED_STATUSES } from '../../domain/return-evidence-requirements';
+import {
+  MAX_RETURN_VIDEOS,
+  RETURN_ALCOHOL_TEST_EVIDENCE_ZONE,
+  RETURN_EVIDENCE_ALLOWED_STATUSES,
+} from '../../domain/return-evidence-requirements';
+import { getMinChecklistVideoSeconds } from '../../../../common/domain/video-duration';
 import { RecordReturnEvidenceCommand } from './record-return-evidence.command';
 import { isLocalDevStorageEnabled, localDevStorageBaseUrl } from '../../../../common/storage/local-dev-storage';
 
@@ -49,6 +55,12 @@ export class RecordReturnEvidenceHandler {
     }
 
     if (command.type === 'VIDEO') {
+      if (command.zone !== RETURN_ALCOHOL_TEST_EVIDENCE_ZONE && command.durationSeconds !== undefined) {
+        const minSeconds = getMinChecklistVideoSeconds();
+        if (command.durationSeconds < minSeconds) {
+          throw new ReturnEvidenceVideoTooShortError(command.durationSeconds, minSeconds);
+        }
+      }
       const counts = await this.returns.countEvidenceByType(command.returnId, scope);
       if (counts.videos >= MAX_RETURN_VIDEOS) {
         throw new ReturnVideoLimitReachedError(MAX_RETURN_VIDEOS);
@@ -62,6 +74,7 @@ export class RecordReturnEvidenceHandler {
       type: command.type,
       zone: command.zone,
       objectUrl: command.objectUrl,
+      durationSeconds: command.durationSeconds,
       uploadedBy: command.firebaseUid,
     });
   }

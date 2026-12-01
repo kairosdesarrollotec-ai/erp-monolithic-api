@@ -17,6 +17,7 @@ function toRecord(row: {
   zone: string;
   objectUrl: string;
   videoTag?: string | null;
+  durationSeconds?: number | null;
   uploadedBy: string;
   uploadedAt: Date;
 }): RentalEvidenceRecord {
@@ -27,6 +28,7 @@ function toRecord(row: {
     zone: row.zone,
     objectUrl: row.objectUrl,
     videoTag: row.videoTag ?? null,
+    durationSeconds: row.durationSeconds ?? null,
     uploadedBy: row.uploadedBy,
     uploadedAt: row.uploadedAt,
   };
@@ -50,6 +52,7 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
         zone: input.zone,
         objectUrl: input.objectUrl,
         videoTag: input.videoTag ?? null,
+        durationSeconds: input.durationSeconds ?? null,
         uploadedBy: input.uploadedBy,
       },
     });

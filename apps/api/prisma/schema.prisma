@@ -1164,6 +1164,8 @@ model RentalEvidence {
   objectUrl          String             @map("object_url")
   /// T10 (27-nov-2026): Rótulo opcional de video (e.g. INTERNO, EXTERNO, VUELTA_MANZANA).
   videoTag           String?            @map("video_tag") @db.VarChar(50)
+  /// Cierre Ola 2 (T3): Duración declarada por el cliente en segundos (videos del checklist >= 300 s).
+  durationSeconds    Int?               @map("duration_seconds")
   uploadedBy         String             @map("uploaded_by")
   uploadedAt         DateTime           @default(now()) @map("uploaded_at")
 
@@ -1739,6 +1741,8 @@ model ReturnEvidence {
   objectUrl          String             @map("object_url")
   /// T10 (27-nov-2026): Rótulo opcional de video (e.g. INTERNO, EXTERNO, VUELTA_MANZANA).
   videoTag           String?            @map("video_tag") @db.VarChar(50)
+  /// Cierre Ola 2 (T3): Duración declarada por el cliente en segundos (videos del checklist >= 300 s).
+  durationSeconds    Int?               @map("duration_seconds")
   uploadedBy         String             @map("uploaded_by")
   uploadedAt         DateTime           @default(now()) @map("uploaded_at")
 

@@ -10,5 +10,6 @@ export class RecordEvidenceCommand {
     public readonly zone: string,
     public readonly objectUrl: string,
     public readonly videoTag?: string,
+    public readonly durationSeconds?: number,
   ) {}
 }

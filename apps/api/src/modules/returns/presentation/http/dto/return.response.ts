@@ -272,6 +272,7 @@ export interface ReturnEvidenceResponse {
   type: ReturnEvidenceType;
   zone: string;
   objectUrl: string;
+  durationSeconds?: number | null;
   createdAt: string;
 }
 

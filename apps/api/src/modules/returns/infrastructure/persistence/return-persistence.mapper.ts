@@ -78,6 +78,7 @@ export function toReturnEvidenceRecord(row: ReturnEvidenceRow): ReturnEvidenceRe
     type: row.type,
     zone: row.zone,
     objectUrl: row.objectUrl,
+    durationSeconds: row.durationSeconds ?? null,
     uploadedBy: row.uploadedBy,
     uploadedAt: row.uploadedAt,
   };

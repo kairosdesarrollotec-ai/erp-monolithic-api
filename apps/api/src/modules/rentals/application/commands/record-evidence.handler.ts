@@ -8,7 +8,13 @@ import {
   isNonChecklistEvidenceZone,
   isStep3EvidenceZone,
 } from '../../domain/alcohol-test-result';
-import { EvidenceVideoLimitReachedError, MAX_EVIDENCE_VIDEOS, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  EvidenceVideoLimitReachedError,
+  EvidenceVideoTooShortError,
+  MAX_EVIDENCE_VIDEOS,
+  RentalStateConflictError,
+} from '../../domain/rental-errors';
+import { getMinChecklistVideoSeconds } from '../../../../common/domain/video-duration';
 import { RecordEvidenceCommand } from './record-evidence.command';
 import { isTrustedObjectUrl } from '../../../../common/storage/local-dev-storage';
 
@@ -74,7 +80,14 @@ export class RecordEvidenceHandler {
     }
 
     // Punto 8 / T1: evidencias ajenas al checklist de entrega (paso 2 y paso 3) no consumen el tope de 3 videos.
+    // Cierre Ola 2 (T3): los videos del checklist deben durar >= MIN_CHECKLIST_VIDEO_SECONDS (300 s); ALCOHOL_TEST queda exento.
     if (command.type === 'VIDEO' && !isNonChecklistEvidenceZone(command.zone)) {
+      if (command.durationSeconds !== undefined) {
+        const minSeconds = getMinChecklistVideoSeconds();
+        if (command.durationSeconds < minSeconds) {
+          throw new EvidenceVideoTooShortError(command.durationSeconds, minSeconds);
+        }
+      }
       const counts = await this.evidence.countByType(command.rentalId, scope);
       if (counts.videos >= MAX_EVIDENCE_VIDEOS) {
         throw new EvidenceVideoLimitReachedError();
@@ -88,6 +101,7 @@ export class RecordEvidenceHandler {
       zone: command.zone,
       objectUrl: command.objectUrl,
       videoTag: command.videoTag,
+      durationSeconds: command.durationSeconds,
       uploadedBy: command.firebaseUid,
     });
   }

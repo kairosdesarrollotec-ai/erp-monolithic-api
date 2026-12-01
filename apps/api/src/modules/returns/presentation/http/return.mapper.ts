@@ -75,6 +75,7 @@ export function toReturnEvidenceResponse(record: ReturnEvidenceRecord): ReturnEv
     type: record.type,
     zone: record.zone,
     objectUrl: record.objectUrl,
+    durationSeconds: record.durationSeconds ?? null,
     createdAt: record.uploadedAt.toISOString(),
   };
 }

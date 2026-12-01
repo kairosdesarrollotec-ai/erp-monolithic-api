@@ -1004,7 +1004,14 @@ paths:
         '404':
           description: Alquiler no encontrado
         '409':
-          description: Estado incompatible (debe estar en PENDING_DELIVERY)
+          description: Estado incompatible con la zona solicitada
+        '422':
+          description: >
+            Regla de negocio incumplida: EVIDENCE_VIDEO_LIMIT_REACHED (ya se alcanzó el máximo de 3 videos de checklist)
+            o EVIDENCE_VIDEO_TOO_SHORT (video del checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DomainError' }
     get:
       operationId: listRentalEvidence
       summary: Lista la evidencia de entrega registrada para un alquiler
@@ -1663,6 +1670,13 @@ components:
           type: string
           nullable: true
           description: Rótulo opcional de video (T10).
+        durationSeconds:
+          type: integer
+          minimum: 0
+          description: >
+            Duración del video en segundos declarada por el cliente (opcional por compatibilidad transitoria).
+            Si type=VIDEO y zone != ALCOHOL_TEST y se envía un valor menor a 300 s (5 minutos, configurable via MIN_CHECKLIST_VIDEO_SECONDS),
+            el servidor rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT. Nota: es un valor declarado por el cliente, no inspeccionado del archivo binario en servidor.
 
     RentalEvidenceResponse:
       type: object
@@ -1677,6 +1691,11 @@ components:
           type: string
           nullable: true
           description: Rótulo opcional de video (T10).
+        durationSeconds:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Duración declarada del video en segundos (null si no se envió o es foto).
         uploadedBy: { type: string }
         uploadedAt: { type: string, format: date-time }
 

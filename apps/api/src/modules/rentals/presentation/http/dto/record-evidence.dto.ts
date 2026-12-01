@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsString, IsUUID, IsUrl } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, IsUrl, Min } from 'class-validator';
 import { RENTAL_EVIDENCE_ZONES } from './request-evidence-upload-session.dto';
 import { isLocalDevStorageEnabled } from '../../../../../common/storage/local-dev-storage';
 
@@ -21,4 +21,9 @@ export class RecordEvidenceDto {
   @IsOptional()
   @IsString()
   videoTag?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  durationSeconds?: number;
 }

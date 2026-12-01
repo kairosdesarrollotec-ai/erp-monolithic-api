@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Returns API
-  version: 1.16.0
+  version: 1.17.0
   description: >
     1.16.0 - Duodécima tanda (Bloque D - Revisión previa de garantía y descuentos manuales, 02-nov-2026):
     (1) GET /returns/{id}/deposit-review: estado consolidado de la revisión previa de garantía con puntos automáticos
@@ -1102,6 +1102,10 @@ paths:
           description: Devolución no encontrada en la empresa/sede
         '409':
           description: La devolución no está en un estado que admita evidencia (RECEPCION_PROVISIONAL, INSPECCION o CON_DANOS)
+        '422':
+          description: >
+            Regla de negocio incumplida: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos) o
+            EVIDENCE_VIDEO_TOO_SHORT (video del checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta).
         '500':
           description: Error interno del servidor
 
@@ -1741,6 +1745,13 @@ components:
         type: { $ref: '#/components/schemas/ReturnEvidenceType' }
         zone: { type: string }
         objectUrl: { type: string, format: uri }
+        durationSeconds:
+          type: integer
+          minimum: 0
+          description: >
+            Duración del video en segundos declarada por el cliente (opcional por compatibilidad transitoria).
+            Si type=VIDEO y zone != ALCOHOL_TEST y se envía un valor menor a 300 s (5 minutos, configurable via MIN_CHECKLIST_VIDEO_SECONDS),
+            el servidor rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT. Nota: es un valor declarado por el cliente, no inspeccionado del archivo binario en servidor.
 
     ReturnEvidenceResponse:
       type: object
@@ -1751,6 +1762,11 @@ components:
         type: { $ref: '#/components/schemas/ReturnEvidenceType' }
         zone: { type: string }
         objectUrl: { type: string, format: uri }
+        durationSeconds:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Duración declarada del video en segundos (null si no se envió o es foto).
         createdAt: { type: string, format: date-time }
 
     ReturnDamageResponse:

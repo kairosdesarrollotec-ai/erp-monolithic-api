@@ -33,6 +33,7 @@ export class PrismaReturnEvidencePersistence {
         type: input.type,
         zone: input.zone,
         objectUrl: input.objectUrl,
+        durationSeconds: input.durationSeconds ?? null,
         uploadedBy: input.uploadedBy,
       },
     });

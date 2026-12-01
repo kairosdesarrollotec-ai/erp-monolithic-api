@@ -1,4 +1,4 @@
-import { IsIn, IsNotEmpty, IsString, IsUUID, IsUrl, MaxLength } from 'class-validator';
+import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, IsUrl, MaxLength, Min } from 'class-validator';
 import { isLocalDevStorageEnabled } from '../../../../../common/storage/local-dev-storage';
 import { RETURN_EVIDENCE_TYPES, ReturnEvidenceType } from '../../../domain/return-status';
 
@@ -19,4 +19,9 @@ export class RecordReturnEvidenceDto {
   @IsUrl({ require_protocol: true, require_tld: !isLocalDevStorageEnabled() })
   @MaxLength(2048)
   objectUrl!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  durationSeconds?: number;
 }
