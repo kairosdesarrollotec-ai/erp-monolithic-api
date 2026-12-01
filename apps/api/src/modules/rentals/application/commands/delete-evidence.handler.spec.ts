@@ -6,7 +6,12 @@ import { RentalStateConflictError } from '../../domain/rental-errors';
 import { testRole } from '../../../users/testing/role-fixtures';
 
 function build(status = 'PENDING_DELIVERY', removed = true, rentalExists = true) {
-  const evidence = { delete: jest.fn().mockResolvedValue(removed) };
+  const evidence = {
+    list: jest.fn().mockResolvedValue(
+      removed ? [{ id: 'ev-1', rentalId: 'rent-1', type: 'PHOTO', zone: 'FRONTAL', objectUrl: 'u', uploadedBy: 'uid-1', uploadedAt: new Date() }] : [],
+    ),
+    delete: jest.fn().mockResolvedValue(removed),
+  };
   const rentals = { findById: jest.fn().mockResolvedValue(rentalExists ? { id: 'rent-1', status } : null) };
   const workContext = {
     authorize: jest.fn().mockResolvedValue({
