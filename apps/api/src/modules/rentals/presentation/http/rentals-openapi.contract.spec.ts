@@ -514,4 +514,10 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
     expect(voided.contractPrintCount).toBe(2);
     expect(voided.contractLastPrintedAt).toBe('2026-12-01T14:30:00.000Z');
   });
+
+  it('T7 (contrato 1.19.0): signatureData está marcado deprecated: true y sigue siendo opcional en FormalizeContractRequest', () => {
+    const formalize = flatten(spec.components.schemas.FormalizeContractRequest);
+    expect(formalize.required).not.toContain('signatureData');
+    expect(formalize.properties.signatureData.deprecated).toBe(true);
+  });
 });

@@ -1573,9 +1573,10 @@ components:
         signatureData:
           type: string
           nullable: true
+          deprecated: true
           description: >
-            Firma digital del cliente capturada en canvas como PNG base64 (data URI sin el prefijo
-            "data:image/png;base64,"). Opcional - se almacena junto al contrato cuando se proporciona.
+            DEPRECADO (Cierre Ola 2, T7): El contrato se firma físicamente en papel; este campo ya no es requerido
+            ni usado por validaciones, reapertura ni expediente. Se mantiene opcional por compatibilidad hacia atrás.
 
     CompleteDeliveryRequest:
       type: object
