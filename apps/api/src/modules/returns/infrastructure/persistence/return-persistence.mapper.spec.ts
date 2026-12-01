@@ -111,10 +111,13 @@ describe('ReturnPersistenceMapper', () => {
       type: 'PHOTO' as const,
       zone: 'capot',
       objectUrl: 'https://storage.googleapis.com/b/o.jpg',
+      videoTag: null,
+      durationSeconds: null,
       uploadedBy: 'uid-1',
       uploadedAt: now,
     };
-    expect(toReturnEvidenceRecord(row)).toEqual(row);
+    const { videoTag: _ignored, ...expected } = row;
+    expect(toReturnEvidenceRecord(row)).toEqual(expected);
   });
 
   it('toReturnRecord aplana placa/cliente, importes y subentidades', () => {
