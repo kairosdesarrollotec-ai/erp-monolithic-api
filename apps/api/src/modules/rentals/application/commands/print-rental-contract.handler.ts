@@ -21,17 +21,40 @@ export interface PrintRentalContractResult {
 }
 
 /**
- * REQ-VR-23 / T8: Formato provisional del correlativo de contrato por sede.
- * Pendiente de confirmación con Fiorella: formato y si reinicia cada año.
+ * REQ-VR-23 / T8 / Cierre Ola 2 (1-dic-2026): Formato provisional y configurable del correlativo de contrato por sede.
+ * Variables de entorno opcionales:
+ * - CONTRACT_CORRELATIVE_TEMPLATE (default: "{BRANCH}-{SEQ}", soporta {BRANCH}, {SEQ} y {YEAR})
+ * - CONTRACT_CORRELATIVE_PAD (default: 6)
+ * - CONTRACT_CORRELATIVE_BRANCH_LEN (default: 4)
+ * Pendiente de confirmación final con Fiorella: formato definitivo y si reinicia cada año.
  */
-export function formatContractCorrelative(branchName: string, sequenceNumber: number): string {
-  const code = (branchName || 'SEDE')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Za-z0-9]/g, '')
-    .toUpperCase()
-    .slice(0, 4) || 'SEDE';
-  return `${code}-${String(sequenceNumber).padStart(6, '0')}`;
+export function formatContractCorrelative(
+  branchName: string,
+  sequenceNumber: number,
+  options?: { template?: string; padLength?: number; branchLength?: number; year?: number },
+): string {
+  const template = options?.template ?? process.env.CONTRACT_CORRELATIVE_TEMPLATE ?? '{BRANCH}-{SEQ}';
+  const parsedPad = Number(process.env.CONTRACT_CORRELATIVE_PAD);
+  const padLength =
+    options?.padLength ?? (Number.isInteger(parsedPad) && parsedPad > 0 ? parsedPad : 6);
+  const parsedBranchLen = Number(process.env.CONTRACT_CORRELATIVE_BRANCH_LEN);
+  const branchLength =
+    options?.branchLength ?? (Number.isInteger(parsedBranchLen) && parsedBranchLen > 0 ? parsedBranchLen : 4);
+
+  const code =
+    (branchName || 'SEDE')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9]/g, '')
+      .toUpperCase()
+      .slice(0, branchLength) || 'SEDE';
+  const seq = String(sequenceNumber).padStart(padLength, '0');
+  const year = String(options?.year ?? new Date().getUTCFullYear());
+
+  return template
+    .replace(/\{BRANCH\}/g, code)
+    .replace(/\{SEQ\}/g, seq)
+    .replace(/\{YEAR\}/g, year);
 }
 
 @Injectable()
@@ -126,6 +149,7 @@ export class PrintRentalContractHandler {
           where: { id: contract.id },
           data: {
             printCount: { increment: 1 },
+            printedAt: now,
           },
         });
 

@@ -482,5 +482,65 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       expect(res.videoCounts.alcoholTest).toBe(1);
       expect(res.videoCounts.bodyworkAndCabin).toBe(2);
     });
+
+    it('expone correlativo y ciclo de vida del contrato (DRAFT, ISSUED, VOIDED) en expediente', async () => {
+      // DRAFT (sin correlativo)
+      const draftRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(draftRes.contractNumber).toBeNull();
+      expect(draftRes.contractStatus).toBe('DRAFT');
+      expect(draftRes.contractPrintCount).toBe(0);
+      expect(draftRes.contractLastPrintedAt).toBeNull();
+      expect(draftRes.contract.contractStatus).toBe('DRAFT');
+
+      // ISSUED
+      const printedAt = new Date('2026-12-01T12:00:00Z');
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        contract: {
+          ...mockRentalBase.contract,
+          correlativeNumber: 'LIMA-000012',
+          printCount: 2,
+          printedAt,
+          isVoided: false,
+          voidReason: null,
+          voidedAt: null,
+        },
+      });
+      const issuedRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(issuedRes.contractNumber).toBe('LIMA-000012');
+      expect(issuedRes.contractStatus).toBe('ISSUED');
+      expect(issuedRes.contractPrintCount).toBe(2);
+      expect(issuedRes.contractLastPrintedAt).toBe(printedAt.toISOString());
+      expect(issuedRes.contract.contractNumber).toBe('LIMA-000012');
+      expect(issuedRes.contract.contractStatus).toBe('ISSUED');
+
+      // VOIDED
+      const voidedAt = new Date('2026-12-01T13:30:00Z');
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        contract: {
+          ...mockRentalBase.contract,
+          correlativeNumber: 'LIMA-000012',
+          printCount: 2,
+          printedAt,
+          isVoided: true,
+          voidReason: 'Error de datos del cliente',
+          voidedAt,
+        },
+      });
+      const voidedRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(voidedRes.contractNumber).toBe('LIMA-000012');
+      expect(voidedRes.contractStatus).toBe('VOIDED');
+      expect(voidedRes.contractVoidedAt).toBe(voidedAt.toISOString());
+      expect(voidedRes.contractVoidReason).toBe('Error de datos del cliente');
+      expect(voidedRes.contract.contractStatus).toBe('VOIDED');
+      expect(voidedRes.contract.contractVoidReason).toBe('Error de datos del cliente');
+    });
   });
 });

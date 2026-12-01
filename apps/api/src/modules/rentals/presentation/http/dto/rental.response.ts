@@ -40,6 +40,9 @@ export interface NotaryEvaluationResponse {
   backgroundCheckReviewed: boolean | null;
 }
 
+export const RENTAL_CONTRACT_LIFECYCLE_STATUSES = ['DRAFT', 'ISSUED', 'VOIDED'] as const;
+export type RentalContractLifecycleStatus = (typeof RENTAL_CONTRACT_LIFECYCLE_STATUSES)[number];
+
 export interface RentalContractResponse {
   id: string;
   templateId?: string | null;
@@ -214,4 +217,11 @@ export interface RentalResponse {
   extensions?: RentalExtensionResponse[];
   /** Solo en el listado: true si el alquiler tiene una falta grave de ampliacion registrada (BR-ALQ-013). */
   hasExtensionBreach?: boolean;
+  /** T1 (1-dic-2026): correlativo y estado de impresión/anulación del contrato. */
+  contractNumber: string | null;
+  contractStatus: RentalContractLifecycleStatus;
+  contractVoidedAt: string | null;
+  contractVoidReason: string | null;
+  contractPrintCount: number;
+  contractLastPrintedAt: string | null;
 }

@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Rentals API
-  version: 1.18.0
+  version: 1.19.0
   description: >
+    1.19.0 - Cierre Ola 2 del API (1-dic-2026):
+    T1: Expone contractNumber, contractStatus (DRAFT | ISSUED | VOIDED), contractVoidedAt, contractVoidReason,
+    contractPrintCount y contractLastPrintedAt en GET /rentals, GET /rentals/{id} y GET /rentals/{id}/file; formato
+    provisional del correlativo configurable por entorno.
+    T3: Campo opcional durationSeconds en registro de evidencia y error 422 EVIDENCE_VIDEO_TOO_SHORT (< 300 s, exento ALCOHOL_TEST).
+    T7: signatureData marcado como obsoleto (deprecated) en formalize-contract.
     1.18.0 - Ola 2 adjuntos obligatorios del paso 3 (1-dic-2026):
     Nuevas zonas de evidencia BIOMETRIC_SHEET (hoja del biométrico de notaría) y RENIEC_RECORD (constancia de verificación
     RENIEC sin notaría), admitidas en NOTARY_EVALUATION y CONTRACTING (solo PDF o imagen, máximo 12 MB, excluidas de los
@@ -1968,6 +1974,11 @@ components:
         reason: { type: string, nullable: true, description: 'Motivo del rechazo de la ampliación (si aplica)' }
         requirements: { $ref: '#/components/schemas/ExtensionRequirements' }
 
+    RentalContractLifecycleStatus:
+      type: string
+      enum: [DRAFT, ISSUED, VOIDED]
+      description: Estado del correlativo del contrato (DRAFT = borrador sin correlativo emitido, ISSUED = emitido, VOIDED = anulado).
+
     RentalResponse:
       type: object
       required:
@@ -1995,6 +2006,12 @@ components:
         - updatedBy
         - version
         - etag
+        - contractNumber
+        - contractStatus
+        - contractVoidedAt
+        - contractVoidReason
+        - contractPrintCount
+        - contractLastPrintedAt
       properties:
         id: { type: string, format: uuid }
         organizationId: { type: string, format: uuid }
@@ -2053,6 +2070,12 @@ components:
         updatedBy: { type: string }
         version: { type: integer }
         etag: { type: string }
+        contractNumber: { type: string, nullable: true, description: 'Correlativo asignado al contrato (null mientras es borrador).' }
+        contractStatus: { $ref: '#/components/schemas/RentalContractLifecycleStatus' }
+        contractVoidedAt: { type: string, format: date-time, nullable: true }
+        contractVoidReason: { type: string, nullable: true }
+        contractPrintCount: { type: integer, minimum: 0 }
+        contractLastPrintedAt: { type: string, format: date-time, nullable: true }
         parties:
           type: array
           items: { $ref: '#/components/schemas/RentalPartyResponse' }
@@ -2424,6 +2447,12 @@ components:
             signatureConfirmed: { type: boolean, nullable: true }
             fingerprintTaken: { type: boolean, nullable: true }
             documentUrl: { type: string, format: uri, nullable: true }
+            contractNumber: { type: string, nullable: true }
+            contractStatus: { $ref: '#/components/schemas/RentalContractLifecycleStatus' }
+            contractVoidedAt: { type: string, format: date-time, nullable: true }
+            contractVoidReason: { type: string, nullable: true }
+            contractPrintCount: { type: integer, minimum: 0 }
+            contractLastPrintedAt: { type: string, format: date-time, nullable: true }
         payments:
           type: object
           properties:
@@ -2599,6 +2628,28 @@ components:
               nullable: true
               allOf: [{ $ref: '#/components/schemas/ReniecResult' }]
             backgroundCheckReviewed: { type: boolean, nullable: true }
+        contractNumber:
+          type: string
+          nullable: true
+          example: LIMA-000001
+          description: Correlativo asignado al contrato en la primera impresión oficial (null si aún está en borrador).
+        contractStatus:
+          $ref: '#/components/schemas/RentalContractLifecycleStatus'
+        contractVoidedAt:
+          type: string
+          format: date-time
+          nullable: true
+        contractVoidReason:
+          type: string
+          nullable: true
+        contractPrintCount:
+          type: integer
+          minimum: 0
+          example: 1
+        contractLastPrintedAt:
+          type: string
+          format: date-time
+          nullable: true
 
     TimelineItemResponse:
       type: object

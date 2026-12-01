@@ -1,6 +1,20 @@
 import { buildVehicleDataWarnings } from '../../../../common/domain/vehicle-data-warnings';
 import { RentalRecord } from '../../application/ports/rental-repository.port';
-import { GuaranteePaymentResponse, RentalResponse } from './dto/rental.response';
+import {
+  GuaranteePaymentResponse,
+  RentalContractLifecycleStatus,
+  RentalResponse,
+} from './dto/rental.response';
+
+/** T1 (1-dic-2026): estado visible del contrato (borrador / emitido / anulado). */
+export function deriveContractLifecycleStatus(
+  contract: { correlativeNumber?: string | null; isVoided?: boolean } | null | undefined,
+): RentalContractLifecycleStatus {
+  if (!contract) return 'DRAFT';
+  if (contract.isVoided) return 'VOIDED';
+  if (contract.correlativeNumber) return 'ISSUED';
+  return 'DRAFT';
+}
 import { fromCents, toCents } from '../../domain/reservation-credit';
 import { evaluateExtensionRequirements } from '../../domain/extension-requirements';
 import { requiredDocumentsFor, resolveNationality } from '../../domain/required-documents';
@@ -147,6 +161,12 @@ export function toRentalResponse(
     ...(record.reservationCredit !== undefined ? { reservationCredit: record.reservationCredit } : {}),
     ...(record.companyDriverCharge !== undefined ? { companyDriverCharge: record.companyDriverCharge } : {}),
     ...(record.hasExtensionBreach !== undefined ? { hasExtensionBreach: record.hasExtensionBreach } : {}),
+    contractNumber: record.contract?.correlativeNumber ?? null,
+    contractStatus: deriveContractLifecycleStatus(record.contract),
+    contractVoidedAt: record.contract?.voidedAt ? record.contract.voidedAt.toISOString() : null,
+    contractVoidReason: record.contract?.voidReason ?? null,
+    contractPrintCount: record.contract?.printCount ?? 0,
+    contractLastPrintedAt: record.contract?.printedAt ? record.contract.printedAt.toISOString() : null,
     ...(record.extensions
       ? {
           extensions: record.extensions.map((e) => ({

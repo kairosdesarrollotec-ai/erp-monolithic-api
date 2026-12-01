@@ -5,6 +5,8 @@
  */
 export type RentalFileItemStatus = 'PRESENT' | 'MISSING' | 'NOT_APPLICABLE';
 
+import type { RentalContractLifecycleStatus } from './rental.response';
+
 export interface RentalFileRequirementResponse {
   code: string;
   label: string;
@@ -112,6 +114,12 @@ export interface RentalFileResponse {
     signatureConfirmed: boolean | null;
     fingerprintTaken: boolean | null;
     documentUrl: string | null;
+    contractNumber: string | null;
+    contractStatus: RentalContractLifecycleStatus;
+    contractVoidedAt: string | null;
+    contractVoidReason: string | null;
+    contractPrintCount: number;
+    contractLastPrintedAt: string | null;
   };
   payments: {
     reservation: {
@@ -186,5 +194,11 @@ export interface RentalFileResponse {
     result?: string | null;
     backgroundCheckReviewed?: boolean | null;
   };
+  contractNumber: string | null;
+  contractStatus: RentalContractLifecycleStatus;
+  contractVoidedAt: string | null;
+  contractVoidReason: string | null;
+  contractPrintCount: number;
+  contractLastPrintedAt: string | null;
   signedLinksLimited?: boolean;
 }

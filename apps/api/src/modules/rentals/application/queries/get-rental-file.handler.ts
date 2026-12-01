@@ -22,6 +22,7 @@ import {
   toNumberOrNull,
 } from '../../domain/rental-file-rules';
 import type { RentalFileResponse } from '../../presentation/http/dto/rental-file.response';
+import { deriveContractLifecycleStatus } from '../../presentation/http/rental.mapper';
 import { REQUIRED_DELIVERY_PHOTOS, REQUIRED_DELIVERY_VIDEOS } from '../commands/complete-delivery.handler';
 import { GetRentalFileQuery } from './get-rental-file.query';
 import { VehiclePhotoStoragePort } from '../../../fleet/application/ports/vehicle-photo-storage.port';
@@ -149,6 +150,12 @@ export class GetRentalFileHandler {
             fingerprintTaken: true,
             documentRef: true,
             depositRequired: true,
+            correlativeNumber: true,
+            printCount: true,
+            printedAt: true,
+            isVoided: true,
+            voidReason: true,
+            voidedAt: true,
           },
         },
         notaryEvaluation: {
@@ -568,6 +575,12 @@ export class GetRentalFileHandler {
         signatureConfirmed: rental.contract ? rental.contract.status === 'SIGNED' : null,
         fingerprintTaken: rental.contract ? rental.contract.fingerprintTaken : null,
         documentUrl: signedContractDocumentUrl,
+        contractNumber: rental.contract?.correlativeNumber ?? null,
+        contractStatus: deriveContractLifecycleStatus(rental.contract),
+        contractVoidedAt: iso(rental.contract?.voidedAt),
+        contractVoidReason: rental.contract?.voidReason ?? null,
+        contractPrintCount: rental.contract?.printCount ?? 0,
+        contractLastPrintedAt: iso(rental.contract?.printedAt),
       },
       payments: {
         reservation: {
@@ -680,6 +693,12 @@ export class GetRentalFileHandler {
             result: null,
             backgroundCheckReviewed: null,
           },
+      contractNumber: rental.contract?.correlativeNumber ?? null,
+      contractStatus: deriveContractLifecycleStatus(rental.contract),
+      contractVoidedAt: iso(rental.contract?.voidedAt),
+      contractVoidReason: rental.contract?.voidReason ?? null,
+      contractPrintCount: rental.contract?.printCount ?? 0,
+      contractLastPrintedAt: iso(rental.contract?.printedAt),
       ...(signedLinksLimited ? { signedLinksLimited: true } : {}),
     };
   }
