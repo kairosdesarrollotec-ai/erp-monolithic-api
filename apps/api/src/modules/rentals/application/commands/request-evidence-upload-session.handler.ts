@@ -1,9 +1,14 @@
-import { Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { RentalEvidenceStoragePort } from '../ports/rental-evidence-storage.port';
 import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
-import { isStep2EvidenceZone } from '../../domain/alcohol-test-result';
+import {
+  allowedEvidenceStatusesForZone,
+  isNonChecklistEvidenceZone,
+  isStep3EvidenceZone,
+  STEP3_EVIDENCE_CONTENT_TYPES,
+} from '../../domain/alcohol-test-result';
 import { EvidenceVideoLimitReachedError, MAX_EVIDENCE_VIDEOS, RentalStateConflictError } from '../../domain/rental-errors';
 import { RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
 import { RequestEvidenceUploadSessionCommand } from './request-evidence-upload-session.command';
@@ -36,6 +41,19 @@ export class RequestEvidenceUploadSessionHandler {
 
     await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'RENTAL', 'UPLOAD_EVIDENCE', { companyId: context.companyId, branchId: context.branchId });
 
+    const isStep3 = isStep3EvidenceZone(command.zone);
+    if (isStep3) {
+      if (
+        command.type === 'VIDEO' ||
+        !(STEP3_EVIDENCE_CONTENT_TYPES as readonly string[]).includes(command.contentType)
+      ) {
+        throw new BadRequestException({
+          code: 'INVALID_STEP3_EVIDENCE_TYPE',
+          detail: `La zona ${command.zone} solo admite PDF o imagen (${STEP3_EVIDENCE_CONTENT_TYPES.join(', ')}), no video.`,
+        });
+      }
+    }
+
     const maxBytes = command.type === 'VIDEO' ? MAX_EVIDENCE_VIDEO_BYTES : MAX_EVIDENCE_PHOTO_BYTES;
     if (command.contentLength > maxBytes) {
       throw new PayloadTooLargeException(
@@ -53,16 +71,15 @@ export class RequestEvidenceUploadSessionHandler {
     if (!rental) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    // Evidencias de paso 2 (ALCOHOL_TEST y MTC) se suben en VALIDATION; el resto, en PENDING_DELIVERY.
-    const isStep2 = isStep2EvidenceZone(command.zone);
-    const allowedStatus = isStep2 ? 'VALIDATION' : 'PENDING_DELIVERY';
-    if (rental.status !== allowedStatus) {
+    // Evidencias de paso 2 (ALCOHOL_TEST, MTC) en VALIDATION; paso 3 (BIOMETRIC_SHEET, RENIEC_RECORD) en NOTARY_EVALUATION/CONTRACTING; resto en PENDING_DELIVERY.
+    const allowedStatuses = allowedEvidenceStatusesForZone(command.zone);
+    if (!allowedStatuses.includes(rental.status)) {
       throw new RentalStateConflictError('subir evidencia de entrega en', rental.status);
     }
 
     // BR-INS-002/003: tope de 3 videos por checklist, validado en servidor (no solo en la UI).
-    // Punto 8: los videos de paso 2 (alcoholímetro) no consumen el tope de carrocería/interior.
-    if (command.type === 'VIDEO' && !isStep2) {
+    // Punto 8 / T1: evidencias ajenas al checklist de entrega (paso 2 y paso 3) no consumen el tope de 3 videos.
+    if (command.type === 'VIDEO' && !isNonChecklistEvidenceZone(command.zone)) {
       const counts = await this.evidence.countByType(command.rentalId, scope);
       if (counts.videos >= MAX_EVIDENCE_VIDEOS) {
         throw new EvidenceVideoLimitReachedError();

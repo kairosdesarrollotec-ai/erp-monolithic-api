@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Rentals API
-  version: 1.17.0
+  version: 1.18.0
   description: >
+    1.18.0 - Ola 2 adjuntos obligatorios del paso 3 (1-dic-2026):
+    Nuevas zonas de evidencia BIOMETRIC_SHEET (hoja del biométrico de notaría) y RENIEC_RECORD (constancia de verificación
+    RENIEC sin notaría), admitidas en NOTARY_EVALUATION y CONTRACTING (solo PDF o imagen, máximo 12 MB, excluidas de los
+    conteos del checklist de entrega). Evaluación notarial con modalidades NOTARY / RENIEC (campo transitoriamente opcional
+    identityMode), campos opcionales de registro RENIEC y errores 422 BIOMETRIC_SHEET_REQUIRED, RENIEC_RECORD_REQUIRED y
+    PROHIBITED_VEHICLE_NOTARY_EXEMPTION.
     1.17.0 - Especificación — Duodécima tanda: Bloque E (Expediente digital del alquiler).
     Nuevo endpoint GET /rentals/{id}/file con la vista consolidada completa: datos del alquiler,
     cliente y requisitos, verificaciones (RENIEC, MTC, biométrico notaría, alcoholímetro), contrato,
@@ -945,6 +951,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EvidenceUploadSessionResponse' }
+        '400':
+          description: INVALID_STEP3_EVIDENCE_TYPE (BIOMETRIC_SHEET y RENIEC_RECORD solo admiten PHOTO con PDF o imagen, no VIDEO)
         '401':
           description: Token de autenticación ausente o inválido
         '403':
@@ -952,11 +960,11 @@ paths:
         '404':
           description: Alquiler no encontrado
         '409':
-          description: RENTAL_STATE_CONFLICT (debe estar en PENDING_DELIVERY)
+          description: RENTAL_STATE_CONFLICT (ALCOHOL_TEST/MTC en VALIDATION; BIOMETRIC_SHEET/RENIEC_RECORD en NOTARY_EVALUATION o CONTRACTING; resto en PENDING_DELIVERY)
         '413':
-          description: contentLength supera el máximo permitido (12 MB foto / 200 MB video)
+          description: contentLength supera el máximo permitido (12 MB foto/adjunto paso 3 / 200 MB video)
         '422':
-          description: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos de carrocería/cabina/accesorios; no cuenta ALCOHOL_TEST)
+          description: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos de carrocería/cabina/accesorios; no cuenta ALCOHOL_TEST ni paso 3)
 
   /rentals/{id}/evidence:
     post:
@@ -1572,8 +1580,8 @@ components:
 
     RentalEvidenceZone:
       type: string
-      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST, MTC, FUEL_LEVEL, ODOMETER]
-      description: ALCOHOL_TEST = foto/video de la prueba de alcoholímetro; MTC = captura o PDF de récord MTC; FUEL_LEVEL/ODOMETER = fotos obligatorias del registro de combustible (RNC, T7).
+      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER]
+      description: ALCOHOL_TEST = foto/video de la prueba de alcoholímetro (VALIDATION); MTC = captura o PDF de récord MTC (VALIDATION); BIOMETRIC_SHEET = hoja del biométrico entregada por notaría (NOTARY_EVALUATION o CONTRACTING, solo PDF/imagen <= 12 MB); RENIEC_RECORD = constancia de verificación RENIEC sin notaría (NOTARY_EVALUATION o CONTRACTING, solo PDF/imagen <= 12 MB); FUEL_LEVEL/ODOMETER = fotos obligatorias del registro de combustible (RNC, T7). Las zonas de paso 2 y paso 3 no cuentan para las 35 fotos ni los 3 videos del checklist de entrega.
 
     RequestEvidenceUploadSessionRequest:
       type: object

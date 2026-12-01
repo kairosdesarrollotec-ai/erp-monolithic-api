@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { STEP2_EVIDENCE_ZONES } from '../../domain/alcohol-test-result';
+import { NON_CHECKLIST_EVIDENCE_ZONES } from '../../domain/alcohol-test-result';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import {
   RentalEvidenceCounts,
@@ -88,8 +88,8 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
           organizationId: scope.organizationId,
           operatingCompanyId: scope.operatingCompanyId,
           type: 'PHOTO',
-          // Evidencias de paso 2 (alcolímetro y MTC) no cuentan para las 35 fotos del checklist.
-          zone: { notIn: Array.from(STEP2_EVIDENCE_ZONES) },
+          // Evidencias de paso 2 (alcolímetro, MTC) y paso 3 (BIOMETRIC_SHEET, RENIEC_RECORD) no cuentan para las 35 fotos del checklist.
+          zone: { notIn: Array.from(NON_CHECKLIST_EVIDENCE_ZONES) },
         },
       }),
       client.rentalEvidence.count({
@@ -98,8 +98,8 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
           organizationId: scope.organizationId,
           operatingCompanyId: scope.operatingCompanyId,
           type: 'VIDEO',
-          // Punto 8: videos de paso 2 (alcoholímetro) no consumen el tope de 3 videos de carrocería/interior.
-          zone: { notIn: Array.from(STEP2_EVIDENCE_ZONES) },
+          // Punto 8 / T1: evidencias ajenas al checklist de entrega (paso 2 y paso 3) no consumen el tope de 3 videos.
+          zone: { notIn: Array.from(NON_CHECKLIST_EVIDENCE_ZONES) },
         },
       }),
     ]);

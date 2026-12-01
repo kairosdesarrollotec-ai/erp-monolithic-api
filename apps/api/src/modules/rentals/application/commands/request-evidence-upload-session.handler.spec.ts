@@ -1,4 +1,4 @@
-import { NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import {
   RequestEvidenceUploadSessionHandler,
   MAX_EVIDENCE_PHOTO_BYTES,
@@ -175,5 +175,87 @@ describe('RequestEvidenceUploadSessionHandler', () => {
     await expect(
       withThree.execute(new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', 'image/jpeg', 500_000)),
     ).resolves.toBeDefined();
+  });
+
+  describe('T1 (1-dic-2026): zonas de paso 3 (BIOMETRIC_SHEET y RENIEC_RECORD)', () => {
+    it('permite subir BIOMETRIC_SHEET y RENIEC_RECORD (PDF o imagen) en NOTARY_EVALUATION y CONTRACTING', async () => {
+      for (const status of ['NOTARY_EVALUATION', 'CONTRACTING'] as const) {
+        for (const zone of ['BIOMETRIC_SHEET', 'RENIEC_RECORD'] as const) {
+          for (const contentType of ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] as const) {
+            const storage = buildStoragePort();
+            const handler = new RequestEvidenceUploadSessionHandler(
+              storage as any,
+              buildRentalsPort(status) as any,
+              buildWorkContext() as any,
+              buildMatrixAuth() as any,
+              buildEvidenceRepo() as any,
+            );
+            await expect(
+              handler.execute(
+                new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', zone as any, contentType, 2_000_000),
+              ),
+            ).resolves.toBeDefined();
+            expect(storage.generateSignedUploadUrl).toHaveBeenCalledWith(expect.objectContaining({ zone, contentType }));
+          }
+        }
+      }
+    });
+
+    it('rechaza BIOMETRIC_SHEET y RENIEC_RECORD en VALIDATION, PENDING_DELIVERY y ACTIVE (409 RentalStateConflictError)', async () => {
+      for (const status of ['DRAFT', 'VALIDATION', 'PENDING_DELIVERY', 'ACTIVE'] as const) {
+        for (const zone of ['BIOMETRIC_SHEET', 'RENIEC_RECORD'] as const) {
+          const handler = new RequestEvidenceUploadSessionHandler(
+            buildStoragePort() as any,
+            buildRentalsPort(status) as any,
+            buildWorkContext() as any,
+            buildMatrixAuth() as any,
+            buildEvidenceRepo() as any,
+          );
+          await expect(
+            handler.execute(
+              new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', zone as any, 'application/pdf', 1_000_000),
+            ),
+          ).rejects.toThrow(RentalStateConflictError);
+        }
+      }
+    });
+
+    it('bloquea VIDEO y video/* en BIOMETRIC_SHEET y RENIEC_RECORD (400 BadRequestException)', async () => {
+      const handler = new RequestEvidenceUploadSessionHandler(
+        buildStoragePort() as any,
+        buildRentalsPort('NOTARY_EVALUATION') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+        buildEvidenceRepo() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'BIOMETRIC_SHEET' as any, 'video/mp4', 1_000_000),
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        handler.execute(
+          new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'RENIEC_RECORD' as any, 'video/webm', 1_000_000),
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('aplica tope de 12 MB a BIOMETRIC_SHEET y RENIEC_RECORD (413 PayloadTooLargeException)', async () => {
+      const handler = new RequestEvidenceUploadSessionHandler(
+        buildStoragePort() as any,
+        buildRentalsPort('NOTARY_EVALUATION') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+        buildEvidenceRepo() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'BIOMETRIC_SHEET' as any, 'application/pdf', MAX_EVIDENCE_PHOTO_BYTES + 1),
+        ),
+      ).rejects.toThrow(PayloadTooLargeException);
+    });
   });
 });
