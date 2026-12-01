@@ -11,7 +11,7 @@ import {
 import { RentalStatus } from '../../domain/rental-status';
 import { ExtensionStatus } from '../../domain/extension-status';
 import { RentalPartyRole } from '../../domain/rental-party-role';
-import { NotaryResult } from '../../domain/notary-result';
+import { IdentityMode, NotaryResult, ReniecResult } from '../../domain/notary-result';
 
 export type RentalWithRelations = Prisma.RentalGetPayload<{
   include: {
@@ -59,6 +59,10 @@ export function toNotaryEvaluationRecord(row: {
   reniecVerifiedAt?: Date | null;
   reniecExceptionReason?: string | null;
   reniecExceptionApprovedBy?: string | null;
+  identityMode?: string | null;
+  reniecVerifierName?: string | null;
+  reniecResult?: string | null;
+  backgroundCheckReviewed?: boolean | null;
 } | null): NotaryEvaluationRecord | null {
   if (!row) return null;
   return {
@@ -78,6 +82,10 @@ export function toNotaryEvaluationRecord(row: {
     reniecVerifiedAt: row.reniecVerifiedAt ?? null,
     reniecExceptionReason: row.reniecExceptionReason ?? null,
     reniecExceptionApprovedBy: row.reniecExceptionApprovedBy ?? null,
+    identityMode: (row.identityMode as IdentityMode | null) ?? null,
+    reniecVerifierName: row.reniecVerifierName ?? null,
+    reniecResult: (row.reniecResult as ReniecResult | null) ?? null,
+    backgroundCheckReviewed: row.backgroundCheckReviewed ?? null,
   };
 }
 

@@ -154,6 +154,7 @@ export class GetRentalFileHandler {
         notaryEvaluation: {
           select: {
             result: true,
+            identityMode: true,
             biometricVerified: true,
             biometricVerifiedBy: true,
             reniecVerified: true,
@@ -161,6 +162,9 @@ export class GetRentalFileHandler {
             reniecVerifiedBy: true,
             reniecExceptionReason: true,
             reniecExceptionApprovedBy: true,
+            reniecVerifierName: true,
+            reniecResult: true,
+            backgroundCheckReviewed: true,
           },
         },
         deposit: {
@@ -511,6 +515,10 @@ export class GetRentalFileHandler {
               reason: 'Verificado en evaluación notarial',
               verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
               verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
+              identityMode: rental.notaryEvaluation.identityMode ?? null,
+              verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+              result: rental.notaryEvaluation.reniecResult ?? null,
+              backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
             }
           : rental.notaryEvaluation?.reniecExceptionReason
           ? {
@@ -518,12 +526,23 @@ export class GetRentalFileHandler {
               reason: rental.notaryEvaluation.reniecExceptionReason,
               verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
               verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+              identityMode: rental.notaryEvaluation.identityMode ?? null,
+              verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+              result: rental.notaryEvaluation.reniecResult ?? null,
+              backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
             }
           : {
               status: 'NOT_APPLICABLE',
-              reason: 'Pendiente de evaluación notarial',
+              reason:
+                rental.notaryEvaluation?.identityMode === 'NOTARY'
+                  ? 'Verificado con notaría'
+                  : 'Pendiente de evaluación notarial',
               verifiedAt: null,
               verifiedBy: null,
+              identityMode: rental.notaryEvaluation?.identityMode ?? null,
+              verifierName: null,
+              result: null,
+              backgroundCheckReviewed: null,
             },
         mtc: { status: 'NOT_APPLICABLE', reason: 'Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)' },
         notaryBiometric: {
@@ -632,6 +651,10 @@ export class GetRentalFileHandler {
             reason: 'Verificado en evaluación notarial',
             verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
             verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
+            identityMode: rental.notaryEvaluation.identityMode ?? null,
+            verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+            result: rental.notaryEvaluation.reniecResult ?? null,
+            backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
           }
         : rental.notaryEvaluation?.reniecExceptionReason
         ? {
@@ -639,12 +662,23 @@ export class GetRentalFileHandler {
             reason: rental.notaryEvaluation.reniecExceptionReason,
             verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
             verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+            identityMode: rental.notaryEvaluation.identityMode ?? null,
+            verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+            result: rental.notaryEvaluation.reniecResult ?? null,
+            backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
           }
         : {
             status: 'NOT_APPLICABLE',
-            reason: 'Pendiente de evaluación notarial',
+            reason:
+              rental.notaryEvaluation?.identityMode === 'NOTARY'
+                ? 'Verificado con notaría'
+                : 'Pendiente de evaluación notarial',
             verifiedAt: null,
             verifiedBy: null,
+            identityMode: rental.notaryEvaluation?.identityMode ?? null,
+            verifierName: null,
+            result: null,
+            backgroundCheckReviewed: null,
           },
       ...(signedLinksLimited ? { signedLinksLimited: true } : {}),
     };

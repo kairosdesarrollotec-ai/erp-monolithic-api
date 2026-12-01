@@ -2,7 +2,7 @@ import type { CompanyDriverCharge } from '../../domain/company-driver-charge';
 import type { Prisma } from '@prisma/client';
 import { RentalStatus } from '../../domain/rental-status';
 import { AlcoholTestResult } from '../../domain/alcohol-test-result';
-import { NotaryResult } from '../../domain/notary-result';
+import { IdentityMode, NotaryResult, ReniecResult } from '../../domain/notary-result';
 import { RentalPartyRole } from '../../domain/rental-party-role';
 import { ExtensionStatus } from '../../domain/extension-status';
 import type { ReservationCreditResolution, ReservationCreditSource } from '../../domain/reservation-credit';
@@ -43,6 +43,11 @@ export interface NotaryEvaluationRecord {
   reniecVerifiedAt?: Date | null;
   reniecExceptionReason?: string | null;
   reniecExceptionApprovedBy?: string | null;
+  /** T2 (1-dic-2026): modalidad de verificacion y registro RENIEC sin notaria. */
+  identityMode?: IdentityMode | null;
+  reniecVerifierName?: string | null;
+  reniecResult?: ReniecResult | null;
+  backgroundCheckReviewed?: boolean | null;
 }
 
 export interface RentalContractRecord {
@@ -235,11 +240,15 @@ export interface SaveNotaryEvaluationInput {
   biometricVerified?: boolean;
   biometricVerifiedBy?: string;
   previousRentalsCount?: number;
-  reniecVerified?: boolean;
+  reniecVerified?: boolean | null;
   reniecVerifiedBy?: string | null;
   reniecVerifiedAt?: Date | null;
   reniecExceptionReason?: string | null;
   reniecExceptionApprovedBy?: string | null;
+  identityMode?: IdentityMode | null;
+  reniecVerifierName?: string | null;
+  reniecResult?: ReniecResult | null;
+  backgroundCheckReviewed?: boolean | null;
 }
 
 export interface ApproveNotaryExceptionInput {

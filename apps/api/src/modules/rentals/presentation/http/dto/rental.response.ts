@@ -1,7 +1,7 @@
 import { VehicleDataWarning } from '../../../../../common/domain/vehicle-data-warnings';
 import { RentalStatus } from '../../../domain/rental-status';
 import { AlcoholTestResult } from '../../../domain/alcohol-test-result';
-import { NotaryResult } from '../../../domain/notary-result';
+import { IdentityMode, NotaryResult, ReniecResult } from '../../../domain/notary-result';
 import { RentalPartyRole } from '../../../domain/rental-party-role';
 
 export interface RentalPartyResponse {
@@ -28,6 +28,16 @@ export interface NotaryEvaluationResponse {
   previousRentalsCount: number | null;
   /** true = falta aprobacion de Gerencia (THIRD_PATH_ELIGIBLE / MANUAL_REVIEW sin approvedBy). */
   pendingApproval: boolean;
+  /** T2 (1-dic-2026): modalidad de verificacion de identidad (NOTARY | RENIEC) y registro RENIEC. */
+  identityMode: IdentityMode | null;
+  reniecVerified: boolean | null;
+  reniecVerifiedBy: string | null;
+  reniecVerifiedAt: string | null;
+  reniecExceptionReason: string | null;
+  reniecExceptionApprovedBy: string | null;
+  reniecVerifierName: string | null;
+  reniecResult: ReniecResult | null;
+  backgroundCheckReviewed: boolean | null;
 }
 
 export interface RentalContractResponse {

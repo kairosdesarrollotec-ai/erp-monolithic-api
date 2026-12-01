@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { EvaluateNotaryHandler } from './evaluate-notary.handler';
 import { EvaluateNotaryCommand } from './evaluate-notary.command';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
+import { RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
@@ -40,17 +41,39 @@ describe('EvaluateNotaryHandler', () => {
 
   const fakeTx = {} as any;
 
+  const mkEvidence = (zone: string) => ({
+    id: `ev-${zone.toLowerCase()}`,
+    rentalId: 'rent-300',
+    type: 'PHOTO' as const,
+    zone,
+    objectUrl: `https://storage.googleapis.com/bucket/${zone.toLowerCase()}.pdf`,
+    uploadedBy: 'uid-1',
+    uploadedAt: new Date(),
+  });
+
   function buildDeps(overrides?: {
     previousRentalsCount?: number;
     biometricVerified?: boolean;
     vehicleModel?: string;
     thirdPathEligible?: boolean;
     depositMinimum?: string | null;
+    evidences?: ReturnType<typeof mkEvidence>[];
+    rental?: Partial<RentalRecord>;
   }) {
-    const opts = { previousRentalsCount: 0, biometricVerified: false, vehicleModel: 'Versa', thirdPathEligible: false, depositMinimum: null, ...overrides };
+    const opts = {
+      previousRentalsCount: 0,
+      biometricVerified: false,
+      vehicleModel: 'Versa',
+      thirdPathEligible: false,
+      depositMinimum: null,
+      evidences: [] as ReturnType<typeof mkEvidence>[],
+      ...overrides,
+    };
+
+    const rentalRecord: RentalRecord = { ...fakeRental, ...opts.rental };
 
     const rentals = {
-      findById: jest.fn().mockResolvedValue(fakeRental),
+      findById: jest.fn().mockResolvedValue(rentalRecord),
       findVehicleById: jest.fn().mockResolvedValue({
         id: 'veh-1',
         organizationId: 'org-1',
@@ -72,8 +95,16 @@ describe('EvaluateNotaryHandler', () => {
       }),
       countPreviousRentalsByCustomer: jest.fn().mockResolvedValue(opts.previousRentalsCount),
       saveNotaryEvaluation: jest.fn().mockResolvedValue(undefined),
-      transitionStatus: jest.fn().mockResolvedValue({ ...fakeRental, status: 'CONTRACTING', version: 4 }),
+      transitionStatus: jest.fn().mockResolvedValue({ ...rentalRecord, status: 'CONTRACTING', version: 4 }),
     } as unknown as jest.Mocked<RentalRepositoryPort>;
+
+    const evidenceRepository = {
+      list: jest.fn().mockResolvedValue(opts.evidences),
+      record: jest.fn(),
+      findByObjectUrl: jest.fn(),
+      countByType: jest.fn(),
+      delete: jest.fn(),
+    } as unknown as jest.Mocked<RentalEvidenceRepositoryPort>;
 
     const workContext = {
       authorize: jest.fn().mockResolvedValue({
@@ -109,7 +140,7 @@ describe('EvaluateNotaryHandler', () => {
       publish: jest.fn().mockResolvedValue(undefined),
     };
 
-    return { rentals, workContext, matrixAuth, transactionManager, auditRepository, outboxRepository };
+    return { rentals, evidenceRepository, workContext, matrixAuth, transactionManager, auditRepository, outboxRepository };
   }
 
   function buildHandler(deps: ReturnType<typeof buildDeps>) {
@@ -120,174 +151,370 @@ describe('EvaluateNotaryHandler', () => {
       deps.transactionManager,
       deps.auditRepository,
       deps.outboxRepository,
+      deps.evidenceRepository,
     );
   }
 
-  it('evaluacion sin requiresApproval (cliente nuevo => DOUBLE_DEPOSIT x2) persiste la evaluacion y transiciona a CONTRACTING', async () => {
-    const deps = buildDeps({ previousRentalsCount: 0, depositMinimum: '500.00' });
-    // El handler devuelve el alquiler releido tras guardar/transicionar.
-    deps.rentals.findById.mockResolvedValueOnce(fakeRental).mockResolvedValueOnce({ ...fakeRental, status: 'CONTRACTING', version: 4 });
-    const handler = buildHandler(deps);
+  describe('Modalidad NOTARY (con notaría)', () => {
+    it('con biometricVerified y evidencia BIOMETRIC_SHEET (sin exigir RENIEC): persiste y transiciona a CONTRACTING', async () => {
+      const deps = buildDeps({
+        previousRentalsCount: 0,
+        depositMinimum: '500.00',
+        evidences: [mkEvidence('BIOMETRIC_SHEET')],
+      });
+      deps.rentals.findById
+        .mockResolvedValueOnce(fakeRental)
+        .mockResolvedValueOnce({ ...fakeRental, status: 'CONTRACTING', version: 4 });
+      const handler = buildHandler(deps);
 
-    const result = await handler.execute(new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, true));
+      const result = await handler.execute(
+        new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, false, undefined, 'NOTARY'),
+      );
 
-    expect(result.rental.status).toBe('CONTRACTING');
-    expect(result.evaluation).toMatchObject({
-      result: 'DOUBLE_DEPOSIT',
-      policyVersion: expect.any(Number),
-      reason: expect.any(String),
-      requiresApproval: false,
-      depositMultiplier: 2,
-      requiredGuarantee: { baseAmount: '500.00', multiplier: 2, amount: '1000.00' },
-    });
-    expect(deps.rentals.saveNotaryEvaluation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        rentalId: 'rent-300',
+      expect(result.rental.status).toBe('CONTRACTING');
+      expect(result.evaluation).toMatchObject({
         result: 'DOUBLE_DEPOSIT',
-        reniecVerified: true,
-        reniecVerifiedBy: 'uid-1',
-      }),
-      fakeTx,
-    );
-    expect(deps.rentals.transitionStatus).toHaveBeenCalledWith(
-      'rent-300',
-      expect.objectContaining({ organizationId: 'org-1' }),
-      'CONTRACTING',
-      3,
-      'uid-1',
-      fakeTx,
-    );
-    expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'NOTARY_EVALUATED_AUTOMATIC',
-        changes: expect.objectContaining({ reniecVerified: true, reniecVerifiedBy: 'uid-1' }),
-      }),
-      fakeTx,
-    );
-  });
-
-  it('THIRD_PATH_ELIGIBLE (cliente antiguo + biometrico + vehiculo elegible): PERSISTE la evaluacion, no transiciona y no duplica la garantia', async () => {
-    const deps = buildDeps({ previousRentalsCount: 3, thirdPathEligible: true, depositMinimum: '500.00' });
-    const handler = buildHandler(deps);
-
-    const result = await handler.execute(new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, true));
-
-    expect(result.rental.status).toBe('NOTARY_EVALUATION');
-    expect(result.evaluation).toMatchObject({ result: 'THIRD_PATH_ELIGIBLE', requiresApproval: true, depositMultiplier: 1 });
-    expect(result.evaluation.requiredGuarantee).toMatchObject({ multiplier: 1, amount: '500.00' });
-    expect(deps.rentals.saveNotaryEvaluation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        result: 'THIRD_PATH_ELIGIBLE',
+        identityMode: 'NOTARY',
         biometricVerified: true,
-        biometricVerifiedBy: 'uid-1',
-        reniecVerified: true,
-        reniecVerifiedBy: 'uid-1',
-      }),
-      fakeTx,
-    );
-    expect(deps.rentals.transitionStatus).not.toHaveBeenCalled();
-    expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'NOTARY_EVALUATED_PENDING_APPROVAL' }),
-      fakeTx,
-    );
+        requiresApproval: false,
+        depositMultiplier: 2,
+        requiredGuarantee: { baseAmount: '500.00', multiplier: 2, amount: '1000.00' },
+      });
+      expect(deps.rentals.saveNotaryEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          rentalId: 'rent-300',
+          result: 'DOUBLE_DEPOSIT',
+          identityMode: 'NOTARY',
+          biometricVerified: true,
+          biometricVerifiedBy: 'uid-1',
+          reniecVerified: null,
+        }),
+        fakeTx,
+      );
+      expect(deps.rentals.transitionStatus).toHaveBeenCalledWith(
+        'rent-300',
+        expect.objectContaining({ organizationId: 'org-1' }),
+        'CONTRACTING',
+        3,
+        'uid-1',
+        fakeTx,
+      );
+    });
+
+    it('sin hoja BIOMETRIC_SHEET -> rechaza con 422 BIOMETRIC_SHEET_REQUIRED y no guarda', async () => {
+      const deps = buildDeps({ previousRentalsCount: 0, evidences: [] });
+      const handler = buildHandler(deps);
+
+      await expect(
+        handler.execute(
+          new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, false, undefined, 'NOTARY'),
+        ),
+      ).rejects.toMatchObject({ code: 'BIOMETRIC_SHEET_REQUIRED', httpStatus: 422 });
+      expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
+      expect(deps.rentals.transitionStatus).not.toHaveBeenCalled();
+    });
+
+    it('sin biometricVerified marcado -> rechaza con 422 BIOMETRIC_VERIFICATION_REQUIRED y no guarda', async () => {
+      const deps = buildDeps({ previousRentalsCount: 5, thirdPathEligible: true, evidences: [mkEvidence('BIOMETRIC_SHEET')] });
+      const handler = buildHandler(deps);
+
+      await expect(
+        handler.execute(
+          new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, false, false, undefined, 'NOTARY'),
+        ),
+      ).rejects.toMatchObject({ code: 'BIOMETRIC_VERIFICATION_REQUIRED', httpStatus: 422 });
+      expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
+    });
+
+    it('en vehículo prohibido (Hilux) con NOTARY + BIOMETRIC_SHEET -> evalúa MANDATORY y avanza a CONTRACTING', async () => {
+      const deps = buildDeps({
+        vehicleModel: 'Hilux',
+        evidences: [mkEvidence('BIOMETRIC_SHEET')],
+      });
+      deps.rentals.findById
+        .mockResolvedValueOnce(fakeRental)
+        .mockResolvedValueOnce({ ...fakeRental, status: 'CONTRACTING', version: 4 });
+      const handler = buildHandler(deps);
+
+      const result = await handler.execute(
+        new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, false, undefined, 'NOTARY'),
+      );
+      expect(result.evaluation.result).toBe('MANDATORY');
+      expect(result.rental.status).toBe('CONTRACTING');
+    });
+
+    it('inferencia transitoria sin identityMode: biometricVerified=true infiere NOTARY y exige BIOMETRIC_SHEET', async () => {
+      const depsNoSheet = buildDeps({ evidences: [] });
+      await expect(
+        buildHandler(depsNoSheet).execute(new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, true)),
+      ).rejects.toMatchObject({ code: 'BIOMETRIC_SHEET_REQUIRED' });
+
+      const depsWithSheet = buildDeps({ evidences: [mkEvidence('BIOMETRIC_SHEET')] });
+      const res = await buildHandler(depsWithSheet).execute(
+        new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, true),
+      );
+      expect(res.evaluation.identityMode).toBe('NOTARY');
+    });
   });
 
-  it('Tarea 2: sin reniecVerified ni reniecExceptionReason -> rechaza con 422 IDENTITY_VERIFICATION_REQUIRED (RENIEC) y no guarda', async () => {
-    const deps = buildDeps({ previousRentalsCount: 0 });
-    const handler = buildHandler(deps);
+  describe('Modalidad RENIEC (sin notaría)', () => {
+    it('con reniecVerified y evidencia RENIEC_RECORD -> evalúa, guarda campos de registro y en cliente antiguo + elegible da THIRD_PATH_ELIGIBLE', async () => {
+      const deps = buildDeps({
+        previousRentalsCount: 3,
+        thirdPathEligible: true,
+        depositMinimum: '500.00',
+        evidences: [mkEvidence('RENIEC_RECORD')],
+      });
+      const handler = buildHandler(deps);
 
-    await expect(
-      handler.execute(new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, false)),
-    ).rejects.toMatchObject({ code: 'IDENTITY_VERIFICATION_REQUIRED' });
-    expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
-  });
+      const result = await handler.execute(
+        new EvaluateNotaryCommand(
+          'rent-300',
+          'uid-1',
+          'comp-1',
+          'branch-1',
+          3,
+          false,
+          true,
+          undefined,
+          'RENIEC',
+          'José Pariona',
+          'FAVORABLE',
+          false,
+        ),
+      );
 
-  it('Tarea 2: con reniecExceptionReason pero sin permiso de Gerencia -> rechaza con 403 RENIEC_EXCEPTION_FORBIDDEN', async () => {
-    const deps = buildDeps({ previousRentalsCount: 0 });
-    (deps.matrixAuth.isAllowed as jest.Mock).mockResolvedValue(false);
-    const handler = buildHandler(deps);
+      expect(result.rental.status).toBe('NOTARY_EVALUATION');
+      expect(result.evaluation).toMatchObject({
+        result: 'THIRD_PATH_ELIGIBLE',
+        identityMode: 'RENIEC',
+        biometricVerified: false,
+        requiresApproval: true,
+        depositMultiplier: 1,
+      });
+      expect(deps.rentals.saveNotaryEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          result: 'THIRD_PATH_ELIGIBLE',
+          identityMode: 'RENIEC',
+          biometricVerified: false,
+          reniecVerified: true,
+          reniecVerifiedBy: 'uid-1',
+          reniecVerifierName: 'José Pariona',
+          reniecResult: 'FAVORABLE',
+          backgroundCheckReviewed: false,
+        }),
+        fakeTx,
+      );
+      expect(deps.rentals.transitionStatus).not.toHaveBeenCalled();
+    });
 
-    await expect(
-      handler.execute(new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, false, 'DNI no legible en RENIEC')),
-    ).rejects.toMatchObject({ response: { code: 'RENIEC_EXCEPTION_FORBIDDEN' } });
-    expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
-  });
+    it('con reniecVerified pero SIN constancia RENIEC_RECORD -> rechaza con 422 RENIEC_RECORD_REQUIRED', async () => {
+      const deps = buildDeps({ previousRentalsCount: 0, evidences: [] });
+      const handler = buildHandler(deps);
 
-  it('Tarea 2: con reniecExceptionReason y permiso de Gerencia -> evalúa, guarda la excepción y audita', async () => {
-    const deps = buildDeps({ previousRentalsCount: 0, depositMinimum: '500.00' });
-    (deps.matrixAuth.isAllowed as jest.Mock).mockResolvedValue(true);
-    deps.rentals.findById.mockResolvedValueOnce(fakeRental).mockResolvedValueOnce({ ...fakeRental, status: 'CONTRACTING', version: 4 });
-    const handler = buildHandler(deps);
+      await expect(
+        handler.execute(
+          new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, false, true, undefined, 'RENIEC'),
+        ),
+      ).rejects.toMatchObject({ code: 'RENIEC_RECORD_REQUIRED', httpStatus: 422 });
+      expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
+    });
 
-    const result = await handler.execute(
-      new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, false, 'RENIEC no disponible por mantenimiento'),
-    );
+    it('excepción de Gerencia con constancia RENIEC_RECORD en cliente antiguo + elegible -> NO habilita tercera vía, va a MANUAL_REVIEW', async () => {
+      const deps = buildDeps({
+        previousRentalsCount: 4,
+        thirdPathEligible: true,
+        evidences: [mkEvidence('RENIEC_RECORD')],
+      });
+      (deps.matrixAuth.isAllowed as jest.Mock).mockResolvedValue(true);
+      const handler = buildHandler(deps);
 
-    expect(result.rental.status).toBe('CONTRACTING');
-    expect(deps.rentals.saveNotaryEvaluation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        reniecVerified: false,
-        reniecExceptionReason: 'RENIEC no disponible por mantenimiento',
-        reniecExceptionApprovedBy: 'uid-1',
-      }),
-      fakeTx,
-    );
-    expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        changes: expect.objectContaining({
+      const result = await handler.execute(
+        new EvaluateNotaryCommand(
+          'rent-300',
+          'uid-gerente',
+          'comp-1',
+          'branch-1',
+          3,
+          false,
+          false,
+          'App RENIEC caída; antecedentes revisados OK',
+          'RENIEC',
+          'José Pariona',
+          'APP_FALLO_CON_ANTECEDENTES',
+          true,
+        ),
+      );
+
+      expect(result.evaluation).toMatchObject({
+        result: 'MANUAL_REVIEW',
+        identityMode: 'RENIEC',
+        requiresApproval: true,
+      });
+      expect(deps.rentals.saveNotaryEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          result: 'MANUAL_REVIEW',
+          identityMode: 'RENIEC',
+          reniecVerified: false,
+          reniecExceptionReason: 'App RENIEC caída; antecedentes revisados OK',
+          reniecExceptionApprovedBy: 'uid-gerente',
+          reniecVerifierName: 'José Pariona',
+          reniecResult: 'APP_FALLO_CON_ANTECEDENTES',
+          backgroundCheckReviewed: true,
+        }),
+        fakeTx,
+      );
+      expect(deps.rentals.transitionStatus).not.toHaveBeenCalled();
+    });
+
+    it('excepción de Gerencia con constancia RENIEC_RECORD en cliente nuevo -> DOUBLE_DEPOSIT y transiciona a CONTRACTING', async () => {
+      const deps = buildDeps({
+        previousRentalsCount: 0,
+        depositMinimum: '500.00',
+        evidences: [mkEvidence('RENIEC_RECORD')],
+      });
+      (deps.matrixAuth.isAllowed as jest.Mock).mockResolvedValue(true);
+      deps.rentals.findById
+        .mockResolvedValueOnce(fakeRental)
+        .mockResolvedValueOnce({ ...fakeRental, status: 'CONTRACTING', version: 4 });
+      const handler = buildHandler(deps);
+
+      const result = await handler.execute(
+        new EvaluateNotaryCommand(
+          'rent-300',
+          'uid-gerente',
+          'comp-1',
+          'branch-1',
+          3,
+          false,
+          false,
+          'RENIEC no disponible por mantenimiento',
+          'RENIEC',
+        ),
+      );
+
+      expect(result.rental.status).toBe('CONTRACTING');
+      expect(deps.rentals.saveNotaryEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          identityMode: 'RENIEC',
           reniecVerified: false,
           reniecExceptionReason: 'RENIEC no disponible por mantenimiento',
-          reniecExceptionApprovedBy: 'uid-1',
+          reniecExceptionApprovedBy: 'uid-gerente',
         }),
-      }),
-      fakeTx,
-    );
+        fakeTx,
+      );
+    });
+
+    it('excepción de Gerencia SIN constancia RENIEC_RECORD -> rechaza con 422 RENIEC_RECORD_REQUIRED', async () => {
+      const deps = buildDeps({ previousRentalsCount: 0, evidences: [] });
+      (deps.matrixAuth.isAllowed as jest.Mock).mockResolvedValue(true);
+      const handler = buildHandler(deps);
+
+      await expect(
+        handler.execute(
+          new EvaluateNotaryCommand('rent-300', 'uid-gerente', 'comp-1', 'branch-1', 3, false, false, 'App caída', 'RENIEC'),
+        ),
+      ).rejects.toMatchObject({ code: 'RENIEC_RECORD_REQUIRED', httpStatus: 422 });
+      expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
+    });
+
+    it('excepción sin permiso RENTAL.APPROVE_NOTARY_EXCEPTION -> rechaza con 403 RENIEC_EXCEPTION_FORBIDDEN', async () => {
+      const deps = buildDeps({ previousRentalsCount: 0, evidences: [mkEvidence('RENIEC_RECORD')] });
+      (deps.matrixAuth.isAllowed as jest.Mock).mockResolvedValue(false);
+      const handler = buildHandler(deps);
+
+      await expect(
+        handler.execute(
+          new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, false, false, 'DNI no legible en RENIEC', 'RENIEC'),
+        ),
+      ).rejects.toMatchObject({ response: { code: 'RENIEC_EXCEPTION_FORBIDDEN' } });
+      expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
+    });
+
+    it('sin reniecVerified ni reniecExceptionReason -> rechaza con 422 IDENTITY_VERIFICATION_REQUIRED', async () => {
+      const deps = buildDeps({ previousRentalsCount: 0, evidences: [mkEvidence('RENIEC_RECORD')] });
+      const handler = buildHandler(deps);
+
+      await expect(
+        handler.execute(
+          new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, false, false, undefined, 'RENIEC'),
+        ),
+      ).rejects.toMatchObject({ code: 'IDENTITY_VERIFICATION_REQUIRED', httpStatus: 422 });
+      expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
+    });
+
+    it('en los 4 modelos prohibidos (Hilux, Colorado, Verna, Yaris) -> rechaza modalidad RENIEC con 422 PROHIBITED_VEHICLE_NOTARY_EXEMPTION', async () => {
+      for (const model of ['Hilux', 'Colorado', 'Verna', 'Yaris']) {
+        const deps = buildDeps({ vehicleModel: model, evidences: [mkEvidence('RENIEC_RECORD')] });
+        const handler = buildHandler(deps);
+
+        await expect(
+          handler.execute(
+            new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, false, true, undefined, 'RENIEC'),
+          ),
+        ).rejects.toMatchObject({ code: 'PROHIBITED_VEHICLE_NOTARY_EXEMPTION', httpStatus: 422 });
+        expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
+      }
+    });
+
+    it('inferencia transitoria sin identityMode: solo reniecVerified=true infiere RENIEC', async () => {
+      const deps = buildDeps({ evidences: [mkEvidence('RENIEC_RECORD')] });
+      const res = await buildHandler(deps).execute(
+        new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, false, true),
+      );
+      expect(res.evaluation.identityMode).toBe('RENIEC');
+    });
   });
 
-  it('A-01: sin biometria favorable marcada rechaza la evaluacion (BIOMETRIC_VERIFICATION_REQUIRED) y no persiste nada', async () => {
-    const deps = buildDeps({ previousRentalsCount: 5, thirdPathEligible: true });
-    const handler = buildHandler(deps);
+  describe('Re-evaluación (T9) y estados', () => {
+    it('alquiler antiguo en CONTRACTING con evaluación ya guardada: re-evaluar exige respaldo siempre; si tiene respaldo previo pasa', async () => {
+      const existingEvaluation = {
+        id: 'eval-old',
+        rentalId: 'rent-300',
+        policyVersion: 2,
+        result: 'DOUBLE_DEPOSIT' as const,
+        reason: 'Evaluación previa',
+        evaluatedAt: new Date('2026-11-28T10:00:00Z'),
+        approvedBy: null,
+        justification: null,
+        biometricVerified: true,
+        biometricVerifiedBy: 'uid-old',
+      };
 
-    await expect(
-      handler.execute(new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, false)),
-    ).rejects.toMatchObject({ code: 'BIOMETRIC_VERIFICATION_REQUIRED' });
-    expect(deps.rentals.saveNotaryEvaluation).not.toHaveBeenCalled();
-    expect(deps.rentals.transitionStatus).not.toHaveBeenCalled();
-  });
+      const depsWithout = buildDeps({
+        rental: { status: 'CONTRACTING', notaryEvaluation: existingEvaluation },
+        evidences: [],
+      });
+      await expect(
+        buildHandler(depsWithout).execute(
+          new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, false, undefined, 'NOTARY'),
+        ),
+      ).rejects.toMatchObject({ code: 'BIOMETRIC_SHEET_REQUIRED', httpStatus: 422 });
 
-  it('estado distinto de NOTARY_EVALUATION lanza RentalStateConflictError', async () => {
-    const deps = buildDeps();
-    deps.rentals.findById.mockResolvedValue({ ...fakeRental, status: 'DRAFT' });
+      const depsWith = buildDeps({
+        rental: { status: 'CONTRACTING', notaryEvaluation: existingEvaluation },
+        evidences: [mkEvidence('BIOMETRIC_SHEET')],
+      });
+      const res = await buildHandler(depsWith).execute(
+        new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, false, undefined, 'NOTARY'),
+      );
+      expect(res.evaluation.identityMode).toBe('NOTARY');
+      expect(depsWith.rentals.transitionStatus).not.toHaveBeenCalled();
+    });
 
-    const handler = new EvaluateNotaryHandler(
-      deps.rentals,
-      deps.workContext,
-      deps.matrixAuth,
-      deps.transactionManager,
-      deps.auditRepository,
-      deps.outboxRepository,
-    );
+    it('estado distinto de NOTARY_EVALUATION/CONTRACTING lanza RentalStateConflictError', async () => {
+      const deps = buildDeps({ rental: { status: 'DRAFT' } });
+      await expect(
+        buildHandler(deps).execute(new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3)),
+      ).rejects.toThrow(RentalStateConflictError);
+    });
 
-    await expect(
-      handler.execute(new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3)),
-    ).rejects.toThrow(RentalStateConflictError);
-  });
-
-  it('alquiler no encontrado lanza NotFoundException', async () => {
-    const deps = buildDeps();
-    deps.rentals.findById.mockResolvedValue(null);
-
-    const handler = new EvaluateNotaryHandler(
-      deps.rentals,
-      deps.workContext,
-      deps.matrixAuth,
-      deps.transactionManager,
-      deps.auditRepository,
-      deps.outboxRepository,
-    );
-
-    await expect(
-      handler.execute(new EvaluateNotaryCommand('rent-inexistente', 'uid-1', 'comp-1', 'branch-1', 3)),
-    ).rejects.toThrow(NotFoundException);
+    it('alquiler no encontrado lanza NotFoundException', async () => {
+      const deps = buildDeps();
+      deps.rentals.findById.mockResolvedValue(null);
+      await expect(
+        buildHandler(deps).execute(new EvaluateNotaryCommand('rent-inexistente', 'uid-1', 'comp-1', 'branch-1', 3)),
+      ).rejects.toThrow(NotFoundException);
+    });
   });
 });

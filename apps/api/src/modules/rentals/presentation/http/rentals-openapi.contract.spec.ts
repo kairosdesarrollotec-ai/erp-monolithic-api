@@ -309,6 +309,10 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
     expect([...spec.components.schemas.RentalEvidenceZone.enum].sort()).toEqual([...RENTAL_EVIDENCE_ZONES].sort());
     const alc: Operation = spec.paths['/rentals/{id}/commands/register-alcohol-test'].post;
     expect((alc.responses['422'] as any).description).toContain('ALCOHOL_TEST_PHOTO_REQUIRED');
+    const evalNotary: Operation = spec.paths['/rentals/{id}/commands/evaluate-notary'].post;
+    expect((evalNotary.responses['422'] as any).description).toContain('BIOMETRIC_SHEET_REQUIRED');
+    expect((evalNotary.responses['422'] as any).description).toContain('RENIEC_RECORD_REQUIRED');
+    expect((evalNotary.responses['422'] as any).description).toContain('PROHIBITED_VEHICLE_NOTARY_EXEMPTION');
     const del: Operation = spec.paths['/rentals/{id}/commands/complete-delivery'].post;
     expect((del.responses['422'] as any).description).toContain('COMPANY_DRIVER_RATE_REQUIRED');
   });

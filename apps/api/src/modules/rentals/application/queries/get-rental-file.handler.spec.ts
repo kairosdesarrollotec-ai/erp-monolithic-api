@@ -403,9 +403,13 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
         ...mockRentalBase,
         notaryEvaluation: {
           ...mockRentalBase.notaryEvaluation,
+          identityMode: 'RENIEC',
           reniecVerified: true,
           reniecVerifiedBy: 'usr-agent-1',
           reniecVerifiedAt: now,
+          reniecVerifierName: 'José Pariona',
+          reniecResult: 'FAVORABLE',
+          backgroundCheckReviewed: false,
         },
       });
 
@@ -417,6 +421,17 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
         reason: 'Verificado en evaluación notarial',
         verifiedBy: 'usr-agent-1',
         verifiedAt: now.toISOString(),
+        identityMode: 'RENIEC',
+        verifierName: 'José Pariona',
+        result: 'FAVORABLE',
+        backgroundCheckReviewed: false,
+      });
+      expect(resVerified.reniecVerification).toMatchObject({
+        status: 'VERIFIED',
+        identityMode: 'RENIEC',
+        verifierName: 'José Pariona',
+        result: 'FAVORABLE',
+        backgroundCheckReviewed: false,
       });
 
       prismaMock.rental.findFirst.mockResolvedValueOnce({
