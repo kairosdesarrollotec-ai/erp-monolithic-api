@@ -252,7 +252,7 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
   });
 
   it('DEC-ALQ-CAPWARN-001/002 (contrato 1.11.0): RentalResponse expone vehiclePassengerCapacity (nullable) y companionsCount (RESPONSIBLE)', () => {
-    expect(spec.info.version).toBe('1.17.0');
+    expect(spec.info.version).toBe('1.18.0');
     const contract = flatten(spec.components.schemas.RentalResponse);
     expect(contract.properties.vehiclePassengerCapacity.nullable).toBe(true);
     expect(contract.properties.vehiclePassengerCapacity.type).toBe('integer');
@@ -301,10 +301,18 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
 
   it('ENTREGA-02 / DEC-ALQ-DRIVERRATE-002 (contrato 1.12.0): zona ALCOHOL_TEST y errores nuevos documentados', () => {
     expect(spec.components.schemas.RentalEvidenceZone.enum).toContain('ALCOHOL_TEST');
+    expect(spec.components.schemas.RentalEvidenceZone.enum).toContain('BIOMETRIC_SHEET');
+    expect(spec.components.schemas.RentalEvidenceZone.enum).toContain('RENIEC_RECORD');
     expect(RENTAL_EVIDENCE_ZONES).toContain('ALCOHOL_TEST');
+    expect(RENTAL_EVIDENCE_ZONES).toContain('BIOMETRIC_SHEET');
+    expect(RENTAL_EVIDENCE_ZONES).toContain('RENIEC_RECORD');
     expect([...spec.components.schemas.RentalEvidenceZone.enum].sort()).toEqual([...RENTAL_EVIDENCE_ZONES].sort());
     const alc: Operation = spec.paths['/rentals/{id}/commands/register-alcohol-test'].post;
     expect((alc.responses['422'] as any).description).toContain('ALCOHOL_TEST_PHOTO_REQUIRED');
+    const evalNotary: Operation = spec.paths['/rentals/{id}/commands/evaluate-notary'].post;
+    expect((evalNotary.responses['422'] as any).description).toContain('BIOMETRIC_SHEET_REQUIRED');
+    expect((evalNotary.responses['422'] as any).description).toContain('RENIEC_RECORD_REQUIRED');
+    expect((evalNotary.responses['422'] as any).description).toContain('PROHIBITED_VEHICLE_NOTARY_EXEMPTION');
     const del: Operation = spec.paths['/rentals/{id}/commands/complete-delivery'].post;
     expect((del.responses['422'] as any).description).toContain('COMPANY_DRIVER_RATE_REQUIRED');
   });

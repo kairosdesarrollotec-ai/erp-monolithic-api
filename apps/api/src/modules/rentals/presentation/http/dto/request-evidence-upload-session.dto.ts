@@ -11,6 +11,10 @@ export const RENTAL_EVIDENCE_ZONES = [
   'ALCOHOL_TEST',
   // T3 (27-nov-2026): adjunto de consulta al MTC (captura o PDF) en VALIDATION.
   'MTC',
+  // T1 (1-dic-2026): hoja del biométrico entregada por notaría (PDF o imagen) en NOTARY_EVALUATION/CONTRACTING.
+  'BIOMETRIC_SHEET',
+  // T1 (1-dic-2026): constancia de verificación RENIEC sin notaría (PDF o imagen) en NOTARY_EVALUATION/CONTRACTING.
+  'RENIEC_RECORD',
   // T7 (27-nov-2026): fotos obligatorias en registro de combustible (RNC).
   'FUEL_LEVEL',
   'ODOMETER',

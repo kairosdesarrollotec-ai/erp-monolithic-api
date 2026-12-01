@@ -206,4 +206,62 @@ describe('RecordEvidenceHandler', () => {
       }),
     );
   });
+
+  describe('T1 (1-dic-2026): registro de zonas de paso 3 (BIOMETRIC_SHEET y RENIEC_RECORD)', () => {
+    it('registra BIOMETRIC_SHEET y RENIEC_RECORD en NOTARY_EVALUATION y CONTRACTING', async () => {
+      for (const status of ['NOTARY_EVALUATION', 'CONTRACTING'] as const) {
+        for (const zone of ['BIOMETRIC_SHEET', 'RENIEC_RECORD'] as const) {
+          const evidence = buildEvidencePort();
+          const handler = new RecordEvidenceHandler(
+            evidence as any,
+            buildRentalsPort(status) as any,
+            buildWorkContext() as any,
+            buildMatrixAuth() as any,
+          );
+          await expect(
+            handler.execute(
+              new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', zone as any, 'https://storage.googleapis.com/bucket/doc.pdf'),
+            ),
+          ).resolves.toBeDefined();
+          expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ zone, type: 'PHOTO' }));
+        }
+      }
+    });
+
+    it('rechaza registrar BIOMETRIC_SHEET y RENIEC_RECORD fuera de NOTARY_EVALUATION/CONTRACTING', async () => {
+      for (const status of ['VALIDATION', 'PENDING_DELIVERY', 'ACTIVE'] as const) {
+        for (const zone of ['BIOMETRIC_SHEET', 'RENIEC_RECORD'] as const) {
+          const evidence = buildEvidencePort();
+          const handler = new RecordEvidenceHandler(
+            evidence as any,
+            buildRentalsPort(status) as any,
+            buildWorkContext() as any,
+            buildMatrixAuth() as any,
+          );
+          await expect(
+            handler.execute(
+              new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', zone as any, 'https://storage.googleapis.com/bucket/doc.pdf'),
+            ),
+          ).rejects.toThrow(RentalStateConflictError);
+          expect(evidence.record).not.toHaveBeenCalled();
+        }
+      }
+    });
+
+    it('rechaza registrar VIDEO en BIOMETRIC_SHEET o RENIEC_RECORD (400 BadRequestException)', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('NOTARY_EVALUATION') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'BIOMETRIC_SHEET' as any, 'https://storage.googleapis.com/bucket/v.mp4'),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(evidence.record).not.toHaveBeenCalled();
+    });
+  });
 });

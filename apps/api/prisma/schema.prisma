@@ -1217,6 +1217,11 @@ model NotaryEvaluation {
   reniecVerifiedAt          DateTime? @map("reniec_verified_at")
   reniecExceptionReason     String?   @map("reniec_exception_reason") @db.VarChar(500)
   reniecExceptionApprovedBy String?   @map("reniec_exception_approved_by")
+  /// T2 (1-dic-2026): modalidad de verificacion (NOTARY | RENIEC) y registro de verificacion sin notaria (campos opcionales, aditivos).
+  identityMode              String?   @map("identity_mode") @db.VarChar(20)
+  reniecVerifierName        String?   @map("reniec_verifier_name") @db.VarChar(150)
+  reniecResult              String?   @map("reniec_result") @db.VarChar(30)
+  backgroundCheckReviewed   Boolean?  @map("background_check_reviewed")
 
   rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
 

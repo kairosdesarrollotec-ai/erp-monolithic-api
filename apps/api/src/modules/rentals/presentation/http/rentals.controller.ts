@@ -395,6 +395,10 @@ export class RentalsController {
         dto.biometricVerified === true,
         dto.reniecVerified === true,
         dto.reniecExceptionReason,
+        dto.identityMode,
+        dto.reniecVerifierName,
+        dto.reniecResult,
+        dto.backgroundCheckReviewed,
       ),
     );
     return {

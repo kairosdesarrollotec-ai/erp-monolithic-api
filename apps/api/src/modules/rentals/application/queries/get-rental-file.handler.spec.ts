@@ -403,9 +403,13 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
         ...mockRentalBase,
         notaryEvaluation: {
           ...mockRentalBase.notaryEvaluation,
+          identityMode: 'RENIEC',
           reniecVerified: true,
           reniecVerifiedBy: 'usr-agent-1',
           reniecVerifiedAt: now,
+          reniecVerifierName: 'José Pariona',
+          reniecResult: 'FAVORABLE',
+          backgroundCheckReviewed: false,
         },
       });
 
@@ -417,6 +421,17 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
         reason: 'Verificado en evaluación notarial',
         verifiedBy: 'usr-agent-1',
         verifiedAt: now.toISOString(),
+        identityMode: 'RENIEC',
+        verifierName: 'José Pariona',
+        result: 'FAVORABLE',
+        backgroundCheckReviewed: false,
+      });
+      expect(resVerified.reniecVerification).toMatchObject({
+        status: 'VERIFIED',
+        identityMode: 'RENIEC',
+        verifierName: 'José Pariona',
+        result: 'FAVORABLE',
+        backgroundCheckReviewed: false,
       });
 
       prismaMock.rental.findFirst.mockResolvedValueOnce({
@@ -439,6 +454,33 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
         verifiedBy: 'mgr-gerente-1',
         verifiedAt: now.toISOString(),
       });
+    });
+
+    it('excluye zonas no-checklist (MTC, BIOMETRIC_SHEET, RENIEC_RECORD y video ALCOHOL_TEST) de la completitud de entrega', async () => {
+      // 34 fotos reales de entrega + MTC + BIOMETRIC_SHEET + RENIEC_RECORD (total 37) NO debe completar el mínimo de 35 fotos
+      // 2 videos reales + 1 video ALCOHOL_TEST (total 3) NO debe completar el mínimo de 3 videos
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        evidence: [
+          ...Array.from({ length: 34 }, (_, i) => ({ id: `p-${i}`, type: 'PHOTO', zone: 'FRONTAL', objectUrl: `https://photo-${i}.jpg`, uploadedAt: new Date() })),
+          { id: 'mtc-1', type: 'PHOTO', zone: 'MTC', objectUrl: 'https://mtc.pdf', uploadedAt: new Date() },
+          { id: 'bio-1', type: 'PHOTO', zone: 'BIOMETRIC_SHEET', objectUrl: 'https://bio.pdf', uploadedAt: new Date() },
+          { id: 'ren-1', type: 'PHOTO', zone: 'RENIEC_RECORD', objectUrl: 'https://reniec.png', uploadedAt: new Date() },
+          ...Array.from({ length: 2 }, (_, i) => ({ id: `v-${i}`, type: 'VIDEO', zone: 'INTERIOR', objectUrl: `https://video-${i}.mp4`, uploadedAt: new Date() })),
+          { id: 'alc-v', type: 'VIDEO', zone: 'ALCOHOL_TEST', objectUrl: 'https://alc.mp4', uploadedAt: new Date() },
+        ],
+      });
+
+      const res = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      const deliveryItem = res.completeness.items.find((i) => i.key === 'DELIVERY_EVIDENCE');
+      expect(deliveryItem?.status).toBe('MISSING');
+      expect(deliveryItem?.details).toContain('34 de 35');
+      expect(deliveryItem?.details).toContain('2 de 3');
+      expect(res.videoCounts.alcoholTest).toBe(1);
+      expect(res.videoCounts.bodyworkAndCabin).toBe(2);
     });
   });
 });

@@ -3,7 +3,11 @@ import { RentalEvidenceRecord, RentalEvidenceRepositoryPort } from '../ports/ren
 import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
-import { isStep2EvidenceZone } from '../../domain/alcohol-test-result';
+import {
+  allowedEvidenceStatusesForZone,
+  isNonChecklistEvidenceZone,
+  isStep3EvidenceZone,
+} from '../../domain/alcohol-test-result';
 import { EvidenceVideoLimitReachedError, MAX_EVIDENCE_VIDEOS, RentalStateConflictError } from '../../domain/rental-errors';
 import { RecordEvidenceCommand } from './record-evidence.command';
 import { isTrustedObjectUrl } from '../../../../common/storage/local-dev-storage';
@@ -39,6 +43,13 @@ export class RecordEvidenceHandler {
       throw new BadRequestException('objectUrl debe ser una URL de GCS valida (obtenida de upload-url).');
     }
 
+    if (isStep3EvidenceZone(command.zone) && command.type === 'VIDEO') {
+      throw new BadRequestException({
+        code: 'INVALID_STEP3_EVIDENCE_TYPE',
+        detail: `La zona ${command.zone} solo admite adjuntos de tipo PHOTO (PDF o imagen), no VIDEO.`,
+      });
+    }
+
     const scope = {
       organizationId: context.organizationId,
       operatingCompanyId: command.companyId,
@@ -49,10 +60,9 @@ export class RecordEvidenceHandler {
     if (!rental) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    // Evidencias de paso 2 (ALCOHOL_TEST y MTC) se suben en VALIDATION; el resto, en PENDING_DELIVERY.
-    const isStep2 = isStep2EvidenceZone(command.zone);
-    const allowedStatus = isStep2 ? 'VALIDATION' : 'PENDING_DELIVERY';
-    if (rental.status !== allowedStatus) {
+    // Evidencias de paso 2 (ALCOHOL_TEST, MTC) en VALIDATION; paso 3 (BIOMETRIC_SHEET, RENIEC_RECORD) en NOTARY_EVALUATION/CONTRACTING; resto en PENDING_DELIVERY.
+    const allowedStatuses = allowedEvidenceStatusesForZone(command.zone);
+    if (!allowedStatuses.includes(rental.status)) {
       throw new RentalStateConflictError('registrar evidencia de entrega en', rental.status);
     }
 
@@ -63,8 +73,8 @@ export class RecordEvidenceHandler {
       return existing;
     }
 
-    // Punto 8: los videos de paso 2 (alcoholímetro) no consumen el tope de carrocería/interior.
-    if (command.type === 'VIDEO' && !isStep2) {
+    // Punto 8 / T1: evidencias ajenas al checklist de entrega (paso 2 y paso 3) no consumen el tope de 3 videos.
+    if (command.type === 'VIDEO' && !isNonChecklistEvidenceZone(command.zone)) {
       const counts = await this.evidence.countByType(command.rentalId, scope);
       if (counts.videos >= MAX_EVIDENCE_VIDEOS) {
         throw new EvidenceVideoLimitReachedError();

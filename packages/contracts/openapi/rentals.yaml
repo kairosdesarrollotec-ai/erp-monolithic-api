@@ -1,8 +1,14 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Rentals API
-  version: 1.17.0
+  version: 1.18.0
   description: >
+    1.18.0 - Ola 2 adjuntos obligatorios del paso 3 (1-dic-2026):
+    Nuevas zonas de evidencia BIOMETRIC_SHEET (hoja del biométrico de notaría) y RENIEC_RECORD (constancia de verificación
+    RENIEC sin notaría), admitidas en NOTARY_EVALUATION y CONTRACTING (solo PDF o imagen, máximo 12 MB, excluidas de los
+    conteos del checklist de entrega). Evaluación notarial con modalidades NOTARY / RENIEC (campo transitoriamente opcional
+    identityMode), campos opcionales de registro RENIEC y errores 422 BIOMETRIC_SHEET_REQUIRED, RENIEC_RECORD_REQUIRED y
+    PROHIBITED_VEHICLE_NOTARY_EXEMPTION.
     1.17.0 - Especificación — Duodécima tanda: Bloque E (Expediente digital del alquiler).
     Nuevo endpoint GET /rentals/{id}/file con la vista consolidada completa: datos del alquiler,
     cliente y requisitos, verificaciones (RENIEC, MTC, biométrico notaría, alcoholímetro), contrato,
@@ -399,7 +405,7 @@ paths:
                   rental: { $ref: '#/components/schemas/RentalResponse' }
                   evaluation:
                     type: object
-                    required: [result, policyVersion, reason, requiresApproval, previousRentalsCount, biometricVerified, vehicleThirdPathEligible, depositMultiplier, requiredGuarantee]
+                    required: [result, policyVersion, reason, requiresApproval, previousRentalsCount, biometricVerified, identityMode, vehicleThirdPathEligible, depositMultiplier, requiredGuarantee]
                     properties:
                       result: { $ref: '#/components/schemas/NotaryResult' }
                       policyVersion: { type: integer }
@@ -409,6 +415,7 @@ paths:
                       requiresResponsibilityDocument: { type: boolean, description: 'Tercera via: se firma el documento de responsabilidad (RESPONSIBILITY_DOCUMENT) y no se duplica la garantia.' }
                       previousRentalsCount: { type: integer, description: 'Alquileres previos CERRADOS del cliente; cliente antiguo = mas de 2.' }
                       biometricVerified: { type: boolean }
+                      identityMode: { $ref: '#/components/schemas/IdentityMode' }
                       vehicleThirdPathEligible: { type: boolean }
                       depositMultiplier: { type: integer, enum: [1, 2] }
                       requiredGuarantee:
@@ -417,11 +424,11 @@ paths:
         '401':
           description: Token de autenticación ausente o inválido
         '403':
-          description: No autorizado para el contexto o rol insuficiente
+          description: No autorizado para el contexto, rol insuficiente o RENIEC_EXCEPTION_FORBIDDEN (solo Gerencia puede exceptuar RENIEC)
         '409':
-          description: Estado incompatible (debe estar en NOTARY_EVALUATION)
+          description: Estado incompatible (debe estar en NOTARY_EVALUATION o CONTRACTING)
         '422':
-          description: BIOMETRIC_VERIFICATION_REQUIRED o IDENTITY_VERIFICATION_REQUIRED (RENIEC)
+          description: BIOMETRIC_VERIFICATION_REQUIRED (NOTARY sin biometricVerified), BIOMETRIC_SHEET_REQUIRED (NOTARY sin evidencia BIOMETRIC_SHEET), PROHIBITED_VEHICLE_NOTARY_EXEMPTION (RENIEC en Hilux/Colorado/Verna/Yaris), IDENTITY_VERIFICATION_REQUIRED (RENIEC sin reniecVerified ni excepción), RENIEC_RECORD_REQUIRED (RENIEC sin evidencia RENIEC_RECORD)
         '412':
           description: Versión no coincide (If-Match)
         '428':
@@ -945,6 +952,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EvidenceUploadSessionResponse' }
+        '400':
+          description: INVALID_STEP3_EVIDENCE_TYPE (BIOMETRIC_SHEET y RENIEC_RECORD solo admiten PHOTO con PDF o imagen, no VIDEO)
         '401':
           description: Token de autenticación ausente o inválido
         '403':
@@ -952,11 +961,11 @@ paths:
         '404':
           description: Alquiler no encontrado
         '409':
-          description: RENTAL_STATE_CONFLICT (debe estar en PENDING_DELIVERY)
+          description: RENTAL_STATE_CONFLICT (ALCOHOL_TEST/MTC en VALIDATION; BIOMETRIC_SHEET/RENIEC_RECORD en NOTARY_EVALUATION o CONTRACTING; resto en PENDING_DELIVERY)
         '413':
-          description: contentLength supera el máximo permitido (12 MB foto / 200 MB video)
+          description: contentLength supera el máximo permitido (12 MB foto/adjunto paso 3 / 200 MB video)
         '422':
-          description: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos de carrocería/cabina/accesorios; no cuenta ALCOHOL_TEST)
+          description: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos de carrocería/cabina/accesorios; no cuenta ALCOHOL_TEST ni paso 3)
 
   /rentals/{id}/evidence:
     post:
@@ -1339,15 +1348,36 @@ components:
         mtcVerified: { type: boolean, default: false, description: 'Confirmacion manual de MTC (obligatoria para continuar con FAVORABLE; no admite excepcion). A-02.' }
         reniecExceptionReason: { type: string, minLength: 5, description: 'Excepcion de RENIEC autorizada por Gerencia, con motivo. Otro rol -> 403 RENIEC_EXCEPTION_FORBIDDEN.' }
 
+    IdentityMode:
+      type: string
+      enum: [NOTARY, RENIEC]
+      description: Modalidad de verificacion de identidad del paso 3 (NOTARY = con notaria + hoja BIOMETRIC_SHEET; RENIEC = sin notaria + constancia RENIEC_RECORD).
+
+    ReniecResult:
+      type: string
+      enum: [FAVORABLE, APP_FALLO_CON_ANTECEDENTES, OBSERVADO]
+      description: Resultado del registro de verificacion RENIEC sin notaria (opcional en esta entrega).
+
     EvaluateNotaryRequest:
       type: object
       required: [companyId, branchId]
       properties:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid }
-        biometricVerified: { type: boolean, default: false, description: 'Casilla que marca el personal tras la verificacion biometrica; se audita con quien la marco (DEC-ALQ-THIRDPATH-001). OBLIGATORIA para evaluar (A-01): sin ella 422 BIOMETRIC_VERIFICATION_REQUIRED.' }
-        reniecVerified: { type: boolean, default: false, description: 'Confirmacion manual de RENIEC (obligatoria para continuar salvo excepcion de Gerencia). Tarea 2.' }
-        reniecExceptionReason: { type: string, description: 'Excepcion de RENIEC autorizada por Gerencia, con motivo. Otro rol -> 403 RENIEC_EXCEPTION_FORBIDDEN.' }
+        identityMode:
+          allOf: [{ $ref: '#/components/schemas/IdentityMode' }]
+          description: >
+            Modalidad de verificacion de identidad (NOTARY | RENIEC). Campo TRANSITORIAMENTE opcional mientras la web se actualiza:
+            si se omite, biometricVerified=true infiere NOTARY y reniecVerified/reniecExceptionReason infiere RENIEC. Pasara a obligatorio
+            una vez desplegada la web.
+        biometricVerified: { type: boolean, default: false, description: 'Casilla que marca el personal tras la verificacion biometrica de notaria; obligatoria en modalidad NOTARY (422 BIOMETRIC_VERIFICATION_REQUIRED) junto con evidencia BIOMETRIC_SHEET (422 BIOMETRIC_SHEET_REQUIRED).' }
+        reniecVerified: { type: boolean, default: false, description: 'Confirmacion de verificacion RENIEC en modalidad RENIEC (obligatoria salvo excepcion de Gerencia, siempre acompanada de evidencia RENIEC_RECORD).' }
+        reniecExceptionReason: { type: string, maxLength: 500, description: 'Motivo de excepcion de RENIEC autorizada por Gerencia (app caida / revision de antecedentes). Otro rol -> 403 RENIEC_EXCEPTION_FORBIDDEN. No habilita tercera via (va a MANUAL_REVIEW) y exige igualmente evidencia RENIEC_RECORD.' }
+        reniecVerifierName: { type: string, maxLength: 150, description: 'Opcional. Nombre de quien realizo la verificacion RENIEC sin notaria (ej. Jose Pariona).' }
+        reniecResult:
+          allOf: [{ $ref: '#/components/schemas/ReniecResult' }]
+          description: 'Opcional. Resultado de la verificacion RENIEC sin notaria.'
+        backgroundCheckReviewed: { type: boolean, description: 'Opcional. Indica si se revisaron antecedentes en verificacion sin notaria.' }
 
     RequiredGuarantee:
       type: object
@@ -1572,8 +1602,8 @@ components:
 
     RentalEvidenceZone:
       type: string
-      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST, MTC, FUEL_LEVEL, ODOMETER]
-      description: ALCOHOL_TEST = foto/video de la prueba de alcoholímetro; MTC = captura o PDF de récord MTC; FUEL_LEVEL/ODOMETER = fotos obligatorias del registro de combustible (RNC, T7).
+      enum: [FRONTAL, LATERAL_IZQUIERDO, LATERAL_DERECHO, POSTERIOR, INTERIOR, ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER]
+      description: ALCOHOL_TEST = foto/video de la prueba de alcoholímetro (VALIDATION); MTC = captura o PDF de récord MTC (VALIDATION); BIOMETRIC_SHEET = hoja del biométrico entregada por notaría (NOTARY_EVALUATION o CONTRACTING, solo PDF/imagen <= 12 MB); RENIEC_RECORD = constancia de verificación RENIEC sin notaría (NOTARY_EVALUATION o CONTRACTING, solo PDF/imagen <= 12 MB); FUEL_LEVEL/ODOMETER = fotos obligatorias del registro de combustible (RNC, T7). Las zonas de paso 2 y paso 3 no cuentan para las 35 fotos ni los 3 videos del checklist de entrega.
 
     RequestEvidenceUploadSessionRequest:
       type: object
@@ -1709,6 +1739,19 @@ components:
         biometricVerifiedBy: { type: string, nullable: true }
         previousRentalsCount: { type: integer, nullable: true }
         pendingApproval: { type: boolean, description: 'true = falta aprobacion de Gerencia (THIRD_PATH_ELIGIBLE / MANUAL_REVIEW sin approvedBy)' }
+        identityMode:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/IdentityMode' }]
+        reniecVerified: { type: boolean, nullable: true }
+        reniecVerifiedBy: { type: string, nullable: true }
+        reniecVerifiedAt: { type: string, format: date-time, nullable: true }
+        reniecExceptionReason: { type: string, nullable: true }
+        reniecExceptionApprovedBy: { type: string, nullable: true }
+        reniecVerifierName: { type: string, nullable: true }
+        reniecResult:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/ReniecResult' }]
+        backgroundCheckReviewed: { type: boolean, nullable: true }
 
     RentalContractResponse:
       type: object
@@ -2325,6 +2368,18 @@ components:
                 verifiedBy:
                   type: string
                   nullable: true
+                identityMode:
+                  nullable: true
+                  allOf: [{ $ref: '#/components/schemas/IdentityMode' }]
+                verifierName:
+                  type: string
+                  nullable: true
+                result:
+                  nullable: true
+                  allOf: [{ $ref: '#/components/schemas/ReniecResult' }]
+                backgroundCheckReviewed:
+                  type: boolean
+                  nullable: true
             mtc:
               type: object
               description: Validación MTC/Récord de conductor. Excluida de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL); fija en NOT_APPLICABLE sin datos, no cuenta en la completitud.
@@ -2536,6 +2591,14 @@ components:
             reason: { type: string, nullable: true }
             verifiedAt: { type: string, format: date-time, nullable: true }
             verifiedBy: { type: string, nullable: true }
+            identityMode:
+              nullable: true
+              allOf: [{ $ref: '#/components/schemas/IdentityMode' }]
+            verifierName: { type: string, nullable: true }
+            result:
+              nullable: true
+              allOf: [{ $ref: '#/components/schemas/ReniecResult' }]
+            backgroundCheckReviewed: { type: boolean, nullable: true }
 
     TimelineItemResponse:
       type: object

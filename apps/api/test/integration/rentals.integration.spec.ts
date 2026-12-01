@@ -259,6 +259,14 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
     expect(alcoholed.alcoholTestResult).toBe('FAVORABLE');
 
     // 4. Evaluar notaría (cliente sin alquileres previos → MANDATORY → CONTRACTING automático)
+    await evidenceRepository.record({
+      rentalId,
+      scope: { organizationId: org, operatingCompanyId: company, branchId: branch },
+      type: 'PHOTO',
+      zone: 'BIOMETRIC_SHEET',
+      objectUrl: 'https://storage.googleapis.com/kairos-test/biometric-sheet.pdf',
+      uploadedBy: UID,
+    });
     const evaluateHandler = new EvaluateNotaryHandler(
       rentalRepo,
       workContext,
@@ -266,9 +274,10 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
       txManager,
       audit,
       outbox,
+      evidenceRepository,
     );
     const evaluated = await evaluateHandler.execute(
-      new EvaluateNotaryCommand(rentalId, UID, company, branch, alcoholed.version, true, true),
+      new EvaluateNotaryCommand(rentalId, UID, company, branch, alcoholed.version, true, false, undefined, 'NOTARY'),
     );
 
     let contractingRental = evaluated.rental;

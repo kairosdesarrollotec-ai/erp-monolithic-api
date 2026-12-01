@@ -352,6 +352,28 @@ export class MtcAttachmentRequiredError extends DomainUnprocessableError {
   }
 }
 
+/** T2/T3 (1-dic-2026): hoja del biométrico entregada por notaría obligatoria en paso 3 (modalidad NOTARY). */
+export class BiometricSheetRequiredError extends DomainUnprocessableError {
+  readonly code = 'BIOMETRIC_SHEET_REQUIRED';
+
+  constructor() {
+    super(
+      'La hoja del biométrico de notaría (zona BIOMETRIC_SHEET, PDF o imagen) es obligatoria para evaluar con notaría.',
+    );
+  }
+}
+
+/** T2/T3 (1-dic-2026): constancia de verificación RENIEC obligatoria en paso 3 (modalidad RENIEC, con o sin excepción). */
+export class ReniecRecordRequiredError extends DomainUnprocessableError {
+  readonly code = 'RENIEC_RECORD_REQUIRED';
+
+  constructor() {
+    super(
+      'La constancia de verificación RENIEC (zona RENIEC_RECORD, PDF o imagen) es obligatoria para evaluar sin notaría.',
+    );
+  }
+}
+
 /** DEC-ALQ-DRIVERRATE-002 (Respuestas 2026-10-20 #2): sin tarifa digitada no termina el proceso de alquiler. */
 export class CompanyDriverRateRequiredError extends DomainUnprocessableError {
   readonly code = 'COMPANY_DRIVER_RATE_REQUIRED';

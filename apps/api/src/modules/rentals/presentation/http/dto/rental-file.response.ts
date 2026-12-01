@@ -83,6 +83,10 @@ export interface RentalFileResponse {
       reason: string | null;
       verifiedAt?: string | null;
       verifiedBy?: string | null;
+      identityMode?: string | null;
+      verifierName?: string | null;
+      result?: string | null;
+      backgroundCheckReviewed?: boolean | null;
     };
     mtc: { status: 'NOT_APPLICABLE'; reason: string };
     notaryBiometric: {
@@ -177,6 +181,10 @@ export interface RentalFileResponse {
     reason: string | null;
     verifiedAt?: string | null;
     verifiedBy?: string | null;
+    identityMode?: string | null;
+    verifierName?: string | null;
+    result?: string | null;
+    backgroundCheckReviewed?: boolean | null;
   };
   signedLinksLimited?: boolean;
 }

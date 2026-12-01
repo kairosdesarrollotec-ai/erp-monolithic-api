@@ -86,6 +86,17 @@ export function toRentalResponse(
           pendingApproval:
             (record.notaryEvaluation.result === 'THIRD_PATH_ELIGIBLE' || record.notaryEvaluation.result === 'MANUAL_REVIEW') &&
             !record.notaryEvaluation.approvedBy,
+          identityMode: record.notaryEvaluation.identityMode ?? null,
+          reniecVerified: record.notaryEvaluation.reniecVerified ?? null,
+          reniecVerifiedBy: record.notaryEvaluation.reniecVerifiedBy ?? null,
+          reniecVerifiedAt: record.notaryEvaluation.reniecVerifiedAt
+            ? record.notaryEvaluation.reniecVerifiedAt.toISOString()
+            : null,
+          reniecExceptionReason: record.notaryEvaluation.reniecExceptionReason ?? null,
+          reniecExceptionApprovedBy: record.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+          reniecVerifierName: record.notaryEvaluation.reniecVerifierName ?? null,
+          reniecResult: record.notaryEvaluation.reniecResult ?? null,
+          backgroundCheckReviewed: record.notaryEvaluation.backgroundCheckReviewed ?? null,
         }
       : null,
     contract: record.contract

@@ -542,4 +542,70 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
       }),
     );
   });
+
+  it('excluye adjuntos de paso 2 y 3 (MTC, BIOMETRIC_SHEET, RENIEC_RECORD) de los conteos de entrega en closedFilesCompleteness100', async () => {
+    const { prisma, workContext, matrixAuth } = mocks();
+    matrixAuth.isAllowed.mockResolvedValue(true);
+    prisma.rentalContract.count.mockResolvedValue(1);
+
+    // 34 fotos de entrega + 3 adjuntos de pasos 2/3 -> NO debe alcanzar las 35 fotos requeridas
+    const deliveryPhotos = Array.from({ length: 34 }, (_, i) => ({ type: 'PHOTO', zone: 'FRONTAL', objectUrl: `url-photo-${i}` }));
+    const nonChecklist = [
+      { type: 'PHOTO', zone: 'MTC', objectUrl: 'url-mtc' },
+      { type: 'PHOTO', zone: 'BIOMETRIC_SHEET', objectUrl: 'url-bio' },
+      { type: 'PHOTO', zone: 'RENIEC_RECORD', objectUrl: 'url-reniec' },
+    ];
+    const deliveryVideos = Array.from({ length: 3 }, (_, i) => ({ type: 'VIDEO', zone: 'INTERIOR', objectUrl: `url-video-${i}` }));
+    const returnPhotos = Array.from({ length: 35 }, (_, i) => ({ type: 'PHOTO', zone: 'FRONTAL', objectUrl: `url-ret-photo-${i}` }));
+    const returnVideos = Array.from({ length: 3 }, (_, i) => ({ type: 'VIDEO', zone: 'INTERIOR', objectUrl: `url-ret-video-${i}` }));
+
+    prisma.rental.findMany.mockResolvedValue([
+      {
+        id: 'rent-34-plus-mtc',
+        status: 'CLOSED',
+        alcoholTestResult: 'FAVORABLE',
+        reservationId: null,
+        notaryEvaluation: null,
+        contract: { status: 'SIGNED', depositRequired: true },
+        customer: { nationality: 'PERUANO', documentType: 'DNI', countryEntryDate: null },
+        reservation: null,
+        deposit: {
+          originalAmount: 1000,
+          reservationCreditAmount: 0,
+          paymentAmount: 1000,
+          paymentVoucherDocumentId: 'doc-voucher',
+          status: 'RETURNED',
+        },
+        documents: [
+          { id: 'doc-id', documentType: 'ID_DOCUMENT', objectUrl: 'url-id' },
+          { id: 'doc-lic', documentType: 'LICENSE', objectUrl: 'url-license' },
+          { id: 'doc-addr', documentType: 'PROOF_OF_ADDRESS', objectUrl: 'url-addr' },
+          { id: 'doc-voucher', documentType: 'PAYMENT_VOUCHER', objectUrl: 'url-voucher' },
+        ],
+        evidence: [...deliveryPhotos, ...nonChecklist, ...deliveryVideos],
+        rentalReturn: {
+          status: 'CERRADA',
+          inspectedAt: new Date('2026-10-03T11:00:00Z'),
+          closedAt: new Date('2026-10-03T12:00:00Z'),
+          finalSettlementAmount: 0,
+          evidences: [...returnPhotos, ...returnVideos],
+        },
+        incidents: [],
+      },
+    ]);
+
+    prisma.rentalReturn.findMany.mockResolvedValue([]);
+    prisma.reservation.findMany.mockResolvedValue([]);
+    prisma.rentalDeposit.findMany.mockResolvedValue([]);
+    prisma.reservationResolution.findMany.mockResolvedValue([]);
+
+    const handler = new GetRoleIndicatorsHandler(workContext as any, matrixAuth as any, prisma as any);
+    const { dateFrom, dateTo } = resolveReportPeriod({ dateFrom: '2026-10-01', dateTo: '2026-10-10' });
+    const res = await handler.execute(
+      new GetRoleIndicatorsQuery('uid-1', 'comp-1', 'branch-1', dateFrom, dateTo, 'ADMINISTRATIVE'),
+    );
+
+    expect(res.indicators.administrative!.totalClosedRentals).toBe(1);
+    expect(res.indicators.administrative!.closedFilesCompleteness100).toBe(0);
+  });
 });

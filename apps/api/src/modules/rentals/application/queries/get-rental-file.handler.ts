@@ -4,7 +4,10 @@ import { WorkContextAuthorizationService } from '../../../users/application/serv
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { REQUIRED_RETURN_PHOTOS, REQUIRED_RETURN_VIDEOS } from '../../../returns/domain/return-evidence-requirements';
-import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../domain/alcohol-test-result';
+import {
+  isNonChecklistEvidenceZone,
+  RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE,
+} from '../../domain/alcohol-test-result';
 import { formatRentalCode } from '../../domain/rental-code.helper';
 import { resolveNationality } from '../../domain/required-documents';
 import {
@@ -151,6 +154,7 @@ export class GetRentalFileHandler {
         notaryEvaluation: {
           select: {
             result: true,
+            identityMode: true,
             biometricVerified: true,
             biometricVerifiedBy: true,
             reniecVerified: true,
@@ -158,6 +162,9 @@ export class GetRentalFileHandler {
             reniecVerifiedBy: true,
             reniecExceptionReason: true,
             reniecExceptionApprovedBy: true,
+            reniecVerifierName: true,
+            reniecResult: true,
+            backgroundCheckReviewed: true,
           },
         },
         deposit: {
@@ -284,8 +291,8 @@ export class GetRentalFileHandler {
         : Promise.resolve(null),
     ]);
 
-    // --- Evidencia (el alcolimetro no cuenta en las 35 fotos del checklist, igual que complete-delivery) ---------------
-    const checklistEvidence = rental.evidence.filter((e) => !(e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE));
+    // --- Evidencia (paso 2 y paso 3 no cuentan en las 35 fotos / 3 videos del checklist, igual que complete-delivery) --
+    const checklistEvidence = rental.evidence.filter((e) => !isNonChecklistEvidenceZone(e.zone));
     const deliveryCounts = {
       photos: checklistEvidence.filter((e) => e.type === 'PHOTO').length,
       videos: checklistEvidence.filter((e) => e.type === 'VIDEO').length,
@@ -508,6 +515,10 @@ export class GetRentalFileHandler {
               reason: 'Verificado en evaluación notarial',
               verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
               verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
+              identityMode: rental.notaryEvaluation.identityMode ?? null,
+              verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+              result: rental.notaryEvaluation.reniecResult ?? null,
+              backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
             }
           : rental.notaryEvaluation?.reniecExceptionReason
           ? {
@@ -515,12 +526,23 @@ export class GetRentalFileHandler {
               reason: rental.notaryEvaluation.reniecExceptionReason,
               verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
               verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+              identityMode: rental.notaryEvaluation.identityMode ?? null,
+              verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+              result: rental.notaryEvaluation.reniecResult ?? null,
+              backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
             }
           : {
               status: 'NOT_APPLICABLE',
-              reason: 'Pendiente de evaluación notarial',
+              reason:
+                rental.notaryEvaluation?.identityMode === 'NOTARY'
+                  ? 'Verificado con notaría'
+                  : 'Pendiente de evaluación notarial',
               verifiedAt: null,
               verifiedBy: null,
+              identityMode: rental.notaryEvaluation?.identityMode ?? null,
+              verifierName: null,
+              result: null,
+              backgroundCheckReviewed: null,
             },
         mtc: { status: 'NOT_APPLICABLE', reason: 'Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)' },
         notaryBiometric: {
@@ -619,8 +641,8 @@ export class GetRentalFileHandler {
         contract: rental.contractRequiresRecheck ?? false,
       },
       videoCounts: {
-        alcoholTest: rental.evidence.filter((e) => e.type === 'VIDEO' && e.zone === 'ALCOHOL_TEST').length,
-        bodyworkAndCabin: rental.evidence.filter((e) => e.type === 'VIDEO' && e.zone !== 'ALCOHOL_TEST').length,
+        alcoholTest: rental.evidence.filter((e) => e.type === 'VIDEO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE).length,
+        bodyworkAndCabin: rental.evidence.filter((e) => e.type === 'VIDEO' && !isNonChecklistEvidenceZone(e.zone)).length,
         totalVideos: rental.evidence.filter((e) => e.type === 'VIDEO').length,
       },
       reniecVerification: rental.notaryEvaluation?.reniecVerified
@@ -629,6 +651,10 @@ export class GetRentalFileHandler {
             reason: 'Verificado en evaluación notarial',
             verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
             verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
+            identityMode: rental.notaryEvaluation.identityMode ?? null,
+            verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+            result: rental.notaryEvaluation.reniecResult ?? null,
+            backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
           }
         : rental.notaryEvaluation?.reniecExceptionReason
         ? {
@@ -636,12 +662,23 @@ export class GetRentalFileHandler {
             reason: rental.notaryEvaluation.reniecExceptionReason,
             verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
             verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+            identityMode: rental.notaryEvaluation.identityMode ?? null,
+            verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+            result: rental.notaryEvaluation.reniecResult ?? null,
+            backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
           }
         : {
             status: 'NOT_APPLICABLE',
-            reason: 'Pendiente de evaluación notarial',
+            reason:
+              rental.notaryEvaluation?.identityMode === 'NOTARY'
+                ? 'Verificado con notaría'
+                : 'Pendiente de evaluación notarial',
             verifiedAt: null,
             verifiedBy: null,
+            identityMode: rental.notaryEvaluation?.identityMode ?? null,
+            verifierName: null,
+            result: null,
+            backgroundCheckReviewed: null,
           },
       ...(signedLinksLimited ? { signedLinksLimited: true } : {}),
     };
