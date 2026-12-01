@@ -243,9 +243,17 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
       ),
     );
 
-    const evalHandler = new EvaluateNotaryHandler(rentalRepo, workContext, matrixAuth, txManager, audit, outbox);
+    await evidenceRepo.record({
+      rentalId: created.id,
+      scope: { organizationId: org, operatingCompanyId: company, branchId: branch },
+      type: 'PHOTO',
+      zone: 'BIOMETRIC_SHEET',
+      objectUrl: 'https://storage.googleapis.com/kairos-test/biometric-sheet-ola2.pdf',
+      uploadedBy: UID,
+    });
+    const evalHandler = new EvaluateNotaryHandler(rentalRepo, workContext, matrixAuth, txManager, audit, outbox, evidenceRepo);
     const evaluated = await evalHandler.execute(
-      new EvaluateNotaryCommand(created.id, UID, company, branch, alcoholed.version, true, true),
+      new EvaluateNotaryCommand(created.id, UID, company, branch, alcoholed.version, true, false, undefined, 'NOTARY'),
     );
 
     return evaluated.rental;
@@ -632,9 +640,17 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
       expect(formalized.status).toBe('PENDING_DELIVERY');
 
       // Intentar re-evaluar notaría directamente
-      const evalHandler = new EvaluateNotaryHandler(rentalRepo, workContext, matrixAuth, txManager, audit, new PrismaOutboxEventRepository(ps));
+      const evalHandler = new EvaluateNotaryHandler(
+        rentalRepo,
+        workContext,
+        matrixAuth,
+        txManager,
+        audit,
+        new PrismaOutboxEventRepository(ps),
+        new PrismaRentalEvidenceRepository(ps),
+      );
       await expect(
-        evalHandler.execute(new EvaluateNotaryCommand(rental.id, UID, company, branch, formalized.version, true, true)),
+        evalHandler.execute(new EvaluateNotaryCommand(rental.id, UID, company, branch, formalized.version, true, false, undefined, 'NOTARY')),
       ).rejects.toThrow(RentalStateConflictError);
     });
 
