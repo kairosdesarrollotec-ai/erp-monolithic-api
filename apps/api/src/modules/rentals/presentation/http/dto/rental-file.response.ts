@@ -5,6 +5,8 @@
  */
 export type RentalFileItemStatus = 'PRESENT' | 'MISSING' | 'NOT_APPLICABLE';
 
+export type NotaryBiometricStatus = 'NOT_APPLICABLE' | 'PENDING' | 'CONFORME' | 'NO_CONFORME';
+
 import type { RentalContractLifecycleStatus } from './rental.response';
 
 export interface RentalFileRequirementResponse {
@@ -25,7 +27,20 @@ export interface RentalFileInspectionResponse {
   fuelLevelLines: number | null;
   photoCount: number;
   videoCount: number;
+  checklistPhotoCount?: number;
+  checklistVideoCount?: number;
+  otherEvidenceCount?: Record<string, number>;
   evidenceUrls: string[];
+}
+
+export interface RentalFileRentPaymentResponse {
+  amount: number;
+  currency: string;
+  method: string;
+  paidAt: string;
+  operationNumber: string | null;
+  voucherEvidenceId: string | null;
+  voucherUrl: string | null;
 }
 
 export interface RentalFileResponse {
@@ -35,6 +50,21 @@ export interface RentalFileResponse {
   status: string;
   companyId: string;
   branchId: string;
+  createdBy: string | null;
+  createdByName: string | null;
+  verifiedAt: string | null;
+  verifiedById: string | null;
+  verifiedByName: string | null;
+  reniecVerifiedById: string | null;
+  reniecVerifiedByName: string | null;
+  alcoholTestedAt: string | null;
+  alcoholTestedById: string | null;
+  alcoholTestedByName: string | null;
+  notaryBiometricStatus: NotaryBiometricStatus;
+  rentPayment: RentalFileRentPaymentResponse | null;
+  checklistPhotoCount: number;
+  checklistVideoCount: number;
+  otherEvidenceCount: Record<string, number>;
   client: {
     id: string;
     name: string;
@@ -85,24 +115,38 @@ export interface RentalFileResponse {
       reason: string | null;
       verifiedAt?: string | null;
       verifiedBy?: string | null;
+      verifiedById?: string | null;
+      verifiedByName?: string | null;
       identityMode?: string | null;
       verifierName?: string | null;
       result?: string | null;
       backgroundCheckReviewed?: boolean | null;
+      documentUrl?: string | null;
     };
-    mtc: { status: 'NOT_APPLICABLE'; reason: string };
+    mtc: {
+      status: 'PRESENT' | 'NOT_APPLICABLE';
+      reason: string;
+      documentUrl?: string | null;
+    };
     notaryBiometric: {
+      status: NotaryBiometricStatus;
       verified: boolean;
       verifiedAt: string | null;
       verifiedBy: string | null;
+      verifiedById?: string | null;
+      verifiedByName?: string | null;
       transactionId: string | null;
+      documentUrl?: string | null;
     };
     alcoholTest: {
       performed: boolean;
       result: string | null;
       testedAt: string | null;
       testedBy: string | null;
+      testedById?: string | null;
+      testedByName?: string | null;
       photoUrl: string | null;
+      videoUrl?: string | null;
       notes: string | null;
     };
   };
@@ -189,10 +233,13 @@ export interface RentalFileResponse {
     reason: string | null;
     verifiedAt?: string | null;
     verifiedBy?: string | null;
+    verifiedById?: string | null;
+    verifiedByName?: string | null;
     identityMode?: string | null;
     verifierName?: string | null;
     result?: string | null;
     backgroundCheckReviewed?: boolean | null;
+    documentUrl?: string | null;
   };
   contractNumber: string | null;
   contractStatus: RentalContractLifecycleStatus;

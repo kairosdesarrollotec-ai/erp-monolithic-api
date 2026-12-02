@@ -1,8 +1,15 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Rentals API
-  version: 1.19.0
+  version: 1.20.0
   description: >
+    1.20.0 - API-1 Fixes de pruebas develop + T2 (2-dic-2026):
+    A1: Tope estricto de 35 fotos y 3 videos de checklist en servidor (422 CHECKLIST_PHOTO_LIMIT_EXCEEDED y CHECKLIST_VIDEO_LIMIT_EXCEEDED;
+    zonas excluidas ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER).
+    A3: Expediente GET /rentals/{id}/file completo con nombres legibles por empresa (createdByName, verifiedByName, reniecVerifiedByName,
+    alcoholTestedByName), alcoholTestedAt, verifiedAt, rentPayment real desde rental_payments, notaryBiometricStatus
+    (NOT_APPLICABLE | PENDING | CONFORME | NO_CONFORME) y conteos separados (checklistPhotoCount, checklistVideoCount, otherEvidenceCount).
+    A4: Firma de URLs de lectura para adjuntos de paso 2/3 incluyendo enlaces gs:// sin exponer el bucket.
     1.19.0 - Cierre Ola 2 del API (1-dic-2026):
     T1: Expone contractNumber, contractStatus (DRAFT | ISSUED | VOIDED), contractVoidedAt, contractVoidReason,
     contractPrintCount y contractLastPrintedAt en GET /rentals, GET /rentals/{id} y GET /rentals/{id}/file; formato
@@ -2643,6 +2650,8 @@ components:
             reason: { type: string, nullable: true }
             verifiedAt: { type: string, format: date-time, nullable: true }
             verifiedBy: { type: string, nullable: true }
+            verifiedById: { type: string, nullable: true }
+            verifiedByName: { type: string, nullable: true }
             identityMode:
               nullable: true
               allOf: [{ $ref: '#/components/schemas/IdentityMode' }]
@@ -2651,6 +2660,27 @@ components:
               nullable: true
               allOf: [{ $ref: '#/components/schemas/ReniecResult' }]
             backgroundCheckReviewed: { type: boolean, nullable: true }
+            documentUrl: { type: string, format: uri, nullable: true }
+        createdBy: { type: string, nullable: true }
+        createdByName: { type: string, nullable: true }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+        verifiedById: { type: string, nullable: true }
+        verifiedByName: { type: string, nullable: true }
+        reniecVerifiedById: { type: string, nullable: true }
+        reniecVerifiedByName: { type: string, nullable: true }
+        alcoholTestedAt: { type: string, format: date-time, nullable: true }
+        alcoholTestedById: { type: string, nullable: true }
+        alcoholTestedByName: { type: string, nullable: true }
+        notaryBiometricStatus:
+          $ref: '#/components/schemas/NotaryBiometricStatus'
+        rentPayment:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/RentalFileRentPaymentResponse' }]
+        checklistPhotoCount: { type: integer, minimum: 0 }
+        checklistVideoCount: { type: integer, minimum: 0 }
+        otherEvidenceCount:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
         contractNumber:
           type: string
           nullable: true
@@ -2673,6 +2703,23 @@ components:
           type: string
           format: date-time
           nullable: true
+
+    NotaryBiometricStatus:
+      type: string
+      enum: [NOT_APPLICABLE, PENDING, CONFORME, NO_CONFORME]
+      description: Estado legible de biometría notarial en el expediente (NOT_APPLICABLE en modalidad RENIEC).
+
+    RentalFileRentPaymentResponse:
+      type: object
+      required: [amount, currency, method, paidAt, operationNumber, voucherEvidenceId, voucherUrl]
+      properties:
+        amount: { type: number, format: float }
+        currency: { type: string, example: PEN }
+        method: { type: string, example: EFECTIVO }
+        paidAt: { type: string, format: date-time }
+        operationNumber: { type: string, nullable: true }
+        voucherEvidenceId: { type: string, format: uuid, nullable: true }
+        voucherUrl: { type: string, format: uri, nullable: true }
 
     TimelineItemResponse:
       type: object

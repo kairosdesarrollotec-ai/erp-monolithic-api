@@ -280,11 +280,19 @@ export interface CompletenessInput {
   requirements: readonly FileRequirement[];
   alcoholTestResult: string | null;
   notaryResult: string | null;
+  notaryIdentityMode?: string | null;
   biometricVerified: boolean;
   contractSigned: boolean;
   /** Alquiler de origen Reserva (hay comprobante de reserva que esperar). */
   fromReservation: boolean;
   reservationVoucherPresent: boolean;
+  /** API-1 / A3: cobro de alquiler registrado en rental_payments. */
+  rentPayment?: {
+    paid: boolean;
+    amount: number;
+    method: string;
+    voucherPresent: boolean;
+  } | null;
   /** false = conductor de la empresa: no hay garantia (DEC-ALQ-COMPANY-DRIVER-004). */
   depositRequired: boolean;
   deposit: {
@@ -318,13 +326,14 @@ export function buildCompletenessItems(input: CompletenessInput): FileCompletene
     input.alcoholTestResult ? `Resultado: ${input.alcoholTestResult}` : null,
   );
 
-  // La casilla biometrica solo se exige en la tercera via notarial (DEC-ALQ-THIRDPATH-001).
-  if (input.biometricVerified) {
+  if (input.notaryIdentityMode === 'RENIEC') {
+    push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'NOT_APPLICABLE', 'Verificación realizada en modalidad RENIEC');
+  } else if (input.biometricVerified) {
     push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'PRESENT');
-  } else if (input.notaryResult === 'THIRD_PATH_ELIGIBLE') {
+  } else if (input.notaryIdentityMode === 'NOTARY' || input.notaryResult === 'THIRD_PATH_ELIGIBLE') {
     push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'MISSING');
   } else {
-    push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'NOT_APPLICABLE', 'Solo aplica en la tercera vía notarial');
+    push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'NOT_APPLICABLE', 'Solo aplica en modalidad notarial');
   }
 
   push('CONTRACT', 'Contrato firmado', input.contractSigned ? 'PRESENT' : 'MISSING');
@@ -335,13 +344,21 @@ export function buildCompletenessItems(input: CompletenessInput): FileCompletene
     push('RESERVATION_PAYMENT_VOUCHER', 'Comprobante de pago de la reserva', 'NOT_APPLICABLE', 'Alquiler directo, sin reserva');
   }
 
-  // El sistema no registra cobros del alquiler (solo reserva y garantia): se muestra sin penalizar la completitud.
-  push(
-    'RENTAL_PAYMENT_VOUCHER',
-    'Comprobante de pago del alquiler',
-    'NOT_APPLICABLE',
-    'El sistema aún no registra el cobro del alquiler (pendiente de definir con Finanzas)',
-  );
+  if (input.rentPayment?.paid) {
+    push(
+      'RENTAL_PAYMENT_VOUCHER',
+      'Comprobante de pago del alquiler',
+      'PRESENT',
+      `Cobro registrado (${input.rentPayment.method}) por ${input.rentPayment.amount.toFixed(2)}`,
+    );
+  } else {
+    push(
+      'RENTAL_PAYMENT_VOUCHER',
+      'Comprobante de pago del alquiler',
+      'NOT_APPLICABLE',
+      'Sin cobro de alquiler registrado en el expediente',
+    );
+  }
 
   // Garantia (SC-EXP-001.03: con conductor de la empresa no hay garantia -> No aplica).
   if (!input.depositRequired) {

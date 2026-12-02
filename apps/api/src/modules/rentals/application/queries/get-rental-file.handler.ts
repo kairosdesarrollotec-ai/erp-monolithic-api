@@ -7,6 +7,9 @@ import { REQUIRED_RETURN_PHOTOS, REQUIRED_RETURN_VIDEOS } from '../../../returns
 import {
   isNonChecklistEvidenceZone,
   RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE,
+  RENTAL_BIOMETRIC_SHEET_EVIDENCE_ZONE,
+  RENTAL_MTC_EVIDENCE_ZONE,
+  RENTAL_RENIEC_RECORD_EVIDENCE_ZONE,
 } from '../../domain/alcohol-test-result';
 import { formatRentalCode } from '../../domain/rental-code.helper';
 import { resolveNationality } from '../../domain/required-documents';
@@ -21,13 +24,40 @@ import {
   summarizeCompleteness,
   toNumberOrNull,
 } from '../../domain/rental-file-rules';
-import type { RentalFileResponse } from '../../presentation/http/dto/rental-file.response';
+import type { NotaryBiometricStatus, RentalFileResponse } from '../../presentation/http/dto/rental-file.response';
 import { deriveContractLifecycleStatus } from '../../presentation/http/rental.mapper';
 import { REQUIRED_DELIVERY_PHOTOS, REQUIRED_DELIVERY_VIDEOS } from '../commands/complete-delivery.handler';
 import { GetRentalFileQuery } from './get-rental-file.query';
 import { VehiclePhotoStoragePort } from '../../../fleet/application/ports/vehicle-photo-storage.port';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 
 export const MAX_SIGNED_LINKS_PER_FILE = 100;
+
+export function deriveNotaryBiometricStatus(
+  notaryEvaluation:
+    | {
+        identityMode?: string | null;
+        result?: string | null;
+        biometricVerified?: boolean | null;
+      }
+    | null
+    | undefined,
+): NotaryBiometricStatus {
+  if (!notaryEvaluation) return 'PENDING';
+  if (notaryEvaluation.identityMode === 'RENIEC') return 'NOT_APPLICABLE';
+  if (notaryEvaluation.biometricVerified) return 'CONFORME';
+  if (notaryEvaluation.identityMode === 'NOTARY') return 'NO_CONFORME';
+  if (notaryEvaluation.result === 'EXEMPT') return 'NOT_APPLICABLE';
+  return 'NO_CONFORME';
+}
+
+function countByZone(rows: ReadonlyArray<{ zone: string }>): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const row of rows) {
+    counts[row.zone] = (counts[row.zone] ?? 0) + 1;
+  }
+  return counts;
+}
 
 /** Estados en los que el vehiculo ya salio (la entrega se completo). */
 const DELIVERED_STATUSES: ReadonlySet<string> = new Set(['ACTIVE', 'EXTENSION_PENDING', 'RETURN_IN_PROGRESS', 'CLOSED']);
@@ -69,6 +99,7 @@ export class GetRentalFileHandler {
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly auditRepository: AuditEventRepositoryPort,
     @Optional() private readonly photoStorage?: VehiclePhotoStoragePort,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(query: GetRentalFileQuery): Promise<RentalFileResponse> {
@@ -108,6 +139,8 @@ export class GetRentalFileHandler {
         startAt: true,
         expectedEndAt: true,
         createdAt: true,
+        createdBy: true,
+        createdByName: true,
         alcoholTestResult: true,
         companyDriverDailyRate: true,
         reservationId: true,
@@ -164,6 +197,7 @@ export class GetRentalFileHandler {
             identityMode: true,
             biometricVerified: true,
             biometricVerifiedBy: true,
+            evaluatedAt: true,
             reniecVerified: true,
             reniecVerifiedAt: true,
             reniecVerifiedBy: true,
@@ -207,7 +241,7 @@ export class GetRentalFileHandler {
           orderBy: { createdAt: 'asc' },
         },
         evidence: {
-          select: { type: true, zone: true, objectUrl: true, uploadedAt: true },
+          select: { type: true, zone: true, objectUrl: true, uploadedBy: true, uploadedAt: true },
           orderBy: { uploadedAt: 'asc' },
         },
         rentalReturn: {
@@ -258,8 +292,8 @@ export class GetRentalFileHandler {
     const returnId = rental.rentalReturn?.id ?? null;
     const scopeWhere = { organizationId: context.organizationId, operatingCompanyId: query.companyId };
 
-    // Segunda ronda: cuatro consultas fijas en paralelo (evidencia de devolucion, aeropuerto, formatos, descuentos manuales).
-    const [returnEvidence, airportRows, operationalRecords, manualDeductions] = await Promise.all([
+    // Segunda ronda: consultas fijas en paralelo (evidencia de devolucion, aeropuerto, formatos, descuentos, cobros de alquiler y eventos de auditoria).
+    const [returnEvidence, airportRows, operationalRecords, manualDeductions, rentalPayments, rentalAuditEvents] = await Promise.all([
       returnId
         ? this.prisma.returnEvidence.findMany({
             where: { returnId, ...scopeWhere },
@@ -296,20 +330,117 @@ export class GetRentalFileHandler {
             _count: true,
           })
         : Promise.resolve(null),
+      typeof this.prisma.rentalPayment?.findMany === 'function'
+        ? this.prisma.rentalPayment.findMany({
+            where: { rentalId: rental.id, status: 'PAID' },
+            orderBy: { registeredAt: 'desc' },
+            select: {
+              id: true,
+              amount: true,
+              currency: true,
+              method: true,
+              operationNumber: true,
+              voucherDocumentId: true,
+              registeredBy: true,
+              registeredAt: true,
+            },
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.auditEvent?.findMany === 'function'
+        ? this.prisma.auditEvent.findMany({
+            where: {
+              organizationId: context.organizationId,
+              entityType: 'rental',
+              entityId: rental.id,
+              action: { in: ['DOCUMENTS_VALIDATED', 'ALCOHOL_TEST_PASSED', 'ALCOHOL_TEST_FAILED_RENTAL_CANCELLED'] },
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { action: true, actorUserId: true, createdAt: true },
+          })
+        : Promise.resolve([]),
     ]);
 
-    // --- Evidencia (paso 2 y paso 3 no cuentan en las 35 fotos / 3 videos del checklist, igual que complete-delivery) --
+    // --- Evidencia (zonas excluidas no cuentan en las 35 fotos / 3 videos del checklist, igual que complete-delivery) --
     const checklistEvidence = rental.evidence.filter((e) => !isNonChecklistEvidenceZone(e.zone));
+    const otherDeliveryEvidence = rental.evidence.filter((e) => isNonChecklistEvidenceZone(e.zone));
     const deliveryCounts = {
       photos: checklistEvidence.filter((e) => e.type === 'PHOTO').length,
       videos: checklistEvidence.filter((e) => e.type === 'VIDEO').length,
     };
+    const otherDeliveryCounts = countByZone(otherDeliveryEvidence);
     const alcoholPhoto = rental.evidence.find((e) => e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE);
-    const returnChecklist = returnEvidence.filter((e) => !(e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE));
+    const alcoholVideo = rental.evidence.find((e) => e.type === 'VIDEO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE);
+    const mtcEvidence = [...rental.evidence].reverse().find((e) => e.zone === RENTAL_MTC_EVIDENCE_ZONE);
+    const biometricSheetEvidence = [...rental.evidence].reverse().find((e) => e.zone === RENTAL_BIOMETRIC_SHEET_EVIDENCE_ZONE);
+    const reniecRecordEvidence = [...rental.evidence].reverse().find((e) => e.zone === RENTAL_RENIEC_RECORD_EVIDENCE_ZONE);
+
+    const returnChecklist = returnEvidence.filter((e) => !isNonChecklistEvidenceZone(e.zone));
+    const otherReturnEvidence = returnEvidence.filter((e) => isNonChecklistEvidenceZone(e.zone));
     const returnCounts = {
       photos: returnChecklist.filter((e) => e.type === 'PHOTO').length,
       videos: returnChecklist.filter((e) => e.type === 'VIDEO').length,
     };
+    const otherReturnCounts = countByZone(otherReturnEvidence);
+
+    // --- Eventos de auditoría y resolución de nombres por empresa (API-1 / A3) ---------------------------------------
+    const validationEvent = rentalAuditEvents.find((ev) => ev.action === 'DOCUMENTS_VALIDATED') ?? null;
+    const alcoholEvent =
+      rentalAuditEvents.find(
+        (ev) => ev.action === 'ALCOHOL_TEST_PASSED' || ev.action === 'ALCOHOL_TEST_FAILED_RENTAL_CANCELLED',
+      ) ?? null;
+
+    const createdById = rental.createdBy ?? null;
+    const verifiedById = validationEvent?.actorUserId ?? null;
+    const verifiedAt = iso(validationEvent?.createdAt);
+    const reniecVerifiedById = rental.notaryEvaluation?.reniecVerified
+      ? (rental.notaryEvaluation.reniecVerifiedBy ?? null)
+      : rental.notaryEvaluation?.reniecExceptionReason
+        ? (rental.notaryEvaluation.reniecExceptionApprovedBy ?? null)
+        : null;
+    const alcoholTestedById =
+      alcoholEvent?.actorUserId ?? alcoholVideo?.uploadedBy ?? alcoholPhoto?.uploadedBy ?? null;
+    const alcoholTestedAt = iso(
+      alcoholEvent?.createdAt ?? alcoholVideo?.uploadedAt ?? alcoholPhoto?.uploadedAt ?? null,
+    );
+    const biometricVerifiedById = rental.notaryEvaluation?.biometricVerifiedBy ?? null;
+
+    const uidsToResolve = [
+      !rental.createdByName ? createdById : null,
+      verifiedById,
+      reniecVerifiedById,
+      alcoholTestedById,
+      biometricVerifiedById,
+    ].filter((u): u is string => Boolean(u));
+
+    let actorNames = new Map<string, string>();
+    if (uidsToResolve.length > 0) {
+      if (this.nameResolver) {
+        actorNames = await this.nameResolver.resolveNames(uidsToResolve, query.companyId);
+      } else if (typeof this.prisma.employee?.findMany === 'function') {
+        const emps = await this.prisma.employee.findMany({
+          where: { firebaseUid: { in: Array.from(new Set(uidsToResolve)) }, operatingCompanyId: query.companyId },
+          select: { firebaseUid: true, fullName: true, email: true },
+        });
+        for (const emp of emps) {
+          if (emp.firebaseUid) {
+            const name = emp.fullName?.trim() || emp.email?.trim() || `Usuario ${emp.firebaseUid.slice(0, 8)}`;
+            actorNames.set(emp.firebaseUid, name);
+          }
+        }
+      }
+    }
+
+    const resolveActor = (uid: string | null): string | null => {
+      if (!uid) return null;
+      return actorNames.get(uid) ?? null;
+    };
+
+    const createdByName = rental.createdByName?.trim() || resolveActor(createdById);
+    const verifiedByName = resolveActor(verifiedById);
+    const reniecVerifiedByName = resolveActor(reniecVerifiedById);
+    const alcoholTestedByName = resolveActor(alcoholTestedById);
+    const biometricVerifiedByName = resolveActor(biometricVerifiedById);
+    const notaryBiometricStatus = deriveNotaryBiometricStatus(rental.notaryEvaluation);
 
     // --- Formatos operativos del proceso (odometro y combustible) ----------------------------------------------------
     const deliveryRecords = operationalRecords.filter((r) => r.processType === 'RENTAL');
@@ -366,7 +497,18 @@ export class GetRentalFileHandler {
     const rawReservationVoucherUrl = rental.reservation?.paymentVoucherDocumentId
       ? (rental.reservation.documents.find((d) => d.id === rental.reservation!.paymentVoucherDocumentId)?.objectUrl ?? null)
       : null;
+    const latestRentPayment = rentalPayments[0] ?? null;
+    const totalRentPaid =
+      rentalPayments.length > 0 ? roundMoney(rentalPayments.reduce((acc, p) => acc + Number(p.amount), 0)) : null;
+    const rawRentVoucherUrl = latestRentPayment?.voucherDocumentId
+      ? (rental.documents.find((d) => d.id === latestRentPayment.voucherDocumentId)?.objectUrl ?? null)
+      : null;
+
     const rawAlcoholPhotoUrl = alcoholPhoto?.objectUrl ?? null;
+    const rawAlcoholVideoUrl = alcoholVideo?.objectUrl ?? null;
+    const rawMtcDocumentUrl = mtcEvidence?.objectUrl ?? null;
+    const rawBiometricSheetUrl = biometricSheetEvidence?.objectUrl ?? null;
+    const rawReniecRecordUrl = reniecRecordEvidence?.objectUrl ?? null;
     const rawContractDocumentUrl = httpUrlOrNull(rental.contract?.documentRef);
     const rawDeliveryEvidenceUrls = checklistEvidence.map((e) => e.objectUrl);
     const rawReturnEvidenceUrls = returnChecklist.map((e) => e.objectUrl);
@@ -413,14 +555,19 @@ export class GetRentalFileHandler {
         label: req.label,
         status: req.status,
         documentUrl: await signUrl(req.documentUrl),
-        verifiedAt: null,
-        verifiedBy: null,
+        verifiedAt: req.status === 'PRESENT' ? verifiedAt : null,
+        verifiedBy: req.status === 'PRESENT' ? (verifiedByName ?? verifiedById) : null,
       });
     }
 
     const signedAlcoholPhotoUrl = await signUrl(rawAlcoholPhotoUrl);
+    const signedAlcoholVideoUrl = await signUrl(rawAlcoholVideoUrl);
+    const signedMtcDocumentUrl = await signUrl(rawMtcDocumentUrl);
+    const signedBiometricSheetUrl = await signUrl(rawBiometricSheetUrl);
+    const signedReniecRecordUrl = await signUrl(rawReniecRecordUrl);
     const signedContractDocumentUrl = await signUrl(rawContractDocumentUrl);
     const signedReservationVoucherUrl = await signUrl(rawReservationVoucherUrl);
+    const signedRentVoucherUrl = await signUrl(rawRentVoucherUrl);
     const signedDepositVoucherUrl = await signUrl(rawDepositVoucherUrl);
     const signedDeliveryEvidenceUrls = await signUrls(rawDeliveryEvidenceUrls);
     const signedReturnEvidenceUrls = await signUrls(rawReturnEvidenceUrls);
@@ -438,10 +585,20 @@ export class GetRentalFileHandler {
         requirements,
         alcoholTestResult: rental.alcoholTestResult,
         notaryResult: rental.notaryEvaluation?.result ?? null,
+        notaryIdentityMode: rental.notaryEvaluation?.identityMode ?? null,
         biometricVerified: rental.notaryEvaluation?.biometricVerified ?? false,
         contractSigned: rental.contract?.status === 'SIGNED',
         fromReservation: !!rental.reservationId,
         reservationVoucherPresent: !!rawReservationVoucherUrl,
+        rentPayment:
+          latestRentPayment && totalRentPaid !== null
+            ? {
+                paid: true,
+                amount: totalRentPaid,
+                method: latestRentPayment.method,
+                voucherPresent: !!rawRentVoucherUrl,
+              }
+            : null,
         depositRequired,
         deposit: deposit
           ? {
@@ -463,6 +620,64 @@ export class GetRentalFileHandler {
     const delivered = DELIVERED_STATUSES.has(rental.status);
     const lastChecklistUpload = checklistEvidence.length > 0 ? checklistEvidence[checklistEvidence.length - 1].uploadedAt : null;
 
+    const rentPaymentSummary =
+      latestRentPayment && totalRentPaid !== null
+        ? {
+            amount: totalRentPaid,
+            currency: latestRentPayment.currency,
+            method: latestRentPayment.method,
+            paidAt: latestRentPayment.registeredAt.toISOString(),
+            operationNumber: latestRentPayment.operationNumber ?? null,
+            voucherEvidenceId: latestRentPayment.voucherDocumentId ?? null,
+            voucherUrl: signedRentVoucherUrl,
+          }
+        : null;
+
+    const reniecBlock = rental.notaryEvaluation?.reniecVerified
+      ? {
+          status: 'VERIFIED',
+          reason: 'Verificado en evaluación notarial',
+          verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
+          verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
+          verifiedById: reniecVerifiedById,
+          verifiedByName: reniecVerifiedByName,
+          identityMode: rental.notaryEvaluation.identityMode ?? null,
+          verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+          result: rental.notaryEvaluation.reniecResult ?? null,
+          backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
+          documentUrl: signedReniecRecordUrl,
+        }
+      : rental.notaryEvaluation?.reniecExceptionReason
+      ? {
+          status: 'EXCEPTION',
+          reason: rental.notaryEvaluation.reniecExceptionReason,
+          verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
+          verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+          verifiedById: reniecVerifiedById,
+          verifiedByName: reniecVerifiedByName,
+          identityMode: rental.notaryEvaluation.identityMode ?? null,
+          verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
+          result: rental.notaryEvaluation.reniecResult ?? null,
+          backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
+          documentUrl: signedReniecRecordUrl,
+        }
+      : {
+          status: 'NOT_APPLICABLE',
+          reason:
+            rental.notaryEvaluation?.identityMode === 'NOTARY'
+              ? 'Verificado con notaría'
+              : 'Pendiente de evaluación notarial',
+          verifiedAt: null,
+          verifiedBy: null,
+          verifiedById: null,
+          verifiedByName: null,
+          identityMode: rental.notaryEvaluation?.identityMode ?? null,
+          verifierName: null,
+          result: null,
+          backgroundCheckReviewed: null,
+          documentUrl: signedReniecRecordUrl,
+        };
+
     return {
       id: rental.id,
       code,
@@ -470,6 +685,21 @@ export class GetRentalFileHandler {
       status: rental.status,
       companyId: query.companyId,
       branchId: query.branchId,
+      createdBy: createdById,
+      createdByName,
+      verifiedAt,
+      verifiedById,
+      verifiedByName,
+      reniecVerifiedById,
+      reniecVerifiedByName,
+      alcoholTestedAt,
+      alcoholTestedById,
+      alcoholTestedByName,
+      notaryBiometricStatus,
+      rentPayment: rentPaymentSummary,
+      checklistPhotoCount: deliveryCounts.photos,
+      checklistVideoCount: deliveryCounts.videos,
+      otherEvidenceCount: otherDeliveryCounts,
       client: {
         id: rental.customer.id,
         name: rental.customer.fullName,
@@ -516,54 +746,40 @@ export class GetRentalFileHandler {
       },
       requirements: signedRequirements,
       verifications: {
-        reniec: rental.notaryEvaluation?.reniecVerified
+        reniec: reniecBlock,
+        mtc: mtcEvidence
           ? {
-              status: 'VERIFIED',
-              reason: 'Verificado en evaluación notarial',
-              verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
-              verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
-              identityMode: rental.notaryEvaluation.identityMode ?? null,
-              verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
-              result: rental.notaryEvaluation.reniecResult ?? null,
-              backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
-            }
-          : rental.notaryEvaluation?.reniecExceptionReason
-          ? {
-              status: 'EXCEPTION',
-              reason: rental.notaryEvaluation.reniecExceptionReason,
-              verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
-              verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
-              identityMode: rental.notaryEvaluation.identityMode ?? null,
-              verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
-              result: rental.notaryEvaluation.reniecResult ?? null,
-              backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
+              status: 'PRESENT',
+              reason: 'Constancia de consulta MTC adjunta',
+              documentUrl: signedMtcDocumentUrl,
             }
           : {
               status: 'NOT_APPLICABLE',
-              reason:
-                rental.notaryEvaluation?.identityMode === 'NOTARY'
-                  ? 'Verificado con notaría'
-                  : 'Pendiente de evaluación notarial',
-              verifiedAt: null,
-              verifiedBy: null,
-              identityMode: rental.notaryEvaluation?.identityMode ?? null,
-              verifierName: null,
-              result: null,
-              backgroundCheckReviewed: null,
+              reason: 'Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)',
+              documentUrl: null,
             },
-        mtc: { status: 'NOT_APPLICABLE', reason: 'Excluido de alcance en MVP (DEC-MVP-RENIEC-MTC-EXCL)' },
         notaryBiometric: {
+          status: notaryBiometricStatus,
           verified: rental.notaryEvaluation?.biometricVerified ?? false,
-          verifiedAt: null,
-          verifiedBy: rental.notaryEvaluation?.biometricVerifiedBy ?? null,
+          verifiedAt:
+            notaryBiometricStatus === 'CONFORME' || notaryBiometricStatus === 'NO_CONFORME'
+              ? iso(rental.notaryEvaluation?.evaluatedAt)
+              : null,
+          verifiedBy: biometricVerifiedByName ?? biometricVerifiedById,
+          verifiedById: biometricVerifiedById,
+          verifiedByName: biometricVerifiedByName,
           transactionId: null,
+          documentUrl: signedBiometricSheetUrl,
         },
         alcoholTest: {
           performed: rental.alcoholTestResult !== null,
           result: rental.alcoholTestResult,
-          testedAt: null,
-          testedBy: null,
+          testedAt: alcoholTestedAt,
+          testedBy: alcoholTestedByName ?? alcoholTestedById,
+          testedById: alcoholTestedById,
+          testedByName: alcoholTestedByName,
           photoUrl: signedAlcoholPhotoUrl,
+          videoUrl: signedAlcoholVideoUrl,
           notes: null,
         },
       },
@@ -589,8 +805,15 @@ export class GetRentalFileHandler {
           operationNumber: rental.reservation?.paymentOperationNumber ?? null,
           voucherUrl: signedReservationVoucherUrl,
         },
-        // El modelo actual no tiene tabla de cobros del alquiler: sin dato, no se inventa (decision 2 pendiente con Fiorella).
-        rental: { amount: null, paidAt: null, paymentMethod: null, operationNumber: null, voucherUrl: null },
+        rental: rentPaymentSummary
+          ? {
+              amount: rentPaymentSummary.amount,
+              paidAt: rentPaymentSummary.paidAt,
+              paymentMethod: rentPaymentSummary.method,
+              operationNumber: rentPaymentSummary.operationNumber,
+              voucherUrl: rentPaymentSummary.voucherUrl,
+            }
+          : { amount: null, paidAt: null, paymentMethod: null, operationNumber: null, voucherUrl: null },
         deposit: {
           amount: deposit ? roundMoney(Number(deposit.originalAmount)) : null,
           depositedAmount,
@@ -613,6 +836,9 @@ export class GetRentalFileHandler {
         fuelLevelLines: firstNumber(deliveryRecords, 'fuelLevelLines'),
         photoCount: rental.evidence.filter((e) => e.type === 'PHOTO').length,
         videoCount: rental.evidence.filter((e) => e.type === 'VIDEO').length,
+        checklistPhotoCount: deliveryCounts.photos,
+        checklistVideoCount: deliveryCounts.videos,
+        otherEvidenceCount: otherDeliveryCounts,
         evidenceUrls: signedDeliveryEvidenceUrls,
       },
       returnInspection: {
@@ -624,6 +850,9 @@ export class GetRentalFileHandler {
         fuelLevelLines: firstNumber(returnRecords, 'fuelLevelLines'),
         photoCount: returnCounts.photos,
         videoCount: returnCounts.videos,
+        checklistPhotoCount: returnCounts.photos,
+        checklistVideoCount: returnCounts.videos,
+        otherEvidenceCount: otherReturnCounts,
         evidenceUrls: signedReturnEvidenceUrls,
       },
       incidents: rental.incidents.map((i) => ({
@@ -658,41 +887,7 @@ export class GetRentalFileHandler {
         bodyworkAndCabin: rental.evidence.filter((e) => e.type === 'VIDEO' && !isNonChecklistEvidenceZone(e.zone)).length,
         totalVideos: rental.evidence.filter((e) => e.type === 'VIDEO').length,
       },
-      reniecVerification: rental.notaryEvaluation?.reniecVerified
-        ? {
-            status: 'VERIFIED',
-            reason: 'Verificado en evaluación notarial',
-            verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
-            verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
-            identityMode: rental.notaryEvaluation.identityMode ?? null,
-            verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
-            result: rental.notaryEvaluation.reniecResult ?? null,
-            backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
-          }
-        : rental.notaryEvaluation?.reniecExceptionReason
-        ? {
-            status: 'EXCEPTION',
-            reason: rental.notaryEvaluation.reniecExceptionReason,
-            verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
-            verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
-            identityMode: rental.notaryEvaluation.identityMode ?? null,
-            verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
-            result: rental.notaryEvaluation.reniecResult ?? null,
-            backgroundCheckReviewed: rental.notaryEvaluation.backgroundCheckReviewed ?? null,
-          }
-        : {
-            status: 'NOT_APPLICABLE',
-            reason:
-              rental.notaryEvaluation?.identityMode === 'NOTARY'
-                ? 'Verificado con notaría'
-                : 'Pendiente de evaluación notarial',
-            verifiedAt: null,
-            verifiedBy: null,
-            identityMode: rental.notaryEvaluation?.identityMode ?? null,
-            verifierName: null,
-            result: null,
-            backgroundCheckReviewed: null,
-          },
+      reniecVerification: reniecBlock,
       contractNumber: rental.contract?.correlativeNumber ?? null,
       contractStatus: deriveContractLifecycleStatus(rental.contract),
       contractVoidedAt: iso(rental.contract?.voidedAt),
