@@ -225,4 +225,66 @@ describe('Contrato OpenAPI reservations.yaml vs backend', () => {
     expect(specRequired.every((k) => mapperKeys.includes(k))).toBe(true);
     expect(mapperKeys.every((k) => specProperties.includes(k))).toBe(true);
   });
+
+  it('POST /reservations/{id}/hold/extend: contrato completo (200 ReservationResponse con holdExpiresAt/holdChannel, If-Match ignorado, Idempotency-Key opcional, RESERVATION.CREATE y errores 400/404/409/422 con esquemas y ejemplos)', () => {
+    const op: Operation = spec.paths['/reservations/{id}/hold/extend'].post;
+    expect(op).toBeDefined();
+    expect(op.operationId).toBe('extendReservationHold');
+
+    // Permiso RESERVATION.CREATE y comportamiento de If-Match documentados en descripción
+    expect((op as any).description).toContain('RESERVATION.CREATE');
+    expect((op as any).description).toMatch(/If-Match.*ignora/i);
+
+    // Headers: Idempotency-Key opcional, sin If-Match obligatorio
+    const headerParams = (op.parameters ?? []).map(deref).filter((p: any) => p.in === 'header');
+    const idempotencyHeader = headerParams.find((p: any) => p.name === 'Idempotency-Key');
+    expect(idempotencyHeader).toBeDefined();
+    expect(idempotencyHeader.required).toBe(false);
+    expect(headerParams.some((p: any) => p.name === 'If-Match')).toBe(false);
+
+    // 200 ReservationResponse con holdExpiresAt y holdChannel actualizados en esquema y ejemplo
+    const r200 = (op.responses as any)['200'];
+    expect(r200.content['application/json'].schema.$ref).toBe('#/components/schemas/ReservationResponse');
+    expect(r200.content['application/json'].example.holdExpiresAt).toEqual(expect.any(String));
+    expect(['PRESENCIAL', 'REMOTO']).toContain(r200.content['application/json'].example.holdChannel);
+
+    // 400 REASON_REQUIRED con esquema y ejemplo
+    const r400 = (op.responses as any)['400'];
+    expect(r400.content['application/json'].schema.$ref).toBe('#/components/schemas/ReasonRequiredError');
+    expect(r400.content['application/json'].example).toMatchObject({ statusCode: 400, code: 'REASON_REQUIRED' });
+
+    // 404 con esquema y ejemplo
+    const r404 = (op.responses as any)['404'];
+    expect(r404.content['application/json'].schema.$ref).toBe('#/components/schemas/NotFoundError');
+    expect(r404.content['application/json'].example).toMatchObject({ statusCode: 404 });
+
+    // 409 con VEHICLE_HELD_BY_DRAFT (heldUntil + holdingReservationId, sin datos personales) y RESERVATION_STATE_CONFLICT
+    const r409 = (op.responses as any)['409'];
+    const refs409 = (r409.content['application/json'].schema.oneOf ?? []).map((s: any) => s.$ref);
+    expect(refs409).toEqual(
+      expect.arrayContaining([
+        '#/components/schemas/ReservationStateConflictError',
+        '#/components/schemas/VehicleHeldByDraftError',
+      ]),
+    );
+    const heldExample = r409.content['application/json'].examples.vehicleHeldByDraft.value;
+    expect(heldExample).toMatchObject({
+      statusCode: 409,
+      code: 'VEHICLE_HELD_BY_DRAFT',
+      heldUntil: expect.any(String),
+      holdingReservationId: expect.any(String),
+    });
+
+    // 422 HOLD_EXTENSION_LIMIT_EXCEEDED con esquema y ejemplos (presencial y remoto)
+    const r422 = (op.responses as any)['422'];
+    expect(r422.content['application/json'].schema.$ref).toBe('#/components/schemas/HoldExtensionLimitExceededError');
+    expect(r422.content['application/json'].examples.presencialLimitExceeded.value).toMatchObject({
+      statusCode: 422,
+      code: 'HOLD_EXTENSION_LIMIT_EXCEEDED',
+    });
+    expect(r422.content['application/json'].examples.remoteNotExtendable.value).toMatchObject({
+      statusCode: 422,
+      code: 'HOLD_EXTENSION_LIMIT_EXCEEDED',
+    });
+  });
 });

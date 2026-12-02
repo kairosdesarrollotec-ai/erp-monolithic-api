@@ -370,31 +370,130 @@ paths:
       operationId: extendReservationHold
       summary: Amplía el bloqueo temporal de una reserva en borrador (T5)
       description: >
-        Roles: Front Office, Gerencia y Administración (permiso RESERVATION.CREATE de la matriz ADM-02).
-        Suma tiempo al bloqueo temporal de una reserva en DRAFT en modalidad presencial hasta un tope
+        Permiso requerido: `RESERVATION.CREATE` de la matriz ADM-02 (Front Office, Gerencia y Administración).
+        Encabezados: `If-Match` NO se exige y se ignora si se envía (la concurrencia se protege en servidor
+        con transacción `Serializable`); `Idempotency-Key` es opcional (procesado por `IdempotencyInterceptor`).
+        Suma tiempo al bloqueo temporal de una reserva en `DRAFT` en modalidad `PRESENCIAL` hasta un tope
         máximo acumulado de 60 minutos totales desde su creación (constante configurable). En modalidad
-        remota (2 h) no se permite ampliación (422 HOLD_EXTENSION_LIMIT_EXCEEDED). Requiere motivo escrito
-        y registra evento de auditoría RESERVATION_HOLD_EXTENDED.
+        `REMOTO` (2 h) no se permite ampliación (`422 HOLD_EXTENSION_LIMIT_EXCEEDED`). Requiere motivo escrito
+        (>= 5 caracteres) y registra el evento de auditoría `RESERVATION_HOLD_EXTENDED`.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - { name: Idempotency-Key, in: header, required: false, schema: { type: string } }
+        - { name: Idempotency-Key, in: header, required: false, description: 'Opcional. Si se envía, garantiza idempotencia del comando.', schema: { type: string } }
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ExtendReservationHoldRequest' }
+            example:
+              companyId: '11111111-1111-4111-8111-111111111111'
+              branchId: '22222222-2222-4222-8222-222222222222'
+              reason: 'Cliente en ventanilla completando transferencia bancaria'
+              additionalMinutes: 30
       responses:
         '200':
-          description: Bloqueo temporal ampliado; devuelve la reserva actualizada con el nuevo holdExpiresAt
+          description: >
+            Bloqueo temporal ampliado. Devuelve el objeto completo `ReservationResponse` con `holdExpiresAt`
+            y `holdChannel` actualizados.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReservationResponse' }
-        '400': { description: 'REASON_REQUIRED - motivo ausente o menor a 5 caracteres, o payload inválido' }
-        '403': { description: 'ROLE_NOT_ALLOWED o empresa/sede no autorizada' }
-        '404': { description: Reserva no encontrada en el scope del usuario }
-        '409': { description: 'RESERVATION_STATE_CONFLICT - la reserva no está en DRAFT o no tiene un bloqueo temporal vigente' }
-        '422': { description: 'HOLD_EXTENSION_LIMIT_EXCEEDED - supera el tope de 60 min totales en presencial o intento de ampliar modalidad remota (2 h)' }
+              example:
+                id: 'aaaaaaaa-0000-4000-8000-000000000001'
+                status: 'DRAFT'
+                channelMode: 'PRESENCIAL'
+                canComeToOffice: true
+                customerLocation: 'AYACUCHO'
+                version: 1
+                customer: { id: 'aaaaaaaa-0000-4000-8000-000000000006', name: 'Juan Pérez' }
+                vehicle: { id: 'aaaaaaaa-0000-4000-8000-000000000007', plate: 'ABC-123', label: 'Kia Rio - ABC-123' }
+                vehicleWarnings: []
+                startAt: '2026-12-10T14:00:00.000Z'
+                endAt: '2026-12-12T14:00:00.000Z'
+                requiredPayment: { amount: '300.00', currency: 'PEN' }
+                requirements:
+                  paymentValidatedAt: null
+                  documentsCompletedAt: null
+                  isRemote: false
+                  video360Uploaded: false
+                  signedAcceptanceUploaded: false
+                missingRequirements: ['PAYMENT_VALIDATION', 'DOCUMENTS_COMPLETE']
+                payment: null
+                confirmedAt: null
+                createdAt: '2026-12-02T15:00:00.000Z'
+                createdBy: 'uid-front-office'
+                createdByName: null
+                holdExpiresAt: '2026-12-02T16:00:00.000Z'
+                holdChannel: 'PRESENCIAL'
+                startDatePassed: false
+        '400':
+          description: 'REASON_REQUIRED - motivo ausente o menor a 5 caracteres, o payload inválido.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReasonRequiredError' }
+              example:
+                statusCode: 400
+                code: 'REASON_REQUIRED'
+                detail: 'Indica el motivo de la ampliación del bloqueo temporal (mínimo 5 caracteres).'
+        '403':
+          description: 'ROLE_NOT_ALLOWED (requiere permiso RESERVATION.CREATE) o empresa/sede no autorizada.'
+        '404':
+          description: 'Reserva no encontrada en el scope (organización/empresa/sede) del usuario.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotFoundError' }
+              example:
+                statusCode: 404
+                message: 'Reserva no encontrada.'
+                error: 'Not Found'
+        '409':
+          description: >
+            Conflicto de estado o de bloqueo temporal: `RESERVATION_STATE_CONFLICT` (la reserva no está en `DRAFT`
+            o no tiene un bloqueo temporal vigente para ampliar) o `VEHICLE_HELD_BY_DRAFT` (contrato compartido de
+            conflicto cuando otro borrador retiene el vehículo, con `heldUntil` y `holdingReservationId` sin datos
+            personales).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/ReservationStateConflictError' }
+                  - { $ref: '#/components/schemas/VehicleHeldByDraftError' }
+              examples:
+                reservationStateConflict:
+                  summary: Reserva fuera de DRAFT o bloqueo vencido
+                  value:
+                    statusCode: 409
+                    code: 'RESERVATION_STATE_CONFLICT'
+                    detail: 'No se puede ampliar un bloqueo temporal inexistente o vencido de una reserva en estado DRAFT.'
+                vehicleHeldByDraft:
+                  summary: Vehículo retenido por otro borrador vigente (sin datos personales)
+                  value:
+                    statusCode: 409
+                    code: 'VEHICLE_HELD_BY_DRAFT'
+                    detail: 'El vehículo tiene un bloqueo temporal activo por otra reserva en borrador hasta 02/12/2026 10:30 (hora de Lima).'
+                    heldUntil: '2026-12-02T15:30:00.000Z'
+                    holdingReservationId: 'bbbbbbbb-0000-4000-8000-000000000099'
+        '422':
+          description: 'HOLD_EXTENSION_LIMIT_EXCEEDED - supera el tope de 60 min totales en presencial o intento de ampliar modalidad remota (2 h).'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HoldExtensionLimitExceededError' }
+              examples:
+                presencialLimitExceeded:
+                  summary: Tope de 60 minutos totales superado en modalidad presencial
+                  value:
+                    statusCode: 422
+                    code: 'HOLD_EXTENSION_LIMIT_EXCEEDED'
+                    detail: 'El bloqueo temporal ya alcanzó el tope máximo de 60 minutos totales en modalidad presencial.'
+                    maxTotalMinutes: 60
+                    remainingExtendableMinutes: 0
+                remoteNotExtendable:
+                  summary: Modalidad remota (2 h) no admite ampliación
+                  value:
+                    statusCode: 422
+                    code: 'HOLD_EXTENSION_LIMIT_EXCEEDED'
+                    detail: 'Las reservas en modalidad remota (2 horas) no admiten ampliación del bloqueo temporal.'
 
   /reservations/{id}/commands/confirm-sale-refund-transfer:
     post:
@@ -966,6 +1065,30 @@ components:
           maximum: 60
           description: Minutos adicionales a sumar al bloqueo actual (opcional; por defecto 30 min, sujeto al tope máximo total de 60 min en presencial).
 
+    ReasonRequiredError:
+      type: object
+      required: [statusCode, code, detail]
+      properties:
+        statusCode: { type: integer, example: 400 }
+        code: { type: string, enum: [REASON_REQUIRED] }
+        detail: { type: string }
+
+    NotFoundError:
+      type: object
+      required: [statusCode, message]
+      properties:
+        statusCode: { type: integer, example: 404 }
+        message: { type: string, example: 'Reserva no encontrada.' }
+        error: { type: string, example: 'Not Found' }
+
+    ReservationStateConflictError:
+      type: object
+      required: [statusCode, code, detail]
+      properties:
+        statusCode: { type: integer, example: 409 }
+        code: { type: string, enum: [RESERVATION_STATE_CONFLICT] }
+        detail: { type: string }
+
     VehicleHeldByDraftError:
       type: object
       required: [statusCode, code, detail, heldUntil, holdingReservationId]
@@ -981,6 +1104,20 @@ components:
           type: string
           format: uuid
           description: ID de la reserva en borrador que mantiene el bloqueo (sin datos personales).
+
+    HoldExtensionLimitExceededError:
+      type: object
+      required: [statusCode, code, detail]
+      properties:
+        statusCode: { type: integer, example: 422 }
+        code: { type: string, enum: [HOLD_EXTENSION_LIMIT_EXCEEDED] }
+        detail: { type: string }
+        maxTotalMinutes:
+          type: integer
+          description: Tope acumulado permitido en modalidad presencial (minutos).
+        remainingExtendableMinutes:
+          type: integer
+          description: Minutos restantes ampliables antes de alcanzar el tope.
 
     TimelineItemResponse:
       type: object
