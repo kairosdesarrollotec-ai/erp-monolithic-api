@@ -194,6 +194,7 @@ export class RecordVehicleOperationalFormatHandler {
         const rentalEvidences = await this.prisma.rentalEvidence.findMany({
           where: {
             rentalId: command.processId,
+            operatingCompanyId: scope.operatingCompanyId,
             type: 'PHOTO',
             zone: { in: ['FUEL_LEVEL', 'ODOMETER'] },
           },
@@ -206,10 +207,43 @@ export class RecordVehicleOperationalFormatHandler {
         }
       }
 
+      if (
+        (!hasFuelPhoto || !hasOdometerPhoto) &&
+        (command.processType === 'RETURN' || command.processType === 'DEVOLUCION') &&
+        command.processId
+      ) {
+        const returnEvidences = await this.prisma.returnEvidence.findMany({
+          where: {
+            returnId: command.processId,
+            operatingCompanyId: scope.operatingCompanyId,
+            type: 'PHOTO',
+            zone: { in: ['FUEL_LEVEL', 'ODOMETER'] },
+          },
+        });
+        if (!hasFuelPhoto && returnEvidences.some((e) => e.zone === 'FUEL_LEVEL')) {
+          hasFuelPhoto = true;
+        }
+        if (!hasOdometerPhoto && returnEvidences.some((e) => e.zone === 'ODOMETER')) {
+          hasOdometerPhoto = true;
+        }
+      }
+
       if (!hasFuelPhoto || !hasOdometerPhoto) {
+        const missingZones: Array<'FUEL_LEVEL' | 'ODOMETER'> = [];
+        if (!hasFuelPhoto) missingZones.push('FUEL_LEVEL');
+        if (!hasOdometerPhoto) missingZones.push('ODOMETER');
+
+        const detail =
+          missingZones.length === 2
+            ? 'El registro de combustible (RNC) requiere las fotos obligatorias de nivel de combustible (FUEL_LEVEL) y odómetro (ODOMETER).'
+            : missingZones[0] === 'FUEL_LEVEL'
+              ? 'El registro de combustible (RNC) requiere la foto obligatoria de nivel de combustible (FUEL_LEVEL).'
+              : 'El registro de combustible (RNC) requiere la foto obligatoria de odómetro (ODOMETER).';
+
         throw new BadRequestException({
           code: 'FUEL_AND_ODOMETER_PHOTOS_REQUIRED',
-          detail: 'El registro de combustible (RNC) requiere fotos obligatorias de nivel de combustible y odómetro.',
+          detail,
+          missingZones,
         });
       }
     }

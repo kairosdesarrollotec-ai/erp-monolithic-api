@@ -244,8 +244,72 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     ).rejects.toMatchObject({
       response: {
         code: 'FUEL_AND_ODOMETER_PHOTOS_REQUIRED',
+        missingZones: ['FUEL_LEVEL', 'ODOMETER'],
       },
     });
+  });
+
+  it('API-1 / A2: RNC en proceso RETURN informa missingZones parciales y acepta fotos FUEL_LEVEL y ODOMETER de return_evidence', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: `rec-${data.formatType}`, ...data, createdAt: new Date() })),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }),
+      },
+      returnEvidence: {
+        findMany: jest.fn().mockResolvedValue([{ zone: 'FUEL_LEVEL' }]),
+      },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+
+    // Falta solo ODOMETER
+    await expect(
+      handler.execute({
+        firebaseUid: 'uid-1',
+        companyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-1',
+        formatType: 'FORMATO_06_RNC',
+        processType: 'RETURN',
+        processId: 'ret-100',
+        odometerKm: 45120,
+        fuelLevelLines: 8,
+        data: {},
+        performedBy: 'Carlos Operador',
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'FUEL_AND_ODOMETER_PHOTOS_REQUIRED',
+        missingZones: ['ODOMETER'],
+      },
+    });
+
+    // Con ambas fotos en return_evidence, RNC pasa
+    prisma.returnEvidence.findMany.mockResolvedValue([{ zone: 'FUEL_LEVEL' }, { zone: 'ODOMETER' }]);
+    const saved = await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_06_RNC',
+      processType: 'RETURN',
+      processId: 'ret-100',
+      odometerKm: 45120,
+      fuelLevelLines: 8,
+      data: {},
+      performedBy: 'Carlos Operador',
+    });
+    expect(saved.formatType).toBe('FORMATO_06_RNC');
+    expect(saved.processType).toBe('RETURN');
   });
 
   it('records FORMATO_02_FIV with zone observations and FORMATO_08_FCKE with item observations (T5)', async () => {

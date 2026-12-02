@@ -1744,7 +1744,9 @@ components:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid }
         type: { $ref: '#/components/schemas/ReturnEvidenceType' }
-        zone: { type: string }
+        zone:
+          type: string
+          description: Zona de evidencia (p. ej. FRONTAL, INTERIOR, ALCOHOL_TEST, FUEL_LEVEL, ODOMETER). Las zonas FUEL_LEVEL y ODOMETER no cuentan para el tope de 35 fotos del checklist y satisfacen el RNC de devolución.
         objectUrl: { type: string, format: uri }
         durationSeconds:
           type: integer
@@ -1761,7 +1763,9 @@ components:
         id: { type: string, format: uuid }
         returnId: { type: string, format: uuid }
         type: { $ref: '#/components/schemas/ReturnEvidenceType' }
-        zone: { type: string }
+        zone:
+          type: string
+          description: Zona de evidencia (p. ej. FRONTAL, INTERIOR, ALCOHOL_TEST, FUEL_LEVEL, ODOMETER). Las zonas FUEL_LEVEL y ODOMETER no cuentan para el tope de 35 fotos del checklist y satisfacen el RNC de devolución.
         objectUrl: { type: string, format: uri }
         durationSeconds:
           type: integer
