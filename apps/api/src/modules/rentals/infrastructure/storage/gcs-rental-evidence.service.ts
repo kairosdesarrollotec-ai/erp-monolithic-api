@@ -6,6 +6,7 @@ import {
 } from '../../application/ports/rental-evidence-storage.port';
 import { RentalEvidenceKind } from '../../application/ports/rental-evidence-repository.port';
 import { isLocalDevStorageEnabled, localDevUploadTarget } from '../../../../common/storage/local-dev-storage';
+import { extractGcsObjectKey } from '../../../../common/storage/gcs-url.helper';
 
 const EXTENSION_BY_CONTENT_TYPE: Record<RentalEvidenceContentType, string> = {
   'image/jpeg': 'jpg',
@@ -98,11 +99,10 @@ export class GcsRentalEvidenceService implements RentalEvidenceStoragePort {
     if (!this.storage || !this.bucketName) {
       return objectUrl;
     }
-    const prefix = `https://storage.googleapis.com/${this.bucketName}/`;
-    if (!objectUrl.startsWith(prefix)) {
+    const objectKey = extractGcsObjectKey(objectUrl, this.bucketName);
+    if (!objectKey) {
       return objectUrl;
     }
-    const objectKey = objectUrl.slice(prefix.length);
     try {
       const [signedUrl] = await this.storage
         .bucket(this.bucketName)
@@ -110,7 +110,7 @@ export class GcsRentalEvidenceService implements RentalEvidenceStoragePort {
         .getSignedUrl({
           version: 'v4',
           action: 'read',
-          expires: Date.now() + 60 * 60 * 1000,
+          expires: Date.now() + 15 * 60 * 1000,
         });
       return signedUrl;
     } catch (error) {

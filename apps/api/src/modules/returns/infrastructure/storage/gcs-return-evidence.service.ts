@@ -6,6 +6,7 @@ import {
 } from '../../application/ports/return-evidence-storage.port';
 import { ReturnEvidenceType } from '../../domain/return-status';
 import { ReturnStorageUnavailableError } from '../../domain/return-errors';
+import { extractGcsObjectKey } from '../../../../common/storage/gcs-url.helper';
 
 const SIGNED_URL_TTL_MS = 15 * 60 * 1000;
 
@@ -81,11 +82,10 @@ export class GcsReturnEvidenceService implements ReturnEvidenceStoragePort {
     if (!this.storage || !this.bucketName) {
       return objectUrl;
     }
-    const prefix = `https://storage.googleapis.com/${this.bucketName}/`;
-    if (!objectUrl.startsWith(prefix)) {
+    const objectKey = extractGcsObjectKey(objectUrl, this.bucketName);
+    if (!objectKey) {
       return objectUrl;
     }
-    const objectKey = objectUrl.slice(prefix.length);
     try {
       const [signedUrl] = await this.storage
         .bucket(this.bucketName)
@@ -93,7 +93,7 @@ export class GcsReturnEvidenceService implements ReturnEvidenceStoragePort {
         .getSignedUrl({
           version: 'v4',
           action: 'read',
-          expires: Date.now() + 60 * 60 * 1000,
+          expires: Date.now() + SIGNED_URL_TTL_MS,
         });
       return signedUrl;
     } catch (error) {

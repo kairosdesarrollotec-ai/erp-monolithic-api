@@ -30,6 +30,7 @@ import { REQUIRED_DELIVERY_PHOTOS, REQUIRED_DELIVERY_VIDEOS } from '../commands/
 import { GetRentalFileQuery } from './get-rental-file.query';
 import { VehiclePhotoStoragePort } from '../../../fleet/application/ports/vehicle-photo-storage.port';
 import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
+import { isGsUri } from '../../../../common/storage/gcs-url.helper';
 
 export const MAX_SIGNED_LINKS_PER_FILE = 100;
 
@@ -519,24 +520,28 @@ export class GetRentalFileHandler {
 
     const signUrl = async (url: string | null): Promise<string | null> => {
       if (!url) return null;
-      if (!this.photoStorage) return url;
+      if (!this.photoStorage) {
+        return isGsUri(url) ? null : url;
+      }
       if (signedLinksCount >= MAX_SIGNED_LINKS_PER_FILE) {
         signedLinksLimited = true;
-        return url;
+        return isGsUri(url) ? null : url;
       }
       signedLinksCount++;
       try {
-        return await this.photoStorage.generateSignedReadUrl(url);
+        const signed = await this.photoStorage.generateSignedReadUrl(url);
+        return isGsUri(signed) ? null : signed;
       } catch (err) {
-        this.logger.warn(`No se pudo firmar URL ${url}: ${err instanceof Error ? err.message : String(err)}`);
-        return url;
+        this.logger.warn(`No se pudo firmar URL ${isGsUri(url) ? '[gs-uri-oculta]' : url}: ${err instanceof Error ? err.message : String(err)}`);
+        return isGsUri(url) ? null : url;
       }
     };
 
     const signUrls = async (urls: string[]): Promise<string[]> => {
       const signed: string[] = [];
       for (const u of urls) {
-        signed.push((await signUrl(u)) ?? u);
+        const resolved = await signUrl(u);
+        if (resolved) signed.push(resolved);
       }
       return signed;
     };

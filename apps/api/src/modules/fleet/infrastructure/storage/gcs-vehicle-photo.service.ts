@@ -1,6 +1,7 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Storage } from '@google-cloud/storage';
 import { VehiclePhotoStoragePort } from '../../application/ports/vehicle-photo-storage.port';
+import { extractGcsObjectKey } from '../../../../common/storage/gcs-url.helper';
 
 @Injectable()
 export class GcsVehiclePhotoService implements VehiclePhotoStoragePort {
@@ -61,12 +62,10 @@ export class GcsVehiclePhotoService implements VehiclePhotoStoragePort {
       return objectUrl;
     }
 
-    const prefix = `https://storage.googleapis.com/${this.bucketName}/`;
-    if (!objectUrl.startsWith(prefix)) {
+    const objectKey = extractGcsObjectKey(objectUrl, this.bucketName);
+    if (!objectKey) {
       return objectUrl;
     }
-
-    const objectKey = objectUrl.slice(prefix.length);
 
     const [signedUrl] = await this.storage
       .bucket(this.bucketName)
@@ -74,7 +73,7 @@ export class GcsVehiclePhotoService implements VehiclePhotoStoragePort {
       .getSignedUrl({
         version: 'v4',
         action: 'read',
-        expires: Date.now() + 60 * 60 * 1000,
+        expires: Date.now() + 15 * 60 * 1000,
       });
 
     return signedUrl;
