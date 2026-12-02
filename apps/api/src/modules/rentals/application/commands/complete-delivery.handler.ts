@@ -146,6 +146,43 @@ export class CompleteDeliveryHandler {
     if (this.availabilityService) {
       const opCheck = await this.availabilityService.checkAvailability(existing.vehicleId);
       if (!opCheck.available) {
+        const hasPendingRio = opCheck.blockingReasons.some((r) => r.includes('RIO'));
+        if (hasPendingRio) {
+          const pendingRioItems =
+            typeof this.availabilityService.listPendingRioItems === 'function'
+              ? await this.availabilityService.listPendingRioItems(existing.vehicleId)
+              : (opCheck.pendingRioItems ?? []);
+          const plate = existing.vehiclePlate ?? opCheck.vehiclePlate ?? null;
+          const brand = existing.vehicleBrand ?? opCheck.vehicleBrand ?? null;
+          const model = existing.vehicleModel ?? opCheck.vehicleModel ?? null;
+          const vehicleLabel = [plate, [brand, model].filter(Boolean).join(' ')].filter(Boolean).join(' — ') || existing.vehicleId;
+          const itemsSummary = pendingRioItems
+            .map((item) => item.observations || item.sourceItem || item.sourceZone || item.id)
+            .filter(Boolean)
+            .join('; ');
+          const detail = itemsSummary
+            ? `No se puede completar la entrega: el vehículo ${vehicleLabel} tiene ${pendingRioItems.length} observación(es) RIO pendiente(s) de subsanación (${itemsSummary}).`
+            : `No se puede completar la entrega: el vehículo ${vehicleLabel} tiene observaciones RIO pendientes de subsanación.`;
+
+          throw new UnprocessableEntityException({
+            code: 'RIO_PENDING_RESOLUTION',
+            detail,
+            vehicle: {
+              id: existing.vehicleId,
+              plate,
+              brand,
+              model,
+            },
+            pendingItems: pendingRioItems,
+            data: {
+              vehicleId: existing.vehicleId,
+              blockingReasons: opCheck.blockingReasons,
+              pendingItems: pendingRioItems,
+              incidentId: opCheck.blockingIncidentId,
+            },
+          });
+        }
+
         throw new UnprocessableEntityException({
           code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
           detail: opCheck.primaryMessage,

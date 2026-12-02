@@ -937,7 +937,7 @@ paths:
           description: RENTAL_VERSION_CONFLICT (versión no coincide con If-Match)
         '422':
           description: >-
-            MISSING_REQUIRED_EVIDENCE (mínimo 35 fotos y 3 videos), ALCOHOL_TEST_REQUIRED, ALCOHOL_TEST_UNFAVORABLE, GUARANTEE_PAYMENT_REQUIRED, VEHICLE_BLOCKED_BY_PENDING_ISSUES, COMPANY_DRIVER_RATE_REQUIRED, EXPECTED_END_DATE_REQUIRED. Nota: las fotos FUEL_LEVEL y ODOMETER se exigen en el registro de formato de flota (código FUEL_AND_ODOMETER_PHOTOS_REQUIRED en POST /fleet/vehicles/{id}/operational-records) y no en complete-delivery.
+            MISSING_REQUIRED_EVIDENCE (mínimo 35 fotos y 3 videos), ALCOHOL_TEST_REQUIRED, ALCOHOL_TEST_UNFAVORABLE, GUARANTEE_PAYMENT_REQUIRED, RIO_PENDING_RESOLUTION (observaciones RIO pendientes en el vehículo; incluye `vehicle` y `pendingItems` con `detail` en español), VEHICLE_BLOCKED_BY_PENDING_ISSUES, COMPANY_DRIVER_RATE_REQUIRED, EXPECTED_END_DATE_REQUIRED. Nota: las fotos FUEL_LEVEL y ODOMETER se exigen en el registro de formato de flota (código FUEL_AND_ODOMETER_PHOTOS_REQUIRED en POST /fleet/vehicles/{id}/operational-records) y no en complete-delivery.
         '428':
           description: Falta header If-Match
 

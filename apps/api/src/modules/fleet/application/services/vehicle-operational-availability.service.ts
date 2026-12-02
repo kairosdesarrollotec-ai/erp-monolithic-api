@@ -3,12 +3,26 @@ import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { computeReminderDueDateLima, formatLimaDMY } from '../../../../common/time/lima-time';
 
+export interface PendingRioItem {
+  id: string;
+  sourceFormatType: string | null;
+  sourceZone: string | null;
+  sourceItem: string | null;
+  observations: string | null;
+  severityGrade: string | null;
+  performedAt: string | null;
+}
+
 export interface VehicleAvailabilityCheck {
   available: boolean;
   blockingReasons: string[];
   warnings: string[];
   blockingIncidentId?: string;
   primaryMessage?: string;
+  pendingRioItems?: PendingRioItem[];
+  vehiclePlate?: string | null;
+  vehicleBrand?: string | null;
+  vehicleModel?: string | null;
 }
 
 @Injectable()
@@ -155,6 +169,39 @@ export class VehicleOperationalAvailabilityService {
       blockingIncidentId,
       primaryMessage: blockingReasons.length > 0 ? blockingReasons.join('; ') : undefined,
     };
+  }
+
+  /** API-1 / A6: lista los ítems RIO pendientes de un vehículo para mostrar en el modal de bloqueo de entrega. */
+  async listPendingRioItems(vehicleId: string): Promise<PendingRioItem[]> {
+    const rows = await this.prisma.vehicleOperationalRecord.findMany({
+      where: {
+        vehicleId,
+        formatType: 'FORMATO_05_RIO',
+        observationStatus: 'PENDIENTE',
+      },
+      orderBy: { performedAt: 'desc' },
+      select: {
+        id: true,
+        observations: true,
+        performedAt: true,
+        sourceFormatType: true,
+        sourceZone: true,
+        severityGrade: true,
+        data: true,
+      },
+    });
+    return rows.map((r) => {
+      const d = (r.data ?? {}) as Record<string, unknown>;
+      return {
+        id: r.id,
+        sourceFormatType: r.sourceFormatType ?? null,
+        sourceZone: r.sourceZone ?? null,
+        sourceItem: typeof d.sourceItem === 'string' ? d.sourceItem : null,
+        observations: r.observations ?? null,
+        severityGrade: r.severityGrade ?? null,
+        performedAt: r.performedAt ? r.performedAt.toISOString() : null,
+      };
+    });
   }
 
   /**

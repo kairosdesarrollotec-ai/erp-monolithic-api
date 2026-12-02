@@ -608,7 +608,11 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       ),
     ).rejects.toMatchObject({
       response: expect.objectContaining({
-        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+        code: 'RIO_PENDING_RESOLUTION',
+        vehicle: expect.objectContaining({ id: vehicleId }),
+        pendingItems: expect.arrayContaining([
+          expect.objectContaining({ observations: 'Luces principales quemadas' }),
+        ]),
       }),
       status: 422,
     });
@@ -900,7 +904,11 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       ),
     ).rejects.toMatchObject({
       response: expect.objectContaining({
-        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+        code: 'RIO_PENDING_RESOLUTION',
+        vehicle: expect.objectContaining({ id: vehicleId }),
+        pendingItems: expect.arrayContaining([
+          expect.objectContaining({ observations: expect.any(String) }),
+        ]),
       }),
       status: 422,
     });
