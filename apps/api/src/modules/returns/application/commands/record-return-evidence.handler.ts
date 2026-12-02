@@ -3,17 +3,22 @@ import { ReturnEvidenceRecord, ReturnRepositoryPort } from '../ports/return-repo
 import { ReturnAccessService } from '../services/return-access.service';
 import {
   InvalidReturnEvidenceError,
+  ReturnChecklistPhotoLimitExceededError,
   ReturnEvidenceVideoTooShortError,
   ReturnNotFoundError,
   ReturnStateConflictError,
   ReturnVideoLimitReachedError,
 } from '../../domain/return-errors';
 import {
-  MAX_RETURN_VIDEOS,
   RETURN_ALCOHOL_TEST_EVIDENCE_ZONE,
   RETURN_EVIDENCE_ALLOWED_STATUSES,
 } from '../../domain/return-evidence-requirements';
 import { getMinChecklistVideoSeconds } from '../../../../common/domain/video-duration';
+import {
+  getMaxChecklistPhotos,
+  getMaxChecklistVideos,
+  isChecklistExcludedZone,
+} from '../../../../common/domain/checklist-evidence';
 import { RecordReturnEvidenceCommand } from './record-return-evidence.command';
 import { isLocalDevStorageEnabled, localDevStorageBaseUrl } from '../../../../common/storage/local-dev-storage';
 
@@ -47,27 +52,22 @@ export class RecordReturnEvidenceHandler {
       throw new ReturnStateConflictError('registrar evidencia en', found.status);
     }
 
-    // O-67: idempotencia por objectUrl (lo emite el servidor en upload-url y es unico por subida). Un reintento del
-    // cliente devuelve el registro existente en vez de duplicarlo; va ANTES del conteo para no chocar con el tope de videos.
-    const existing = await this.returns.findEvidenceByObjectUrl(command.returnId, command.objectUrl, scope);
-    if (existing) {
-      return existing;
-    }
-
-    if (command.type === 'VIDEO') {
-      if (command.zone !== RETURN_ALCOHOL_TEST_EVIDENCE_ZONE && command.durationSeconds !== undefined) {
-        const minSeconds = getMinChecklistVideoSeconds();
-        if (command.durationSeconds < minSeconds) {
-          throw new ReturnEvidenceVideoTooShortError(command.durationSeconds, minSeconds);
-        }
-      }
-      const counts = await this.returns.countEvidenceByType(command.returnId, scope);
-      if (counts.videos >= MAX_RETURN_VIDEOS) {
-        throw new ReturnVideoLimitReachedError(MAX_RETURN_VIDEOS);
+    const isChecklistZone = !isChecklistExcludedZone(command.zone);
+    if (
+      command.type === 'VIDEO' &&
+      command.zone !== RETURN_ALCOHOL_TEST_EVIDENCE_ZONE &&
+      isChecklistZone &&
+      command.durationSeconds !== undefined
+    ) {
+      const minSeconds = getMinChecklistVideoSeconds();
+      if (command.durationSeconds < minSeconds) {
+        throw new ReturnEvidenceVideoTooShortError(command.durationSeconds, minSeconds);
       }
     }
 
-    return this.returns.addEvidence({
+    const maxPhotos = getMaxChecklistPhotos();
+    const maxVideos = getMaxChecklistVideos();
+    const input = {
       organizationId: context.organizationId,
       operatingCompanyId: command.companyId,
       returnId: command.returnId,
@@ -76,6 +76,33 @@ export class RecordReturnEvidenceHandler {
       objectUrl: command.objectUrl,
       durationSeconds: command.durationSeconds,
       uploadedBy: command.firebaseUid,
-    });
+    };
+
+    // API-1 / A1: inserción atómica con bloqueo FOR UPDATE sobre rental_returns para concurrencia segura.
+    if (typeof this.returns.addEvidenceWithinChecklistLimits === 'function') {
+      return this.returns.addEvidenceWithinChecklistLimits(input, scope, {
+        maxPhotos,
+        maxVideos,
+        enforceLimits: isChecklistZone,
+      });
+    }
+
+    // Fallback para mocks de pruebas unitarias.
+    const existing = await this.returns.findEvidenceByObjectUrl(command.returnId, command.objectUrl, scope);
+    if (existing) {
+      return existing;
+    }
+
+    if (isChecklistZone) {
+      const counts = await this.returns.countEvidenceByType(command.returnId, scope);
+      if (command.type === 'PHOTO' && counts.photos >= maxPhotos) {
+        throw new ReturnChecklistPhotoLimitExceededError(maxPhotos, counts.photos);
+      }
+      if (command.type === 'VIDEO' && counts.videos >= maxVideos) {
+        throw new ReturnVideoLimitReachedError(maxVideos);
+      }
+    }
+
+    return this.returns.addEvidence(input);
   }
 }

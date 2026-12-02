@@ -20,6 +20,7 @@
     "seed:demo": "ts-node --transpile-only --compiler-options '{\"rootDir\":\"../..\",\"types\":[\"node\"]}' -P apps/api/tsconfig.json apps/api/prisma/seed-demo.ts",
     "seed:expense-categories": "ts-node --transpile-only --compiler-options '{\"rootDir\":\"../..\",\"types\":[\"node\"]}' -P apps/api/tsconfig.json apps/api/src/scripts/seed-expense-categories.ts",
     "seed:expense-permissions": "ts-node --transpile-only --compiler-options '{\"rootDir\":\"../..\",\"types\":[\"node\"]}' -P apps/api/tsconfig.json apps/api/src/scripts/seed-expense-permissions.ts",
+    "inspect:contract-template": "ts-node --transpile-only --compiler-options '{\"rootDir\":\"../..\",\"types\":[\"node\"]}' -P apps/api/tsconfig.json scripts/inspect-contract-template-fields.ts",
     "audit:prod": "node scripts/audit-check.mjs",
     "audit:all": "node scripts/audit-check.mjs --include-dev"
   },

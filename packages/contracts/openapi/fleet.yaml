@@ -494,7 +494,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/VehicleOperationalRecordResponse'
         '400':
-          description: Datos de ficha inválidos o FUEL_AND_ODOMETER_PHOTOS_REQUIRED (el registro de combustible RNC requiere fotos obligatorias de nivel de combustible y odómetro). Nota: las fotos FUEL_LEVEL y ODOMETER se exigen en este registro de formato de flota y no en complete-delivery.
+          description: Datos de ficha inválidos o FUEL_AND_ODOMETER_PHOTOS_REQUIRED (incluye missingZones con FUEL_LEVEL, ODOMETER o ambas; valida también evidencias de entrega en rental_evidence y de devolución en return_evidence).
           content:
             application/json:
               schema:
@@ -513,6 +513,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KairosErrorResponse'
+        '422':
+          description: >
+            CHECKLIST_ITEM_OBSERVATION_REQUIRED: uno o más ítems marcados en mal estado ('M') en FIV/FIVI/FCKE
+            no tienen observación de al menos 5 caracteres (incluye `items` con la lista de ítems faltantes).
+            Las observaciones por ítem se aceptan vía `data.itemObservations[itemKey]`, `data[itemKey].observation`
+            o `data.items[].observation` (y por zona en `data.zoneObservations[zone]` para FIV/FIVI) y se propagan al RIO automático.
 
     get:
       operationId: listVehicleOperationalRecords

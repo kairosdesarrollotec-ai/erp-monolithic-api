@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { RecordEvidenceHandler } from './record-evidence.handler';
 import { RecordEvidenceCommand } from './record-evidence.command';
 import {
+  ChecklistPhotoLimitExceededError,
   EvidenceVideoLimitReachedError,
   EvidenceVideoTooShortError,
   RentalStateConflictError,
@@ -372,6 +373,73 @@ describe('RecordEvidenceHandler', () => {
         ),
       ).resolves.toBeDefined();
       expect(evidence.record).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('API-1 / A1 (2-dic-2026): topes de 35 fotos y 3 videos con zonas excluidas', () => {
+    it('rechaza la 36.ª foto de checklist con 422 CHECKLIST_PHOTO_LIMIT_EXCEEDED', async () => {
+      const evidence = buildEvidencePort();
+      evidence.countByType.mockResolvedValue({ photos: 35, videos: 0 });
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      const err = await handler
+        .execute(
+          new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', 'https://storage.googleapis.com/bucket/p36.jpg'),
+        )
+        .catch((e: unknown) => e as any);
+      expect(err).toMatchObject({
+        httpStatus: 422,
+        code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED',
+        extra: expect.objectContaining({ currentCount: 35, max: 35 }),
+      });
+      expect(err.detail).toContain('35 fotos registradas');
+      expect(err.detail).toContain('máximo permitido: 35');
+      expect(err.detail).toContain('BIOMETRIC_SHEET');
+      expect(err.detail).toContain('no cuentan');
+      expect(evidence.record).not.toHaveBeenCalled();
+    });
+
+    it('acepta fotos FUEL_LEVEL y ODOMETER incluso cuando el checklist ya está en 35 fotos', async () => {
+      for (const zone of ['FUEL_LEVEL', 'ODOMETER'] as const) {
+        const evidence = buildEvidencePort();
+        evidence.countByType.mockResolvedValue({ photos: 35, videos: 3 });
+        const handler = new RecordEvidenceHandler(
+          evidence as any,
+          buildRentalsPort('PENDING_DELIVERY') as any,
+          buildWorkContext() as any,
+          buildMatrixAuth() as any,
+        );
+
+        await expect(
+          handler.execute(
+            new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', zone, `https://storage.googleapis.com/bucket/${zone}.jpg`),
+          ),
+        ).resolves.toBeDefined();
+        expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ zone }));
+      }
+    });
+
+    it('rechaza el 4.º video de checklist con 422 CHECKLIST_VIDEO_LIMIT_EXCEEDED', async () => {
+      const evidence = buildEvidencePort();
+      evidence.countByType.mockResolvedValue({ photos: 35, videos: 3 });
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'INTERIOR', 'https://storage.googleapis.com/bucket/v4.mp4'),
+        ),
+      ).rejects.toMatchObject({ code: 'CHECKLIST_VIDEO_LIMIT_EXCEEDED' });
+      expect(ChecklistPhotoLimitExceededError).toBeDefined();
     });
   });
 });

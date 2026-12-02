@@ -4,6 +4,7 @@ import { ReturnRepositoryPort } from '../ports/return-repository.port';
 import { ReturnAccessService } from '../services/return-access.service';
 import {
   InvalidReturnEvidenceError,
+  ReturnChecklistPhotoLimitExceededError,
   ReturnNotFoundError,
   ReturnStateConflictError,
   ReturnVideoLimitReachedError,
@@ -11,9 +12,13 @@ import {
 import {
   MAX_RETURN_EVIDENCE_BYTES,
   MAX_RETURN_PHOTO_BYTES,
-  MAX_RETURN_VIDEOS,
   RETURN_EVIDENCE_ALLOWED_STATUSES,
 } from '../../domain/return-evidence-requirements';
+import {
+  getMaxChecklistPhotos,
+  getMaxChecklistVideos,
+  isChecklistExcludedZone,
+} from '../../../../common/domain/checklist-evidence';
 import { RequestReturnEvidenceUploadSessionCommand } from './request-return-evidence-upload-session.command';
 
 /** TR-08 / BR-DEV-009 - URL firmada de GCS para subir foto/video del checklist de retorno. */
@@ -51,10 +56,15 @@ export class RequestReturnEvidenceUploadSessionHandler {
       throw new ReturnStateConflictError('subir evidencia en', found.status);
     }
 
-    if (command.type === 'VIDEO') {
+    if (!isChecklistExcludedZone(command.zone)) {
       const counts = await this.returns.countEvidenceByType(command.returnId, scope);
-      if (counts.videos >= MAX_RETURN_VIDEOS) {
-        throw new ReturnVideoLimitReachedError(MAX_RETURN_VIDEOS);
+      const maxPhotos = getMaxChecklistPhotos();
+      const maxVideos = getMaxChecklistVideos();
+      if (command.type === 'PHOTO' && counts.photos >= maxPhotos) {
+        throw new ReturnChecklistPhotoLimitExceededError(maxPhotos, counts.photos);
+      }
+      if (command.type === 'VIDEO' && counts.videos >= maxVideos) {
+        throw new ReturnVideoLimitReachedError(maxVideos);
       }
     }
 

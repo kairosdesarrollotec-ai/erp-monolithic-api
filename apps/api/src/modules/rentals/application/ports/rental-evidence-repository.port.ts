@@ -37,10 +37,26 @@ export interface RentalEvidenceCounts {
  * `RentalEvidence`: no existe aun una tabla transversal `evidence`, por lo
  * que esto es especifico de Rentals.
  */
+export interface ChecklistLimitCheckOptions {
+  maxPhotos: number;
+  maxVideos: number;
+  enforceLimits: boolean;
+}
+
 export abstract class RentalEvidenceRepositoryPort {
   abstract record(
     input: RecordRentalEvidenceInput,
     tx?: Prisma.TransactionClient,
+  ): Promise<RentalEvidenceRecord>;
+
+  /**
+   * API-1 / A1: registra una evidencia bajo bloqueo transaccional por alquiler
+   * (`SELECT ... FOR UPDATE`), garantizando idempotencia por objectUrl y topes
+   * de fotos/videos del checklist ante subidas paralelas.
+   */
+  recordWithinChecklistLimits?(
+    input: RecordRentalEvidenceInput,
+    limits: ChecklistLimitCheckOptions,
   ): Promise<RentalEvidenceRecord>;
 
   abstract countByType(

@@ -177,13 +177,26 @@ export class MissingReturnEvidenceError extends DomainUnprocessableError {
   }
 }
 
+export class ReturnChecklistPhotoLimitExceededError extends DomainUnprocessableError {
+  readonly code = 'CHECKLIST_PHOTO_LIMIT_EXCEEDED';
+
+  constructor(max: number, currentCount: number = max) {
+    super(
+      `El checklist de retorno ya tiene ${currentCount} fotos registradas (máximo permitido: ${max}). Las zonas de documentos y controles (ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER) no cuentan para este tope. Elimina una foto del checklist antes de subir otra.`,
+      { currentCount, max },
+    );
+  }
+}
+
 export class ReturnVideoLimitReachedError extends DomainUnprocessableError {
-  readonly code = 'EVIDENCE_VIDEO_LIMIT_REACHED';
+  readonly code = 'CHECKLIST_VIDEO_LIMIT_EXCEEDED';
 
   constructor(max: number) {
     super(`El checklist de retorno ya tiene los ${max} videos permitidos (BR-INS-002/003). Elimina uno antes de subir otro.`, { max });
   }
 }
+
+export const ReturnChecklistVideoLimitExceededError = ReturnVideoLimitReachedError;
 
 export class ReturnEvidenceVideoTooShortError extends DomainUnprocessableError {
   readonly code = 'EVIDENCE_VIDEO_TOO_SHORT';

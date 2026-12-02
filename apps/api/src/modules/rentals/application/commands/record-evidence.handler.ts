@@ -9,12 +9,16 @@ import {
   isStep3EvidenceZone,
 } from '../../domain/alcohol-test-result';
 import {
+  ChecklistPhotoLimitExceededError,
   EvidenceVideoLimitReachedError,
   EvidenceVideoTooShortError,
-  MAX_EVIDENCE_VIDEOS,
   RentalStateConflictError,
 } from '../../domain/rental-errors';
 import { getMinChecklistVideoSeconds } from '../../../../common/domain/video-duration';
+import {
+  getMaxChecklistPhotos,
+  getMaxChecklistVideos,
+} from '../../../../common/domain/checklist-evidence';
 import { RecordEvidenceCommand } from './record-evidence.command';
 import { isTrustedObjectUrl } from '../../../../common/storage/local-dev-storage';
 
@@ -72,29 +76,18 @@ export class RecordEvidenceHandler {
       throw new RentalStateConflictError('registrar evidencia de entrega en', rental.status);
     }
 
-    // O-67: idempotencia por objectUrl (lo emite el servidor en upload-url y es unico por subida). Un reintento del
-    // cliente devuelve el registro existente en vez de duplicarlo; va ANTES del conteo para no chocar con el tope de videos.
-    const existing = await this.evidence.findByObjectUrl(command.rentalId, command.objectUrl, scope);
-    if (existing) {
-      return existing;
-    }
-
-    // Punto 8 / T1: evidencias ajenas al checklist de entrega (paso 2 y paso 3) no consumen el tope de 3 videos.
-    // Cierre Ola 2 (T3): los videos del checklist deben durar >= MIN_CHECKLIST_VIDEO_SECONDS (300 s); ALCOHOL_TEST queda exento.
-    if (command.type === 'VIDEO' && !isNonChecklistEvidenceZone(command.zone)) {
-      if (command.durationSeconds !== undefined) {
-        const minSeconds = getMinChecklistVideoSeconds();
-        if (command.durationSeconds < minSeconds) {
-          throw new EvidenceVideoTooShortError(command.durationSeconds, minSeconds);
-        }
-      }
-      const counts = await this.evidence.countByType(command.rentalId, scope);
-      if (counts.videos >= MAX_EVIDENCE_VIDEOS) {
-        throw new EvidenceVideoLimitReachedError();
+    // Cierre Ola 2 (T3): los videos del checklist deben durar >= MIN_CHECKLIST_VIDEO_SECONDS (300 s); zonas excluidas quedan exentas.
+    const isChecklistZone = !isNonChecklistEvidenceZone(command.zone);
+    if (command.type === 'VIDEO' && isChecklistZone && command.durationSeconds !== undefined) {
+      const minSeconds = getMinChecklistVideoSeconds();
+      if (command.durationSeconds < minSeconds) {
+        throw new EvidenceVideoTooShortError(command.durationSeconds, minSeconds);
       }
     }
 
-    return this.evidence.record({
+    const maxPhotos = getMaxChecklistPhotos();
+    const maxVideos = getMaxChecklistVideos();
+    const recordInput = {
       rentalId: command.rentalId,
       scope,
       type: command.type,
@@ -103,6 +96,33 @@ export class RecordEvidenceHandler {
       videoTag: command.videoTag,
       durationSeconds: command.durationSeconds,
       uploadedBy: command.firebaseUid,
-    });
+    };
+
+    // API-1 / A1: conteo bloqueante + idempotencia dentro de transacción (SELECT ... FOR UPDATE sobre rentals).
+    if (typeof this.evidence.recordWithinChecklistLimits === 'function') {
+      return this.evidence.recordWithinChecklistLimits(recordInput, {
+        maxPhotos,
+        maxVideos,
+        enforceLimits: isChecklistZone,
+      });
+    }
+
+    // Fallback para puertos en memoria / mocks de pruebas unitarias.
+    const existing = await this.evidence.findByObjectUrl(command.rentalId, command.objectUrl, scope);
+    if (existing) {
+      return existing;
+    }
+
+    if (isChecklistZone) {
+      const counts = await this.evidence.countByType(command.rentalId, scope);
+      if (command.type === 'PHOTO' && counts.photos >= maxPhotos) {
+        throw new ChecklistPhotoLimitExceededError(maxPhotos, counts.photos);
+      }
+      if (command.type === 'VIDEO' && counts.videos >= maxVideos) {
+        throw new EvidenceVideoLimitReachedError(maxVideos);
+      }
+    }
+
+    return this.evidence.record(recordInput);
   }
 }

@@ -1069,6 +1069,12 @@ paths:
           description: Devolución no encontrada en la empresa/sede
         '409':
           description: La devolución no está en un estado que admita evidencia (RECEPCION_PROVISIONAL, INSPECCION o CON_DANOS)
+        '422':
+          description: >
+            CHECKLIST_PHOTO_LIMIT_EXCEEDED (el detail informa cuántas fotos de checklist hay registradas, el máximo 35 y
+            que las zonas de documentos/controles no cuentan) o CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de
+            checklist). Zonas excluidas del tope: `ALCOHOL_TEST`, `MTC`, `BIOMETRIC_SHEET` (pendiente de confirmación
+            por Fiorella), `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
         '500':
           description: Error interno del servidor
         '503':
@@ -1104,8 +1110,12 @@ paths:
           description: La devolución no está en un estado que admita evidencia (RECEPCION_PROVISIONAL, INSPECCION o CON_DANOS)
         '422':
           description: >
-            Regla de negocio incumplida: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos) o
-            EVIDENCE_VIDEO_TOO_SHORT (video del checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta).
+            Regla de negocio incumplida: CHECKLIST_PHOTO_LIMIT_EXCEEDED (el detail informa la cantidad actual de fotos
+            de checklist, el máximo 35 y que las zonas de documentos/controles no cuentan),
+            CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de checklist) o EVIDENCE_VIDEO_TOO_SHORT (video del
+            checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta). Zonas excluidas del tope de fotos
+            y videos: `ALCOHOL_TEST`, `MTC`, `BIOMETRIC_SHEET` (pendiente de confirmación por Fiorella),
+            `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
         '500':
           description: Error interno del servidor
 
@@ -1743,7 +1753,9 @@ components:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid }
         type: { $ref: '#/components/schemas/ReturnEvidenceType' }
-        zone: { type: string }
+        zone:
+          type: string
+          description: Zona de evidencia (p. ej. FRONTAL, INTERIOR, ALCOHOL_TEST, FUEL_LEVEL, ODOMETER). Las zonas FUEL_LEVEL y ODOMETER no cuentan para el tope de 35 fotos del checklist y satisfacen el RNC de devolución.
         objectUrl: { type: string, format: uri }
         durationSeconds:
           type: integer
@@ -1760,7 +1772,9 @@ components:
         id: { type: string, format: uuid }
         returnId: { type: string, format: uuid }
         type: { $ref: '#/components/schemas/ReturnEvidenceType' }
-        zone: { type: string }
+        zone:
+          type: string
+          description: Zona de evidencia (p. ej. FRONTAL, INTERIOR, ALCOHOL_TEST, FUEL_LEVEL, ODOMETER). Las zonas FUEL_LEVEL y ODOMETER no cuentan para el tope de 35 fotos del checklist y satisfacen el RNC de devolución.
         objectUrl: { type: string, format: uri }
         durationSeconds:
           type: integer

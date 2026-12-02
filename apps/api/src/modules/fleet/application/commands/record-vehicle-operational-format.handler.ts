@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
@@ -83,51 +83,130 @@ const FIV_ITEM_ZONE_MAP: Record<string, string> = {
   fiv_suspension_ruidos: 'PRUEBA_CONDUCCION',
 };
 
-function extractBadConditionObservations(
+export const MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH = 5;
+
+const METADATA_DATA_KEYS = new Set([
+  'zoneObservations',
+  'observacionesPorZona',
+  'itemObservations',
+  'observacionesPorItem',
+  'items',
+]);
+
+interface NormalizedBadItem {
+  itemKey: string;
+  zone: string;
+  observation: string;
+}
+
+function validateAndNormalizeBadConditionItems(
   formatType: string,
-  data: Record<string, unknown>,
-  topObservations?: string | null,
-): BadConditionFinding[] {
-  const findings: BadConditionFinding[] = [];
-  const zoneObs = (data.zoneObservations ?? data.observacionesPorZona ?? {}) as Record<string, string>;
-  const itemObs = (data.itemObservations ?? data.observacionesPorItem ?? {}) as Record<string, string>;
+  rawData: Record<string, unknown>,
+): { findings: BadConditionFinding[]; normalizedData: Record<string, unknown> } {
+  const isFiv = formatType === 'FORMATO_02_FIV' || formatType === 'FORMATO_01_FIVI';
+  const isFcke = formatType === 'FORMATO_08_FCKE';
+  if (!isFiv && !isFcke) {
+    return { findings: [], normalizedData: rawData };
+  }
 
-  if (formatType === 'FORMATO_02_FIV' || formatType === 'FORMATO_01_FIVI') {
-    const groupedByZone: Record<string, string[]> = {};
-    for (const [key, val] of Object.entries(data)) {
-      if (val === 'M') {
-        const zone = FIV_ITEM_ZONE_MAP[key] ?? 'EXTERIORES';
-        if (!groupedByZone[zone]) groupedByZone[zone] = [];
-        groupedByZone[zone].push(key);
-      }
+  const zoneObs = (rawData.zoneObservations ?? rawData.observacionesPorZona ?? {}) as Record<string, unknown>;
+  const itemObsSource = (rawData.itemObservations ?? rawData.observacionesPorItem ?? {}) as Record<string, unknown>;
+  const normalizedItemObs: Record<string, string> = {};
+  for (const [k, v] of Object.entries(itemObsSource)) {
+    if (typeof v === 'string') {
+      normalizedItemObs[k] = v;
     }
+  }
 
-    for (const [zone, items] of Object.entries(groupedByZone)) {
-      const obs = zoneObs[zone] || topObservations || `Observación en zona ${zone} (${items.join(', ')})`;
-      if (obs && obs.trim()) {
-        findings.push({
-          zone,
-          itemKey: items.join(', '),
-          observation: obs.trim(),
-        });
-      }
+  const badItems: NormalizedBadItem[] = [];
+  const missingItems: string[] = [];
+
+  const checkItem = (itemKey: string, inlineObs?: unknown) => {
+    const zone = isFcke ? 'KIT' : (FIV_ITEM_ZONE_MAP[itemKey] ?? 'EXTERIORES');
+    const inlineStr = typeof inlineObs === 'string' ? inlineObs.trim() : '';
+    const itemMapStr = typeof normalizedItemObs[itemKey] === 'string' ? normalizedItemObs[itemKey].trim() : '';
+    const zoneMapStr = isFiv && typeof zoneObs[zone] === 'string' ? (zoneObs[zone] as string).trim() : '';
+
+    const resolved = inlineStr || itemMapStr || zoneMapStr;
+    if (resolved.length < MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+      missingItems.push(itemKey);
+      return;
     }
-  } else if (formatType === 'FORMATO_08_FCKE') {
-    for (const [key, val] of Object.entries(data)) {
-      if (val === 'M') {
-        const obs = itemObs[key] || topObservations || `Implemento ${key} en mal estado`;
-        if (obs && obs.trim()) {
-          findings.push({
-            zone: 'KIT',
-            itemKey: key,
-            observation: obs.trim(),
-          });
-        }
+    if (inlineStr) {
+      normalizedItemObs[itemKey] = inlineStr;
+    } else if (!normalizedItemObs[itemKey] && itemMapStr) {
+      normalizedItemObs[itemKey] = itemMapStr;
+    }
+    badItems.push({ itemKey, zone, observation: resolved });
+  };
+
+  // 1. Ítems planos (`key: 'M'`) u objeto por ítem (`key: { status|value: 'M', observation: '...' }`)
+  for (const [key, val] of Object.entries(rawData)) {
+    if (METADATA_DATA_KEYS.has(key)) continue;
+    if (val === 'M') {
+      checkItem(key);
+    } else if (val && typeof val === 'object' && !Array.isArray(val)) {
+      const obj = val as Record<string, unknown>;
+      if (obj.status === 'M' || obj.value === 'M') {
+        checkItem(key, obj.observation ?? obj.observacion);
       }
     }
   }
 
-  return findings;
+  // 2. Arreglo opcional `data.items: [{ key|itemKey, status|value: 'M', observation }]`
+  if (Array.isArray(rawData.items)) {
+    for (const entry of rawData.items) {
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Record<string, unknown>;
+      const status = obj.status ?? obj.value;
+      const itemKey = typeof obj.key === 'string' ? obj.key : typeof obj.itemKey === 'string' ? obj.itemKey : null;
+      if (status === 'M' && itemKey) {
+        checkItem(itemKey, obj.observation ?? obj.observacion);
+      }
+    }
+  }
+
+  if (missingItems.length > 0) {
+    const uniqueMissing = Array.from(new Set(missingItems));
+    throw new UnprocessableEntityException({
+      code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED',
+      detail: `Los ítems marcados en mal estado (M) requieren una observación de al menos ${MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH} caracteres: ${uniqueMissing.join(', ')}.`,
+      items: uniqueMissing,
+    });
+  }
+
+  const findings: BadConditionFinding[] = [];
+  if (isFiv) {
+    const groupedByZone = new Map<string, { items: string[]; obsSet: Set<string> }>();
+    for (const item of badItems) {
+      const group = groupedByZone.get(item.zone) ?? { items: [], obsSet: new Set<string>() };
+      group.items.push(item.itemKey);
+      group.obsSet.add(item.observation);
+      groupedByZone.set(item.zone, group);
+    }
+    for (const [zone, group] of groupedByZone.entries()) {
+      findings.push({
+        zone,
+        itemKey: group.items.join(', '),
+        observation: Array.from(group.obsSet).join(' | '),
+      });
+    }
+  } else if (isFcke) {
+    for (const item of badItems) {
+      findings.push({
+        zone: 'KIT',
+        itemKey: item.itemKey,
+        observation: item.observation,
+      });
+    }
+  }
+
+  const normalizedData: Record<string, unknown> =
+    Object.keys(normalizedItemObs).length > 0
+      ? { ...rawData, itemObservations: normalizedItemObs }
+      : rawData;
+
+  return { findings, normalizedData };
 }
 
 @Injectable()
@@ -194,6 +273,7 @@ export class RecordVehicleOperationalFormatHandler {
         const rentalEvidences = await this.prisma.rentalEvidence.findMany({
           where: {
             rentalId: command.processId,
+            operatingCompanyId: scope.operatingCompanyId,
             type: 'PHOTO',
             zone: { in: ['FUEL_LEVEL', 'ODOMETER'] },
           },
@@ -206,13 +286,52 @@ export class RecordVehicleOperationalFormatHandler {
         }
       }
 
+      if (
+        (!hasFuelPhoto || !hasOdometerPhoto) &&
+        (command.processType === 'RETURN' || command.processType === 'DEVOLUCION') &&
+        command.processId
+      ) {
+        const returnEvidences = await this.prisma.returnEvidence.findMany({
+          where: {
+            returnId: command.processId,
+            operatingCompanyId: scope.operatingCompanyId,
+            type: 'PHOTO',
+            zone: { in: ['FUEL_LEVEL', 'ODOMETER'] },
+          },
+        });
+        if (!hasFuelPhoto && returnEvidences.some((e) => e.zone === 'FUEL_LEVEL')) {
+          hasFuelPhoto = true;
+        }
+        if (!hasOdometerPhoto && returnEvidences.some((e) => e.zone === 'ODOMETER')) {
+          hasOdometerPhoto = true;
+        }
+      }
+
       if (!hasFuelPhoto || !hasOdometerPhoto) {
+        const missingZones: Array<'FUEL_LEVEL' | 'ODOMETER'> = [];
+        if (!hasFuelPhoto) missingZones.push('FUEL_LEVEL');
+        if (!hasOdometerPhoto) missingZones.push('ODOMETER');
+
+        const detail =
+          missingZones.length === 2
+            ? 'El registro de combustible (RNC) requiere las fotos obligatorias de nivel de combustible (FUEL_LEVEL) y odómetro (ODOMETER).'
+            : missingZones[0] === 'FUEL_LEVEL'
+              ? 'El registro de combustible (RNC) requiere la foto obligatoria de nivel de combustible (FUEL_LEVEL).'
+              : 'El registro de combustible (RNC) requiere la foto obligatoria de odómetro (ODOMETER).';
+
         throw new BadRequestException({
           code: 'FUEL_AND_ODOMETER_PHOTOS_REQUIRED',
-          detail: 'El registro de combustible (RNC) requiere fotos obligatorias de nivel de combustible y odómetro.',
+          detail,
+          missingZones,
         });
       }
     }
+
+    // API-1 / A5: todo ítem en 'M' de FIV/FIVI/FCKE exige observación de al menos 5 caracteres (422 CHECKLIST_ITEM_OBSERVATION_REQUIRED).
+    const { findings: badConditionFindings, normalizedData } = validateAndNormalizeBadConditionItems(
+      command.formatType,
+      rawData,
+    );
 
     let observationStatus: string | null = null;
     let severityGrade: string | null = null;
@@ -241,7 +360,7 @@ export class RecordVehicleOperationalFormatHandler {
           processId: command.processId ?? null,
           odometerKm: command.odometerKm ?? null,
           fuelLevelLines: command.fuelLevelLines ?? null,
-          data: (command.data ?? {}) as Prisma.InputJsonValue,
+          data: normalizedData as Prisma.InputJsonValue,
           observations: finalObservations,
           observationStatus,
           severityGrade,
@@ -254,24 +373,20 @@ export class RecordVehicleOperationalFormatHandler {
         },
       });
 
-      // T6: Creación automática de FORMATO_05_RIO cuando hay ítems en M con observación
-      if (
-        command.formatType === 'FORMATO_01_FIVI' ||
-        command.formatType === 'FORMATO_02_FIV' ||
-        command.formatType === 'FORMATO_08_FCKE'
-      ) {
-        const findings = extractBadConditionObservations(command.formatType, rawData, finalObservations);
-        for (const finding of findings) {
-          const existingRio = tx.vehicleOperationalRecord.findFirst
-            ? await tx.vehicleOperationalRecord.findFirst({
-                where: {
-                  vehicleId: command.vehicleId,
-                  formatType: 'FORMATO_05_RIO',
-                  sourceRecordId: record.id,
-                  sourceZone: finding.zone,
-                },
-              })
-            : null;
+      // T6 + API-1 / A5: Creación automática de FORMATO_05_RIO con la observación real por ítem/zona
+      if (badConditionFindings.length > 0) {
+        for (const finding of badConditionFindings) {
+          const existingRio =
+            command.formatType !== 'FORMATO_08_FCKE' && tx.vehicleOperationalRecord.findFirst
+              ? await tx.vehicleOperationalRecord.findFirst({
+                  where: {
+                    vehicleId: command.vehicleId,
+                    formatType: 'FORMATO_05_RIO',
+                    sourceRecordId: record.id,
+                    sourceZone: finding.zone,
+                  },
+                })
+              : null;
           if (!existingRio) {
             await tx.vehicleOperationalRecord.create({
               data: {

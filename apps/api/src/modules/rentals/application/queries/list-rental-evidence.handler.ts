@@ -5,6 +5,7 @@ import { ListRentalEvidenceQuery } from './list-rental-evidence.query';
 import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { isGsUri } from '../../../../common/storage/gcs-url.helper';
 
 @Injectable()
 export class ListRentalEvidenceHandler {
@@ -43,10 +44,13 @@ export class ListRentalEvidenceHandler {
 
     const items = await this.evidence.list(query.rentalId, scope);
     return Promise.all(
-      items.map(async (item) => ({
-        ...item,
-        objectUrl: await this.storage.signReadUrl(item.objectUrl),
-      })),
+      items.map(async (item) => {
+        const signed = await this.storage.signReadUrl(item.objectUrl);
+        return {
+          ...item,
+          objectUrl: isGsUri(signed) ? '' : signed,
+        };
+      }),
     );
   }
 }

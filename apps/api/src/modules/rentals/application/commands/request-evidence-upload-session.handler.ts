@@ -9,7 +9,15 @@ import {
   isStep3EvidenceZone,
   STEP3_EVIDENCE_CONTENT_TYPES,
 } from '../../domain/alcohol-test-result';
-import { EvidenceVideoLimitReachedError, MAX_EVIDENCE_VIDEOS, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  ChecklistPhotoLimitExceededError,
+  EvidenceVideoLimitReachedError,
+  RentalStateConflictError,
+} from '../../domain/rental-errors';
+import {
+  getMaxChecklistPhotos,
+  getMaxChecklistVideos,
+} from '../../../../common/domain/checklist-evidence';
 import { RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
 import { RequestEvidenceUploadSessionCommand } from './request-evidence-upload-session.command';
 
@@ -77,12 +85,17 @@ export class RequestEvidenceUploadSessionHandler {
       throw new RentalStateConflictError('subir evidencia de entrega en', rental.status);
     }
 
-    // BR-INS-002/003: tope de 3 videos por checklist, validado en servidor (no solo en la UI).
-    // Punto 8 / T1: evidencias ajenas al checklist de entrega (paso 2 y paso 3) no consumen el tope de 3 videos.
-    if (command.type === 'VIDEO' && !isNonChecklistEvidenceZone(command.zone)) {
+    // API-1 / A1 (BR-INS-002/003): tope de 35 fotos y 3 videos del checklist en servidor.
+    // Las zonas excluidas (ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER) no cuentan.
+    if (!isNonChecklistEvidenceZone(command.zone)) {
       const counts = await this.evidence.countByType(command.rentalId, scope);
-      if (counts.videos >= MAX_EVIDENCE_VIDEOS) {
-        throw new EvidenceVideoLimitReachedError();
+      const maxPhotos = getMaxChecklistPhotos();
+      const maxVideos = getMaxChecklistVideos();
+      if (command.type === 'PHOTO' && counts.photos >= maxPhotos) {
+        throw new ChecklistPhotoLimitExceededError(maxPhotos, counts.photos);
+      }
+      if (command.type === 'VIDEO' && counts.videos >= maxVideos) {
+        throw new EvidenceVideoLimitReachedError(maxVideos);
       }
     }
 

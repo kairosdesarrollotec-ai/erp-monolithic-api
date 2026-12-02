@@ -10,9 +10,12 @@ import {
   Post,
   Query,
   Req,
+  Res,
+  StreamableFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   AuthenticatedRequest,
   FirebaseAuthGuard,
@@ -71,6 +74,8 @@ import { GetRentalFileQueryDto } from './dto/get-rental-file-query.dto';
 import { RentalFileResponse } from './dto/rental-file.response';
 import { GetContractTemplateHandler } from '../../application/queries/get-contract-template.handler';
 import { GetContractTemplateQuery } from '../../application/queries/get-contract-template.query';
+import { GetRentalContractDocumentHandler } from '../../application/queries/get-rental-contract-document.handler';
+import { GetRentalContractDocumentQuery } from '../../application/queries/get-rental-contract-document.query';
 import { ListRentalsHandler } from '../../application/queries/list-rentals.handler';
 import { ListRentalsQuery } from '../../application/queries/list-rentals.query';
 import { CreateRentalDto } from './dto/create-rental.dto';
@@ -117,6 +122,7 @@ export class RentalsController {
     private readonly getRentalFile: GetRentalFileHandler,
     private readonly listRentals: ListRentalsHandler,
     private readonly getContractTemplate: GetContractTemplateHandler,
+    private readonly getRentalContractDocumentHandler: GetRentalContractDocumentHandler,
     private readonly requestAirportService: RequestRentalAirportServiceHandler,
     private readonly getAirportService: GetRentalAirportServiceHandler,
     private readonly printRentalContract: PrintRentalContractHandler,
@@ -573,6 +579,22 @@ export class RentalsController {
       ),
     );
     return toRentalResponse(updated);
+  }
+
+  @Get(':id/contract/document')
+  async getContractDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+    @Query('branchId', ParseUUIDPipe) branchId: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const doc = await this.getRentalContractDocumentHandler.execute(
+      new GetRentalContractDocumentQuery(id, req.firebaseUid!, companyId, branchId),
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${doc.filename}"`);
+    return new StreamableFile(doc.buffer);
   }
 
   @Post(':id/contract/print')

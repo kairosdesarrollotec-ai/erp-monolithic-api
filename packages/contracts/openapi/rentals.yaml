@@ -1,8 +1,15 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Rentals API
-  version: 1.19.0
+  version: 1.20.0
   description: >
+    1.20.0 - API-1 Fixes de pruebas develop + T2 (2-dic-2026):
+    A1: Tope estricto de 35 fotos y 3 videos de checklist en servidor (422 CHECKLIST_PHOTO_LIMIT_EXCEEDED y CHECKLIST_VIDEO_LIMIT_EXCEEDED;
+    zonas excluidas ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER).
+    A3: Expediente GET /rentals/{id}/file completo con nombres legibles por empresa (createdByName, verifiedByName, reniecVerifiedByName,
+    alcoholTestedByName), alcoholTestedAt, verifiedAt, rentPayment real desde rental_payments, notaryBiometricStatus
+    (NOT_APPLICABLE | PENDING | CONFORME | NO_CONFORME) y conteos separados (checklistPhotoCount, checklistVideoCount, otherEvidenceCount).
+    A4: Firma de URLs de lectura para adjuntos de paso 2/3 incluyendo enlaces gs:// sin exponer el bucket.
     1.19.0 - Cierre Ola 2 del API (1-dic-2026):
     T1: Expone contractNumber, contractStatus (DRAFT | ISSUED | VOIDED), contractVoidedAt, contractVoidReason,
     contractPrintCount y contractLastPrintedAt en GET /rentals, GET /rentals/{id} y GET /rentals/{id}/file; formato
@@ -507,6 +514,63 @@ paths:
         '404':
           description: Alquiler no encontrado en la empresa y sede
 
+  /rentals/{id}/contract/document:
+    get:
+      operationId: getRentalContractDocument
+      summary: Descarga el PDF imprimible del contrato con correlativo, paginación y marcas de agua (T2a)
+      description: >
+        Descarga la plantilla PDF activa desde GCS con `pdf-lib`, rellena campos AcroForm de texto si la plantilla los
+        define (sin inventar coordenadas en caso contrario) y estampa correlativo, fecha de impresión (America/Lima),
+        "Página X de Y", marca de agua "BORRADOR" si el contrato no está formalizado, y leyenda "REIMPRESIÓN" si
+        `contractPrintCount > 0`. No incrementa `contractPrintCount` (solo `POST /rentals/{id}/contract/print` lo
+        incrementa). Audita descarga (`CONTRACT_DOCUMENT_DOWNLOADED`). Mismos permisos que imprimir (`RENTAL.READ`).
+
+        **Convención AcroForm reconocida hoy por el handler (`GetRentalContractDocumentHandler`):**
+        El nombre de cada `PDFTextField` se normaliza quitando tildes, espacios y signos de puntuación en minúsculas
+        (ej. `Fecha_Inicio`, `fecha inicio` y `fechaInicio` coinciden con `fechainicio`). Variables disponibles del
+        alquiler y sus alias AcroForm reconocidos actualmente:
+        - **Correlativo:** `contractnumber`, `correlativo`, `numerocontrato`
+        - **Fecha de impresión (Lima):** `printdate`, `fechaimpresion`
+        - **Nombre del cliente:** `customername`, `cliente`, `nombrecliente`
+        - **DNI / documento del cliente:** `customerdocument`, `dni`, `documentocliente`
+        - **Dirección del cliente:** `customeraddress`, `direccion`
+        - **Teléfono del cliente:** `customerphone`, `telefono`
+        - **Placa del vehículo:** `vehicleplate`, `placa`
+        - **Marca del vehículo:** `vehiclebrand`, `marca`
+        - **Modelo del vehículo:** `vehiclemodel`, `modelo`
+        - **Sede:** `branchname`, `sede`
+        - **Fecha de inicio (dd/mm/yyyy Lima):** `startat`, `fechainicio`
+        - **Fecha fin estimada (dd/mm/yyyy Lima):** `expectedendat`, `fechafin`
+        - **Garantía (`monto moneda`):** `depositamount`, `garantia`
+        - **Monto total del alquiler:** aún no tiene alias AcroForm mapeado en el handler actual.
+        Si la plantilla PDF no contiene campos AcroForm (o los nombres no coinciden), el documento se entrega igualmente
+        estampando solo correlativo, fecha de impresión, paginación y marcas de agua.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Documento PDF imprimible del contrato (Content-Disposition inline)
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: No autorizado para el contexto o permiso RENTAL.READ insuficiente
+        '404':
+          description: Alquiler no encontrado (RENTAL_NOT_FOUND) o sin plantilla activa (NO_ACTIVE_CONTRACT_TEMPLATE)
+        '409':
+          description: Contrato anulado (CONTRACT_VOIDED)
+        '415':
+          description: Plantilla activa en formato DOCX no soportado para estampado PDF (CONTRACT_TEMPLATE_FORMAT_UNSUPPORTED)
+        '502':
+          description: Fallo al descargar o procesar la plantilla desde almacenamiento (CONTRACT_TEMPLATE_STORAGE_ERROR)
+
   /rentals/{id}/contract/print:
     post:
       operationId: printRentalContract
@@ -930,7 +994,7 @@ paths:
           description: RENTAL_VERSION_CONFLICT (versión no coincide con If-Match)
         '422':
           description: >-
-            MISSING_REQUIRED_EVIDENCE (mínimo 35 fotos y 3 videos), ALCOHOL_TEST_REQUIRED, ALCOHOL_TEST_UNFAVORABLE, GUARANTEE_PAYMENT_REQUIRED, VEHICLE_BLOCKED_BY_PENDING_ISSUES, COMPANY_DRIVER_RATE_REQUIRED, EXPECTED_END_DATE_REQUIRED. Nota: las fotos FUEL_LEVEL y ODOMETER se exigen en el registro de formato de flota (código FUEL_AND_ODOMETER_PHOTOS_REQUIRED en POST /fleet/vehicles/{id}/operational-records) y no en complete-delivery.
+            MISSING_REQUIRED_EVIDENCE (mínimo 35 fotos y 3 videos), ALCOHOL_TEST_REQUIRED, ALCOHOL_TEST_UNFAVORABLE, GUARANTEE_PAYMENT_REQUIRED, RIO_PENDING_RESOLUTION (observaciones RIO pendientes en el vehículo; incluye `vehicle` y `pendingItems` con `detail` en español), VEHICLE_BLOCKED_BY_PENDING_ISSUES, COMPANY_DRIVER_RATE_REQUIRED, EXPECTED_END_DATE_REQUIRED. Nota: las fotos FUEL_LEVEL y ODOMETER se exigen en el registro de formato de flota (código FUEL_AND_ODOMETER_PHOTOS_REQUIRED en POST /fleet/vehicles/{id}/operational-records) y no en complete-delivery.
         '428':
           description: Falta header If-Match
 
@@ -971,7 +1035,11 @@ paths:
         '413':
           description: contentLength supera el máximo permitido (12 MB foto/adjunto paso 3 / 200 MB video)
         '422':
-          description: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos de carrocería/cabina/accesorios; no cuenta ALCOHOL_TEST ni paso 3)
+          description: >
+            CHECKLIST_PHOTO_LIMIT_EXCEEDED (el detail indica cuántas fotos de checklist hay registradas, el máximo 35 y
+            que las zonas de documentos/controles no cuentan) o CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de
+            checklist). Zonas excluidas del tope (no consumen cupo): `ALCOHOL_TEST`, `MTC`, `BIOMETRIC_SHEET`
+            (exclusión pendiente de confirmación por Fiorella), `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
 
   /rentals/{id}/evidence:
     post:
@@ -1007,8 +1075,12 @@ paths:
           description: Estado incompatible con la zona solicitada
         '422':
           description: >
-            Regla de negocio incumplida: EVIDENCE_VIDEO_LIMIT_REACHED (ya se alcanzó el máximo de 3 videos de checklist)
-            o EVIDENCE_VIDEO_TOO_SHORT (video del checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta).
+            Regla de negocio incumplida: CHECKLIST_PHOTO_LIMIT_EXCEEDED (el detail informa la cantidad actual de fotos
+            de checklist, el máximo 35 y que las zonas de documentos/controles no cuentan),
+            CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de checklist) o EVIDENCE_VIDEO_TOO_SHORT (video del
+            checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta). Zonas excluidas del tope de fotos
+            y videos: `ALCOHOL_TEST`, `MTC`, `BIOMETRIC_SHEET` (pendiente de confirmación por Fiorella),
+            `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DomainError' }
@@ -2640,6 +2712,8 @@ components:
             reason: { type: string, nullable: true }
             verifiedAt: { type: string, format: date-time, nullable: true }
             verifiedBy: { type: string, nullable: true }
+            verifiedById: { type: string, nullable: true }
+            verifiedByName: { type: string, nullable: true }
             identityMode:
               nullable: true
               allOf: [{ $ref: '#/components/schemas/IdentityMode' }]
@@ -2648,6 +2722,27 @@ components:
               nullable: true
               allOf: [{ $ref: '#/components/schemas/ReniecResult' }]
             backgroundCheckReviewed: { type: boolean, nullable: true }
+            documentUrl: { type: string, format: uri, nullable: true }
+        createdBy: { type: string, nullable: true }
+        createdByName: { type: string, nullable: true }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+        verifiedById: { type: string, nullable: true }
+        verifiedByName: { type: string, nullable: true }
+        reniecVerifiedById: { type: string, nullable: true }
+        reniecVerifiedByName: { type: string, nullable: true }
+        alcoholTestedAt: { type: string, format: date-time, nullable: true }
+        alcoholTestedById: { type: string, nullable: true }
+        alcoholTestedByName: { type: string, nullable: true }
+        notaryBiometricStatus:
+          $ref: '#/components/schemas/NotaryBiometricStatus'
+        rentPayment:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/RentalFileRentPaymentResponse' }]
+        checklistPhotoCount: { type: integer, minimum: 0 }
+        checklistVideoCount: { type: integer, minimum: 0 }
+        otherEvidenceCount:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
         contractNumber:
           type: string
           nullable: true
@@ -2670,6 +2765,23 @@ components:
           type: string
           format: date-time
           nullable: true
+
+    NotaryBiometricStatus:
+      type: string
+      enum: [NOT_APPLICABLE, PENDING, CONFORME, NO_CONFORME]
+      description: Estado legible de biometría notarial en el expediente (NOT_APPLICABLE en modalidad RENIEC).
+
+    RentalFileRentPaymentResponse:
+      type: object
+      required: [amount, currency, method, paidAt, operationNumber, voucherEvidenceId, voucherUrl]
+      properties:
+        amount: { type: number, format: float }
+        currency: { type: string, example: PEN }
+        method: { type: string, example: EFECTIVO }
+        paidAt: { type: string, format: date-time }
+        operationNumber: { type: string, nullable: true }
+        voucherEvidenceId: { type: string, format: uuid, nullable: true }
+        voucherUrl: { type: string, format: uri, nullable: true }
 
     TimelineItemResponse:
       type: object

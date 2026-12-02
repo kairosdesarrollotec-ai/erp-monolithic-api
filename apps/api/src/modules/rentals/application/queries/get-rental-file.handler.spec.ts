@@ -542,5 +542,57 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       expect(voidedRes.contract.contractStatus).toBe('VOIDED');
       expect(voidedRes.contract.contractVoidReason).toBe('Error de datos del cliente');
     });
+
+    it('API-1 / A4: firma adjuntos gs:// de paso 2/3 (BIOMETRIC_SHEET, RENIEC_RECORD, MTC) y nunca expone gs:// si falla la firma', async () => {
+      const storageOk = {
+        generateSignedUploadUrl: jest.fn(),
+        generateSignedReadUrl: jest.fn().mockImplementation(async (url: string) => {
+          if (url.startsWith('gs://kairos-privado/')) {
+            return `https://signed.example.com/${url.replace('gs://kairos-privado/', '')}?sig=ok`;
+          }
+          return url;
+        }),
+      } as any;
+
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        evidence: [
+          ...mockRentalBase.evidence,
+          { id: 'bio-gs', type: 'PHOTO', zone: 'BIOMETRIC_SHEET', objectUrl: 'gs://kairos-privado/step3/bio.pdf', uploadedAt: new Date() },
+          { id: 'ren-gs', type: 'PHOTO', zone: 'RENIEC_RECORD', objectUrl: 'gs://kairos-privado/step3/reniec.png', uploadedAt: new Date() },
+          { id: 'mtc-gs', type: 'PHOTO', zone: 'MTC', objectUrl: 'gs://kairos-privado/step2/mtc.pdf', uploadedAt: new Date() },
+        ],
+      });
+
+      const signedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        storageOk,
+      );
+      const resOk = await signedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(resOk.verifications.notaryBiometric.documentUrl).toBe('https://signed.example.com/step3/bio.pdf?sig=ok');
+      expect(resOk.verifications.reniec.documentUrl).toBe('https://signed.example.com/step3/reniec.png?sig=ok');
+      expect(resOk.verifications.mtc.documentUrl).toBe('https://signed.example.com/step2/mtc.pdf?sig=ok');
+      expect(JSON.stringify(resOk)).not.toContain('gs://');
+
+      // Si el firmador falla o no está disponible, nunca se filtra gs://
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        evidence: [
+          ...mockRentalBase.evidence,
+          { id: 'bio-gs', type: 'PHOTO', zone: 'BIOMETRIC_SHEET', objectUrl: 'gs://kairos-privado/step3/bio.pdf', uploadedAt: new Date() },
+        ],
+      });
+      const resNoSigner = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(resNoSigner.verifications.notaryBiometric.documentUrl).toBeNull();
+      expect(JSON.stringify(resNoSigner)).not.toContain('gs://');
+    });
   });
 });

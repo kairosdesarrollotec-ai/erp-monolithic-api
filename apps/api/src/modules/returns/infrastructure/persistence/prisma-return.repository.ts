@@ -232,6 +232,14 @@ export class PrismaReturnRepository implements ReturnRepositoryPort {
     return this.evidencePersistence.add(input, tx);
   }
 
+  addEvidenceWithinChecklistLimits(
+    input: AddEvidenceInput,
+    scope: ReturnScope,
+    limits: { maxPhotos: number; maxVideos: number; enforceLimits: boolean },
+  ): Promise<ReturnEvidenceRecord> {
+    return this.evidencePersistence.addWithinChecklistLimits(input, scope, limits);
+  }
+
   deleteEvidence(returnId: string, evidenceId: string, scope: ReturnScope, tx?: Prisma.TransactionClient): Promise<boolean> {
     return this.evidencePersistence.delete(returnId, evidenceId, scope, tx);
   }
