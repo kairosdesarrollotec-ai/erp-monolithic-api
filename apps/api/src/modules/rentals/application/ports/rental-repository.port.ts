@@ -66,6 +66,15 @@ export interface RentalContractRecord {
   fingerprintTaken?: boolean;
   fingerprintMarkedBy?: string | null;
   fingerprintMarkedAt?: Date | null;
+  correlativeNumber?: string | null;
+  sequenceNumber?: number | null;
+  printedAt?: Date | null;
+  printCount?: number;
+  printedBy?: string | null;
+  isVoided?: boolean;
+  voidReason?: string | null;
+  voidedBy?: string | null;
+  voidedAt?: Date | null;
   createdAt: Date;
 }
 

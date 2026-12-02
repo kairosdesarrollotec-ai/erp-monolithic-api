@@ -9,6 +9,7 @@ import {
   IsUUID,
   Matches,
   MaxLength,
+  ValidateIf,
 } from 'class-validator';
 import { InquiryChannel } from '../../../domain/inquiry-channel';
 
@@ -30,41 +31,48 @@ export class UpdateInquiryDto {
   @IsBoolean()
   touristUse?: boolean;
 
-  @IsOptional()
+  /** Campo obligatorio cuando se incluye: no admite null ni cadena vacía. */
+  @ValidateIf((o: UpdateInquiryDto) => o.destination !== undefined)
   @IsString()
   @IsNotEmpty()
   @MaxLength(200)
   destination?: string;
 
-  @IsOptional()
+  /** Campo validado cuando se incluye: no admite null ni valores <= 0. */
+  @ValidateIf((o: UpdateInquiryDto) => o.estimatedDays !== undefined)
   @IsInt()
   @IsPositive()
   estimatedDays?: number;
 
+  /** Opcional: enviar null explícito borra el valor; ausente (undefined) conserva el valor actual. */
   @IsOptional()
   @Matches(ISO_DATE_ONLY, { message: 'travelStartDate debe tener formato YYYY-MM-DD.' })
-  travelStartDate?: string;
+  travelStartDate?: string | null;
 
+  /** Opcional: enviar null explícito borra el valor; ausente (undefined) conserva el valor actual. */
   @IsOptional()
   @IsInt()
   @IsPositive()
-  partySize?: number;
+  partySize?: number | null;
 
   @IsOptional()
   @IsBoolean()
   isDirtRoad?: boolean;
 
+  /** Opcional: enviar null explícito borra el valor; ausente (undefined) conserva el valor actual. */
   @IsOptional()
   @IsString()
   @MaxLength(150)
-  contactName?: string;
+  contactName?: string | null;
 
+  /** Opcional: enviar null explícito borra el valor; ausente (undefined) conserva el valor actual. */
   @IsOptional()
   @IsString()
   @MaxLength(40)
-  contactPhone?: string;
+  contactPhone?: string | null;
 
+  /** Opcional: enviar null explícito borra el valor; ausente (undefined) conserva el valor actual. */
   @IsOptional()
   @IsString()
-  inquiryDetails?: string;
+  inquiryDetails?: string | null;
 }

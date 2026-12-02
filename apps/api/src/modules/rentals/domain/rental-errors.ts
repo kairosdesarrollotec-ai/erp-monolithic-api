@@ -588,6 +588,17 @@ export class EvidenceVideoLimitReachedError extends DomainUnprocessableError {
   }
 }
 
+export class EvidenceVideoTooShortError extends DomainUnprocessableError {
+  readonly code = 'EVIDENCE_VIDEO_TOO_SHORT';
+
+  constructor(durationSeconds: number, minSeconds: number) {
+    super(
+      `El video del checklist debe durar al menos ${minSeconds} segundos (5 minutos); se recibió ${durationSeconds} s.`,
+      { durationSeconds, minSeconds },
+    );
+  }
+}
+
 export class DestinationAccountNotFoundError extends DomainNotFoundError {
   readonly code = 'DESTINATION_ACCOUNT_NOT_FOUND';
 

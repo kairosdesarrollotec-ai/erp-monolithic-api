@@ -3,8 +3,8 @@ import { InquiryChannel } from '../../domain/inquiry-channel';
 export interface UpdateInquirySnapshot {
   destination?: string;
   estimatedDays?: number;
-  travelStartDate?: Date;
-  partySize?: number;
+  travelStartDate?: Date | null;
+  partySize?: number | null;
   isDirtRoad?: boolean;
   touristUse?: boolean;
 }
@@ -19,8 +19,8 @@ export class UpdateInquiryCommand {
     public readonly snapshot?: UpdateInquirySnapshot,
     public readonly channel?: InquiryChannel,
     public readonly customerId?: string,
-    public readonly contactName?: string,
-    public readonly contactPhone?: string,
-    public readonly inquiryDetails?: string,
+    public readonly contactName?: string | null,
+    public readonly contactPhone?: string | null,
+    public readonly inquiryDetails?: string | null,
   ) {}
 }

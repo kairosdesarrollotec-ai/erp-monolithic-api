@@ -1,7 +1,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { RecordEvidenceHandler } from './record-evidence.handler';
 import { RecordEvidenceCommand } from './record-evidence.command';
-import { EvidenceVideoLimitReachedError, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  EvidenceVideoLimitReachedError,
+  EvidenceVideoTooShortError,
+  RentalStateConflictError,
+} from '../../domain/rental-errors';
 import { testRole } from '../../../users/testing/role-fixtures';
 
 function buildEvidencePort() {
@@ -262,6 +266,112 @@ describe('RecordEvidenceHandler', () => {
         ),
       ).rejects.toThrow(BadRequestException);
       expect(evidence.record).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('T3 (1-dic-2026): duración mínima de videos del checklist (>= 300 s)', () => {
+    it('rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT un video del checklist con durationSeconds < 300', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand(
+            'rent-1',
+            'uid-1',
+            'comp-1',
+            'branch-1',
+            'VIDEO',
+            'INTERIOR',
+            'https://storage.googleapis.com/bucket/short.mp4',
+            'INTERNO',
+            299,
+          ),
+        ),
+      ).rejects.toThrow(EvidenceVideoTooShortError);
+      expect(evidence.record).not.toHaveBeenCalled();
+    });
+
+    it('acepta un video del checklist con durationSeconds >= 300 y persiste la duración', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await handler.execute(
+        new RecordEvidenceCommand(
+          'rent-1',
+          'uid-1',
+          'comp-1',
+          'branch-1',
+          'VIDEO',
+          'INTERIOR',
+          'https://storage.googleapis.com/bucket/ok.mp4',
+          'INTERNO',
+          300,
+        ),
+      );
+      expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ durationSeconds: 300 }));
+    });
+
+    it('exime el video del alcoholímetro (zone=ALCOHOL_TEST) incluso con 30 s', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('VALIDATION') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand(
+            'rent-1',
+            'uid-1',
+            'comp-1',
+            'branch-1',
+            'VIDEO',
+            'ALCOHOL_TEST',
+            'https://storage.googleapis.com/bucket/alc.mp4',
+            undefined,
+            30,
+          ),
+        ),
+      ).resolves.toBeDefined();
+      expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ zone: 'ALCOHOL_TEST', durationSeconds: 30 }));
+    });
+
+    it('permite omitir durationSeconds por compatibilidad hacia atrás', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand(
+            'rent-1',
+            'uid-1',
+            'comp-1',
+            'branch-1',
+            'VIDEO',
+            'INTERIOR',
+            'https://storage.googleapis.com/bucket/legacy.mp4',
+          ),
+        ),
+      ).resolves.toBeDefined();
+      expect(evidence.record).toHaveBeenCalledTimes(1);
     });
   });
 });

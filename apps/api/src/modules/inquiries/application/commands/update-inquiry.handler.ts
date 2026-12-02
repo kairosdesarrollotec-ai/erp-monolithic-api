@@ -26,16 +26,22 @@ export class UpdateInquiryHandler {
 
   async execute(command: UpdateInquiryCommand): Promise<InquiryRecord> {
     if (command.snapshot?.estimatedDays !== undefined) {
-      if (!Number.isInteger(command.snapshot.estimatedDays) || command.snapshot.estimatedDays <= 0) {
+      if (
+        typeof command.snapshot.estimatedDays !== 'number' ||
+        !Number.isInteger(command.snapshot.estimatedDays) ||
+        command.snapshot.estimatedDays <= 0
+      ) {
         throw new InvalidEstimatedDaysError();
       }
     }
 
-    if (command.snapshot?.destination !== undefined && !command.snapshot.destination.trim()) {
-      throw new BadRequestException({
-        code: 'DESTINATION_REQUIRED',
-        detail: 'El destino no puede estar vacío.',
-      });
+    if (command.snapshot?.destination !== undefined) {
+      if (typeof command.snapshot.destination !== 'string' || !command.snapshot.destination.trim()) {
+        throw new BadRequestException({
+          code: 'DESTINATION_REQUIRED',
+          detail: 'El destino no puede estar vacío ni ser nulo.',
+        });
+      }
     }
 
     const context = await this.workContext.authorize({

@@ -39,8 +39,10 @@ import { VehiclePhotoStoragePort } from '../../application/ports/vehicle-photo-s
 
 import { RecordVehicleOperationalFormatHandler } from '../../application/commands/record-vehicle-operational-format.handler';
 import { ListVehicleOperationalRecordsHandler } from '../../application/queries/list-vehicle-operational-records.handler';
+import { ListVehicleRioHandler } from '../../application/queries/list-vehicle-rio.handler';
 import { GetVehicleOperationalRecordDocumentHandler } from '../../application/queries/get-vehicle-operational-record-document.handler';
 import { ListVehicleOperationalRemindersHandler } from '../../application/queries/list-vehicle-operational-reminders.handler';
+import { ListVehicleRioQueryDto } from './dto/list-vehicle-rio-query.dto';
 import { RecordVehicleOperationalFormatDto } from './dto/record-vehicle-operational-format.dto';
 import { SubsanateOperationalObservationDto } from './dto/subsanate-operational-observation.dto';
 import { SubsanateOperationalObservationCommand } from '../../application/commands/subsanate-operational-observation.command';
@@ -59,6 +61,7 @@ export class FleetController {
     private readonly photoStorage: VehiclePhotoStoragePort,
     private readonly recordVehicleOperationalFormatHandler: RecordVehicleOperationalFormatHandler,
     private readonly listVehicleOperationalRecordsHandler: ListVehicleOperationalRecordsHandler,
+    private readonly listVehicleRioHandler: ListVehicleRioHandler,
     private readonly getVehicleOperationalRecordDocumentHandler: GetVehicleOperationalRecordDocumentHandler,
     private readonly listVehicleOperationalRemindersHandler: ListVehicleOperationalRemindersHandler,
     private readonly subsanateOperationalObservationHandler: SubsanateOperationalObservationHandler,
@@ -286,6 +289,29 @@ export class FleetController {
       severityGrade,
       limit: limit ? Number(limit) : undefined,
       offset: offset ? Number(offset) : undefined,
+    });
+  }
+
+  @Get('vehicles/:id/rio')
+  async listVehicleRio(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListVehicleRioQueryDto,
+  ) {
+    return this.listVehicleRioHandler.execute({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+      vehicleId: id,
+      processType: query.processType,
+      processId: query.processId,
+      from: query.from,
+      to: query.to,
+      severityGrade: query.severityGrade,
+      observationStatus: query.observationStatus,
+      limit: query.limit,
+      cursorPerformedAt: query.cursorPerformedAt,
+      cursorId: query.cursorId,
     });
   }
 

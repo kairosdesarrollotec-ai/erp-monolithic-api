@@ -51,6 +51,7 @@ export interface ReturnEvidenceRecord {
   type: ReturnEvidenceType;
   zone: string;
   objectUrl: string;
+  durationSeconds?: number | null;
   uploadedBy: string;
   uploadedAt: Date;
 }
@@ -289,6 +290,7 @@ export interface AddEvidenceInput {
   type: ReturnEvidenceType;
   zone: string;
   objectUrl: string;
+  durationSeconds?: number | null;
   uploadedBy: string;
 }
 

@@ -27,6 +27,7 @@ import { FormalizeContractDto } from './dto/formalize-contract.dto';
 import { ReopenContractingDto } from './dto/reopen-contracting.dto';
 import { GetContractTemplateQueryDto } from './dto/get-contract-template-query.dto';
 import { CompleteDeliveryDto } from './dto/complete-delivery.dto';
+import { RecordEvidenceDto } from './dto/record-evidence.dto';
 import { RequestExtensionDto } from './dto/request-extension.dto';
 import { AuthorizeExtensionDto } from './dto/authorize-extension.dto';
 import { RejectExtensionDto } from './dto/reject-extension.dto';
@@ -213,6 +214,7 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
     ['FormalizeContractRequest', FormalizeContractDto],
     ['ReopenContractingRequest', ReopenContractingDto],
     ['CompleteDeliveryRequest', CompleteDeliveryDto],
+    ['RecordEvidenceRequest', RecordEvidenceDto],
     ['RequestExtensionRequest', RequestExtensionDto],
     ['AuthorizeExtensionRequest', AuthorizeExtensionDto],
     ['RejectExtensionRequest', RejectExtensionDto],
@@ -252,7 +254,7 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
   });
 
   it('DEC-ALQ-CAPWARN-001/002 (contrato 1.11.0): RentalResponse expone vehiclePassengerCapacity (nullable) y companionsCount (RESPONSIBLE)', () => {
-    expect(spec.info.version).toBe('1.18.0');
+    expect(spec.info.version).toBe('1.19.0');
     const contract = flatten(spec.components.schemas.RentalResponse);
     expect(contract.properties.vehiclePassengerCapacity.nullable).toBe(true);
     expect(contract.properties.vehiclePassengerCapacity.type).toBe('integer');
@@ -415,5 +417,107 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
     expect(reqSchema.required).toEqual(expect.arrayContaining(['companyId', 'expenseType', 'amount', 'expenseDate', 'reference']));
     const resSchema = flatten(spec.components.schemas.CompanyExpenseResponse);
     expect(resSchema.required).toEqual(expect.arrayContaining(['id', 'companyId', 'rentalId', 'expenseType', 'amount', 'currency', 'expenseDate', 'reference', 'createdBy', 'createdAt']));
+  });
+
+  it('T1 (contrato 1.19.0): RentalResponse y RentalFileResponse exponen correlativo y ciclo de vida del contrato (DRAFT, ISSUED, VOIDED)', () => {
+    const rentalContract = flatten(spec.components.schemas.RentalResponse);
+    expect(rentalContract.required).toEqual(
+      expect.arrayContaining([
+        'contractNumber',
+        'contractStatus',
+        'contractVoidedAt',
+        'contractVoidReason',
+        'contractPrintCount',
+        'contractLastPrintedAt',
+      ]),
+    );
+    expect(spec.components.schemas.RentalContractLifecycleStatus.enum).toEqual(['DRAFT', 'ISSUED', 'VOIDED']);
+
+    const fileContract = flatten(spec.components.schemas.RentalFileResponse);
+    expect(fileContract.properties.contractNumber).toBeDefined();
+    expect(fileContract.properties.contractStatus).toBeDefined();
+    expect(fileContract.properties.contract.properties.contractNumber).toBeDefined();
+    expect(fileContract.properties.contract.properties.contractStatus).toBeDefined();
+
+    // DRAFT (sin contrato o sin correlativo)
+    const draft = toRentalResponse(buildRentalRecord({ contract: undefined }));
+    expect(draft.contractNumber).toBeNull();
+    expect(draft.contractStatus).toBe('DRAFT');
+    expect(draft.contractVoidedAt).toBeNull();
+    expect(draft.contractVoidReason).toBeNull();
+    expect(draft.contractPrintCount).toBe(0);
+    expect(draft.contractLastPrintedAt).toBeNull();
+
+    // ISSUED (correlativo asignado y no anulado)
+    const printedAt = new Date('2026-12-01T14:30:00Z');
+    const issued = toRentalResponse(
+      buildRentalRecord({
+        contract: {
+          id: 'c-1',
+          rentalId: 'aaaaaaaa-0000-0000-0000-000000000001',
+          contractVariant: 'PERSONAL',
+          status: 'SIGNED',
+          documentRef: null,
+          signedAt: printedAt,
+          fingerprintTaken: true,
+          depositRequired: true,
+          correlativeNumber: 'LIMA-000007',
+          sequenceNumber: 7,
+          printedAt,
+          printCount: 2,
+          printedBy: 'uid-1',
+          isVoided: false,
+          voidReason: null,
+          voidedBy: null,
+          voidedAt: null,
+          createdAt: printedAt,
+        },
+      }),
+    );
+    expect(issued.contractNumber).toBe('LIMA-000007');
+    expect(issued.contractStatus).toBe('ISSUED');
+    expect(issued.contractVoidedAt).toBeNull();
+    expect(issued.contractVoidReason).toBeNull();
+    expect(issued.contractPrintCount).toBe(2);
+    expect(issued.contractLastPrintedAt).toBe('2026-12-01T14:30:00.000Z');
+
+    // VOIDED (anulado)
+    const voidedAt = new Date('2026-12-01T15:00:00Z');
+    const voided = toRentalResponse(
+      buildRentalRecord({
+        contract: {
+          id: 'c-2',
+          rentalId: 'aaaaaaaa-0000-0000-0000-000000000001',
+          contractVariant: 'PERSONAL',
+          status: 'SIGNED',
+          documentRef: null,
+          signedAt: printedAt,
+          fingerprintTaken: true,
+          depositRequired: true,
+          correlativeNumber: 'LIMA-000007',
+          sequenceNumber: 7,
+          printedAt,
+          printCount: 2,
+          printedBy: 'uid-1',
+          isVoided: true,
+          voidReason: 'Error de digitación',
+          voidedBy: 'uid-gerente',
+          voidedAt,
+          createdAt: printedAt,
+        },
+      }),
+    );
+    expect(voided.contractNumber).toBe('LIMA-000007');
+    expect(voided.contractStatus).toBe('VOIDED');
+    expect(voided.contractVoidedAt).toBe('2026-12-01T15:00:00.000Z');
+    expect(voided.contractVoidReason).toBe('Error de digitación');
+    expect(voided.contractPrintCount).toBe(2);
+    expect(voided.contractLastPrintedAt).toBe('2026-12-01T14:30:00.000Z');
+  });
+
+  it('T7 (contrato 1.19.0): signatureData está marcado deprecated: true y sigue siendo opcional en FormalizeContractRequest', () => {
+    const formalize = flatten(spec.components.schemas.FormalizeContractRequest);
+    expect(formalize.required).not.toContain('signatureData');
+    expect(formalize.properties.signatureData.deprecated).toBe(true);
   });
 });

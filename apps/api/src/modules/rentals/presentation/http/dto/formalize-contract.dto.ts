@@ -126,7 +126,9 @@ export class FormalizeContractDto {
   @IsBoolean()
   withDriver?: boolean;
 
-  /** Firma digital capturada como base64 PNG. Opcional. */
+  /**
+   * @deprecated Cierre Ola 2 (T7): el contrato se firma físicamente en papel. Se mantiene opcional por compatibilidad hacia atrás.
+   */
   @IsOptional()
   @IsString()
   signatureData?: string;

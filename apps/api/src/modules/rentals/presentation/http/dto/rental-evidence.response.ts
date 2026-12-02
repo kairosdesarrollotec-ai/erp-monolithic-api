@@ -5,6 +5,7 @@ export class RentalEvidenceResponse {
   zone!: string;
   objectUrl!: string;
   videoTag?: string | null;
+  durationSeconds?: number | null;
   uploadedBy!: string;
   uploadedAt!: string;
 }

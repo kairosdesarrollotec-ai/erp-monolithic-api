@@ -6,6 +6,7 @@ import { RecordReturnEvidenceCommand } from './record-return-evidence.command';
 import { ReturnEvidenceStoragePort } from '../ports/return-evidence-storage.port';
 import {
   InvalidReturnEvidenceError,
+  ReturnEvidenceVideoTooShortError,
   ReturnNotFoundError,
   ReturnStateConflictError,
   ReturnVideoLimitReachedError,
@@ -179,6 +180,48 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
     it('estado SIN_DANOS no admite más evidencia', async () => {
       const { handler } = buildRecord({ status: 'SIN_DANOS' });
       await expect(handler.execute(record(goodUrl))).rejects.toThrow(ReturnStateConflictError);
+    });
+
+    it('T3: rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT un video de checklist con durationSeconds < 300', async () => {
+      const { deps, handler } = buildRecord();
+      const videoUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/video_short.mp4';
+      await expect(
+        handler.execute(
+          new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'interior', videoUrl, 120),
+        ),
+      ).rejects.toThrow(ReturnEvidenceVideoTooShortError);
+      expect(deps.returns.addEvidence).not.toHaveBeenCalled();
+    });
+
+    it('T3: acepta un video de checklist con durationSeconds >= 300 y lo persiste', async () => {
+      const { deps, handler } = buildRecord();
+      const videoUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/video_ok.mp4';
+      await handler.execute(
+        new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'interior', videoUrl, 315),
+      );
+      expect(deps.returns.addEvidence).toHaveBeenCalledWith(expect.objectContaining({ durationSeconds: 315 }));
+    });
+
+    it('T3: exime el video de ALCOHOL_TEST en devolución aunque dure 30 s', async () => {
+      const { deps, handler } = buildRecord();
+      const videoUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/video_alc.mp4';
+      await expect(
+        handler.execute(
+          new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'ALCOHOL_TEST', videoUrl, 30),
+        ),
+      ).resolves.toBeDefined();
+      expect(deps.returns.addEvidence).toHaveBeenCalledWith(expect.objectContaining({ zone: 'ALCOHOL_TEST', durationSeconds: 30 }));
+    });
+
+    it('T3: permite omitir durationSeconds en video de devolución por compatibilidad', async () => {
+      const { deps, handler } = buildRecord();
+      const videoUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/video_legacy.mp4';
+      await expect(
+        handler.execute(
+          new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'interior', videoUrl),
+        ),
+      ).resolves.toBeDefined();
+      expect(deps.returns.addEvidence).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -1,8 +1,11 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Fleet API
-  version: 0.11.0
+  version: 0.12.0
   description: >
+    0.12.0 — Cierre Ola 2 (1-dic-2026, T6): Consulta paginada por cursor de registros RIO (FORMATO_05_RIO) por vehículo
+    (GET /fleet/vehicles/{id}/rio) con filtros por proceso (processType, processId), fechas (from, to),
+    severidad (severityGrade) y estado de observación (observationStatus).
     0.11.0 — HU-15: Bloqueo de puesta fuera de servicio (baja) de vehículo con contrato/reserva activa o compromiso vigente.
     PATCH /fleet/vehicles/{id}/status a OUT_OF_SERVICE responde 422 VEHICLE_HAS_ACTIVE_COMMITMENT
     si el vehículo tiene un alquiler activo (status IN ('ACTIVE', 'RETURN_IN_PROGRESS')), reserva confirmada activa/futura o compromiso vigente.
@@ -623,6 +626,108 @@ paths:
           description: Token de autenticación ausente o inválido
         '403':
           description: Permiso insuficiente para consultar observaciones operativas
+
+  /fleet/vehicles/{id}/rio:
+    get:
+      operationId: listVehicleRio
+      summary: Historial de registros RIO (Formato 05) por vehículo con paginación por cursor y filtros
+      description: >
+        Devuelve los registros de Formato 05 RIO (auto-creados desde FIV/FIVI/FCKE o manuales) de un vehículo,
+        ordenados por performedAt DESC, id DESC. Incluye pendientes y subsanados salvo que se filtre observationStatus.
+        Permiso requerido: VIEW_VEHICLE_OPERATIONAL_FORMAT.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: processType
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 50
+          description: Filtrar por proceso origen (p. ej. RENTAL, RETURN, FIVI, MAINTENANCE)
+        - name: processId
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+          description: Filtrar por ID del proceso origen (p. ej. UUID de alquiler o devolución)
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Fecha/hora mínima de performedAt (ISO 8601 date o date-time; date-only se interpreta 00:00 America/Lima)
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Fecha/hora máxima de performedAt (ISO 8601 date o date-time; date-only incluye todo el día en America/Lima)
+        - name: severityGrade
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 50
+          description: Filtrar por grado de afectación (PENDIENTE_CLASIFICAR, LEVE, MODERADA, GRAVE)
+        - name: observationStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 50
+          description: Filtrar por estado de observación (PENDIENTE, SUBSANADA); omitir devuelve ambos
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursorPerformedAt
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Cursor de paginación (debe enviarse junto con cursorId)
+        - name: cursorId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Cursor de paginación (debe enviarse junto con cursorPerformedAt)
+      responses:
+        '200':
+          description: Página de registros RIO del vehículo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleRioListResponse'
+        '400':
+          description: Parámetros inválidos (INVALID_CURSOR, INVALID_DATE_RANGE o validación de query)
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente (VIEW_VEHICLE_OPERATIONAL_FORMAT)
+        '404':
+          description: Vehículo no encontrado en la empresa (VEHICLE_NOT_FOUND)
 
   /fleet/operational-records/{id}/document:
     get:
@@ -1469,3 +1574,73 @@ components:
             $ref: '#/components/schemas/VehicleOperationalReminderResponse'
         total:
           type: integer
+
+    VehicleRioItemResponse:
+      type: object
+      required:
+        - id
+        - vehicleId
+        - formatType
+        - processType
+        - processId
+        - sourceFormatType
+        - sourceRecordId
+        - sourceZone
+        - sourceItem
+        - observations
+        - detail
+        - observationStatus
+        - severityGrade
+        - subsanacionAction
+        - subsanatedBy
+        - subsanatedByName
+        - subsanatedAt
+        - performedBy
+        - performedAt
+        - createdAt
+        - documentUrl
+      properties:
+        id: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        formatType: { type: string, example: FORMATO_05_RIO }
+        processType: { type: string, nullable: true }
+        processId: { type: string, nullable: true }
+        sourceFormatType: { type: string, nullable: true, example: FORMATO_02_FIV }
+        sourceRecordId: { type: string, format: uuid, nullable: true }
+        sourceZone: { type: string, nullable: true, example: EXTERIORES }
+        sourceItem: { type: string, nullable: true, example: fiv_puertas_capo_cajuela }
+        observations: { type: string, nullable: true }
+        detail: { type: string, nullable: true }
+        observationStatus: { type: string, nullable: true, example: PENDIENTE }
+        severityGrade: { type: string, nullable: true, example: PENDIENTE_CLASIFICAR }
+        subsanacionAction: { type: string, nullable: true }
+        subsanatedBy: { type: string, nullable: true }
+        subsanatedByName: { type: string, nullable: true }
+        subsanatedAt: { type: string, format: date-time, nullable: true }
+        performedBy: { type: string }
+        performedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        documentUrl: { type: string, format: uri, nullable: true }
+
+    VehicleRioListResponse:
+      type: object
+      required:
+        - items
+        - hasMore
+        - nextCursorPerformedAt
+        - nextCursorId
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VehicleRioItemResponse'
+        hasMore:
+          type: boolean
+        nextCursorPerformedAt:
+          type: string
+          format: date-time
+          nullable: true
+        nextCursorId:
+          type: string
+          format: uuid
+          nullable: true

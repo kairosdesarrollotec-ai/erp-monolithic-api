@@ -40,6 +40,25 @@ describe('Sequential Contract Numbering (REQ-VR-23, T8)', () => {
     expect(formatContractCorrelative('', 105)).toBe('SEDE-000105');
   });
 
+  it('supports configurable correlative template, padding, and branch prefix length', () => {
+    expect(
+      formatContractCorrelative('Cusco', 7, { template: 'CTR-{BRANCH}-{YEAR}-{SEQ}', padLength: 8, branchLength: 3, year: 2026 }),
+    ).toBe('CTR-CUS-2026-00000007');
+
+    const prevTemplate = process.env.CONTRACT_CORRELATIVE_TEMPLATE;
+    const prevPad = process.env.CONTRACT_CORRELATIVE_PAD;
+    try {
+      process.env.CONTRACT_CORRELATIVE_TEMPLATE = '{BRANCH}/{SEQ}';
+      process.env.CONTRACT_CORRELATIVE_PAD = '5';
+      expect(formatContractCorrelative('Lima', 9)).toBe('LIMA/00009');
+    } finally {
+      if (prevTemplate === undefined) delete process.env.CONTRACT_CORRELATIVE_TEMPLATE;
+      else process.env.CONTRACT_CORRELATIVE_TEMPLATE = prevTemplate;
+      if (prevPad === undefined) delete process.env.CONTRACT_CORRELATIVE_PAD;
+      else process.env.CONTRACT_CORRELATIVE_PAD = prevPad;
+    }
+  });
+
   it('returns draft preview without allocating sequential number', async () => {
     const rental = {
       id: 'rent-uuid-1',

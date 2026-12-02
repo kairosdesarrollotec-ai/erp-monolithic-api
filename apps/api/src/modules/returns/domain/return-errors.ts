@@ -185,6 +185,17 @@ export class ReturnVideoLimitReachedError extends DomainUnprocessableError {
   }
 }
 
+export class ReturnEvidenceVideoTooShortError extends DomainUnprocessableError {
+  readonly code = 'EVIDENCE_VIDEO_TOO_SHORT';
+
+  constructor(durationSeconds: number, minSeconds: number) {
+    super(
+      `El video del checklist de devolución debe durar al menos ${minSeconds} segundos (5 minutos); se recibió ${durationSeconds} s.`,
+      { durationSeconds, minSeconds },
+    );
+  }
+}
+
 export class MissingResponsibilityDocumentError extends DomainUnprocessableError {
   readonly code = 'MISSING_RESPONSIBILITY_DOCUMENT';
 

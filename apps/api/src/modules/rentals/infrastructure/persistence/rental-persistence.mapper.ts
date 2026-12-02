@@ -102,6 +102,15 @@ export function toRentalContractRecord(row: {
   fingerprintTaken?: boolean;
   fingerprintMarkedBy?: string | null;
   fingerprintMarkedAt?: Date | null;
+  correlativeNumber?: string | null;
+  sequenceNumber?: number | null;
+  printedAt?: Date | null;
+  printCount?: number;
+  printedBy?: string | null;
+  isVoided?: boolean;
+  voidReason?: string | null;
+  voidedBy?: string | null;
+  voidedAt?: Date | null;
   createdAt: Date;
 } | null): RentalContractRecord | null {
   if (!row) return null;
@@ -118,6 +127,15 @@ export function toRentalContractRecord(row: {
     fingerprintTaken: row.fingerprintTaken ?? false,
     fingerprintMarkedBy: row.fingerprintMarkedBy ?? null,
     fingerprintMarkedAt: row.fingerprintMarkedAt ?? null,
+    correlativeNumber: row.correlativeNumber ?? null,
+    sequenceNumber: row.sequenceNumber ?? null,
+    printedAt: row.printedAt ?? null,
+    printCount: row.printCount ?? 0,
+    printedBy: row.printedBy ?? null,
+    isVoided: row.isVoided ?? false,
+    voidReason: row.voidReason ?? null,
+    voidedBy: row.voidedBy ?? null,
+    voidedAt: row.voidedAt ?? null,
     createdAt: row.createdAt,
   };
 }
