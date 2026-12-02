@@ -438,6 +438,76 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     expect(rioRecords[0].observations).toContain('Abolladura en puerta copiloto');
   });
 
+  it('API-1 / A5: rechaza con 422 CHECKLIST_ITEM_OBSERVATION_REQUIRED cualquier ítem M sin observación >= 5 chars y propaga observation al RIO', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const createdRecords: any[] = [];
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => {
+          const rec = { id: `rec-${createdRecords.length + 1}`, ...data, createdAt: new Date() };
+          createdRecords.push(rec);
+          return Promise.resolve(rec);
+        }),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      vehicle: { findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }) },
+      $transaction: jest.fn((cb) => cb(txMock)),
+    } as any;
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+
+    // 1. FIV con ítem M sin observación -> 422
+    await expect(
+      handler.execute({
+        firebaseUid: 'uid-1',
+        companyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-1',
+        formatType: 'FORMATO_02_FIV',
+        data: { fiv_faros_luces: 'M' },
+        performedBy: 'Operador',
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      response: { code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED', items: ['fiv_faros_luces'] },
+    });
+
+    // 2. FCKE con observación demasiado corta (< 5 chars) -> 422
+    await expect(
+      handler.execute({
+        firebaseUid: 'uid-1',
+        companyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-1',
+        formatType: 'FORMATO_08_FCKE',
+        data: { fcke_extintor: { status: 'M', observation: 'malo' } },
+        performedBy: 'Operador',
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      response: { code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED', items: ['fcke_extintor'] },
+    });
+    expect(createdRecords).toHaveLength(0);
+
+    // 3. FCKE con observation >= 5 chars -> guarda y crea RIO con ese texto
+    const saved = await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_08_FCKE',
+      data: { fcke_extintor: { status: 'M', observation: 'Extintor vencido y sin precinto' } },
+      performedBy: 'Operador',
+    });
+    expect((saved.data as any).itemObservations.fcke_extintor).toBe('Extintor vencido y sin precinto');
+    const rio = createdRecords.find((r) => r.formatType === 'FORMATO_05_RIO');
+    expect(rio?.observations).toBe('Extintor vencido y sin precinto');
+  });
+
   it('creating Formato 01 (FIVI) closes open reminder and schedules next reminder at +2 days Lima 23:59:59.999', async () => {
     const { access } = buildFleetAccessService('CAMPO');
     const txMock = {

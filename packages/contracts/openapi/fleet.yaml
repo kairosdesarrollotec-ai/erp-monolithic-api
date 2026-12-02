@@ -513,6 +513,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KairosErrorResponse'
+        '422':
+          description: >
+            CHECKLIST_ITEM_OBSERVATION_REQUIRED: uno o más ítems marcados en mal estado ('M') en FIV/FIVI/FCKE
+            no tienen observación de al menos 5 caracteres (incluye `items` con la lista de ítems faltantes).
+            Las observaciones por ítem se aceptan vía `data.itemObservations[itemKey]`, `data[itemKey].observation`
+            o `data.items[].observation` (y por zona en `data.zoneObservations[zone]` para FIV/FIVI) y se propagan al RIO automático.
 
     get:
       operationId: listVehicleOperationalRecords
