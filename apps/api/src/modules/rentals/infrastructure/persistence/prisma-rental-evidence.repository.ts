@@ -77,7 +77,7 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
       if (limits.enforceLimits) {
         const counts = await this.countByType(input.rentalId, input.scope, tx);
         if (input.type === 'PHOTO' && counts.photos >= limits.maxPhotos) {
-          throw new ChecklistPhotoLimitExceededError(limits.maxPhotos);
+          throw new ChecklistPhotoLimitExceededError(limits.maxPhotos, counts.photos);
         }
         if (input.type === 'VIDEO' && counts.videos >= limits.maxVideos) {
           throw new EvidenceVideoLimitReachedError(limits.maxVideos);

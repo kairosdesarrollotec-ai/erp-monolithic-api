@@ -180,8 +180,11 @@ export class MissingReturnEvidenceError extends DomainUnprocessableError {
 export class ReturnChecklistPhotoLimitExceededError extends DomainUnprocessableError {
   readonly code = 'CHECKLIST_PHOTO_LIMIT_EXCEEDED';
 
-  constructor(max: number) {
-    super(`El checklist de retorno ya tiene las ${max} fotos permitidas (BR-INS-002/003). Elimina una antes de subir otra.`, { max });
+  constructor(max: number, currentCount: number = max) {
+    super(
+      `El checklist de retorno ya tiene ${currentCount} fotos registradas (máximo permitido: ${max}). Las zonas de documentos y controles (ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER) no cuentan para este tope. Elimina una foto del checklist antes de subir otra.`,
+      { currentCount, max },
+    );
   }
 }
 

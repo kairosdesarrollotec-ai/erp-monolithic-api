@@ -387,11 +387,20 @@ describe('RecordEvidenceHandler', () => {
         buildMatrixAuth() as any,
       );
 
-      await expect(
-        handler.execute(
+      const err = await handler
+        .execute(
           new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', 'https://storage.googleapis.com/bucket/p36.jpg'),
-        ),
-      ).rejects.toMatchObject({ code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED' });
+        )
+        .catch((e: unknown) => e as any);
+      expect(err).toMatchObject({
+        httpStatus: 422,
+        code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED',
+        extra: expect.objectContaining({ currentCount: 35, max: 35 }),
+      });
+      expect(err.detail).toContain('35 fotos registradas');
+      expect(err.detail).toContain('máximo permitido: 35');
+      expect(err.detail).toContain('BIOMETRIC_SHEET');
+      expect(err.detail).toContain('no cuentan');
       expect(evidence.record).not.toHaveBeenCalled();
     });
 

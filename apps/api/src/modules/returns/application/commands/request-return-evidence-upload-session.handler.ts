@@ -61,7 +61,7 @@ export class RequestReturnEvidenceUploadSessionHandler {
       const maxPhotos = getMaxChecklistPhotos();
       const maxVideos = getMaxChecklistVideos();
       if (command.type === 'PHOTO' && counts.photos >= maxPhotos) {
-        throw new ReturnChecklistPhotoLimitExceededError(maxPhotos);
+        throw new ReturnChecklistPhotoLimitExceededError(maxPhotos, counts.photos);
       }
       if (command.type === 'VIDEO' && counts.videos >= maxVideos) {
         throw new ReturnVideoLimitReachedError(maxVideos);

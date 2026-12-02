@@ -116,7 +116,7 @@ export class RecordEvidenceHandler {
     if (isChecklistZone) {
       const counts = await this.evidence.countByType(command.rentalId, scope);
       if (command.type === 'PHOTO' && counts.photos >= maxPhotos) {
-        throw new ChecklistPhotoLimitExceededError(maxPhotos);
+        throw new ChecklistPhotoLimitExceededError(maxPhotos, counts.photos);
       }
       if (command.type === 'VIDEO' && counts.videos >= maxVideos) {
         throw new EvidenceVideoLimitReachedError(maxVideos);

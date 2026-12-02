@@ -1036,8 +1036,10 @@ paths:
           description: contentLength supera el máximo permitido (12 MB foto/adjunto paso 3 / 200 MB video)
         '422':
           description: >
-            CHECKLIST_PHOTO_LIMIT_EXCEEDED (máximo 35 fotos de checklist) o CHECKLIST_VIDEO_LIMIT_EXCEEDED
-            (máximo 3 videos de checklist). Zonas excluidas del tope: ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL y ODOMETER.
+            CHECKLIST_PHOTO_LIMIT_EXCEEDED (el detail indica cuántas fotos de checklist hay registradas, el máximo 35 y
+            que las zonas de documentos/controles no cuentan) o CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de
+            checklist). Zonas excluidas del tope (no consumen cupo): `ALCOHOL_TEST`, `MTC`, `BIOMETRIC_SHEET`
+            (exclusión pendiente de confirmación por Fiorella), `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
 
   /rentals/{id}/evidence:
     post:
@@ -1073,9 +1075,12 @@ paths:
           description: Estado incompatible con la zona solicitada
         '422':
           description: >
-            Regla de negocio incumplida: CHECKLIST_PHOTO_LIMIT_EXCEEDED (máximo 35 fotos de checklist),
-            CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de checklist; zonas excluidas: ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER)
-            o EVIDENCE_VIDEO_TOO_SHORT (video del checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta).
+            Regla de negocio incumplida: CHECKLIST_PHOTO_LIMIT_EXCEEDED (el detail informa la cantidad actual de fotos
+            de checklist, el máximo 35 y que las zonas de documentos/controles no cuentan),
+            CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de checklist) o EVIDENCE_VIDEO_TOO_SHORT (video del
+            checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta). Zonas excluidas del tope de fotos
+            y videos: `ALCOHOL_TEST`, `MTC`, `BIOMETRIC_SHEET` (pendiente de confirmación por Fiorella),
+            `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DomainError' }

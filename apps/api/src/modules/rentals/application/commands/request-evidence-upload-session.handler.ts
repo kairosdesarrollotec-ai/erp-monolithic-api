@@ -92,7 +92,7 @@ export class RequestEvidenceUploadSessionHandler {
       const maxPhotos = getMaxChecklistPhotos();
       const maxVideos = getMaxChecklistVideos();
       if (command.type === 'PHOTO' && counts.photos >= maxPhotos) {
-        throw new ChecklistPhotoLimitExceededError(maxPhotos);
+        throw new ChecklistPhotoLimitExceededError(maxPhotos, counts.photos);
       }
       if (command.type === 'VIDEO' && counts.videos >= maxVideos) {
         throw new EvidenceVideoLimitReachedError(maxVideos);

@@ -232,9 +232,16 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
     it('API-1 / A1: rechaza la 36.ª foto de checklist con 422 CHECKLIST_PHOTO_LIMIT_EXCEEDED y acepta FUEL_LEVEL y ODOMETER', async () => {
       const { deps, handler } = buildRecord();
       deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 0 });
-      await expect(
-        handler.execute(record(goodUrl)),
-      ).rejects.toMatchObject({ code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED' });
+      const err = await handler.execute(record(goodUrl)).catch((e: unknown) => e as any);
+      expect(err).toMatchObject({
+        httpStatus: 422,
+        code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED',
+        extra: expect.objectContaining({ currentCount: 35, max: 35 }),
+      });
+      expect(err.detail).toContain('35 fotos registradas');
+      expect(err.detail).toContain('máximo permitido: 35');
+      expect(err.detail).toContain('BIOMETRIC_SHEET');
+      expect(err.detail).toContain('no cuentan');
       expect(deps.returns.addEvidence).not.toHaveBeenCalled();
 
       for (const zone of ['FUEL_LEVEL', 'ODOMETER'] as const) {

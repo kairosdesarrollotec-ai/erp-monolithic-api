@@ -582,10 +582,14 @@ export const MAX_EVIDENCE_PHOTOS = 35;
 export class ChecklistPhotoLimitExceededError extends DomainUnprocessableError {
   readonly code = 'CHECKLIST_PHOTO_LIMIT_EXCEEDED';
 
-  constructor(max: number = MAX_EVIDENCE_PHOTOS) {
+  constructor(max: number = MAX_EVIDENCE_PHOTOS, currentCount: number = max) {
     super(
-      `El checklist ya tiene las ${max} fotos permitidas (BR-INS-002/003). Elimina una antes de subir otra.`,
-      { violations: [{ field: 'evidence', rule: 'BR-INS-002/003', max }] },
+      `El checklist ya tiene ${currentCount} fotos registradas (máximo permitido: ${max}). Las zonas de documentos y controles (ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER) no cuentan para este tope. Elimina una foto del checklist antes de subir otra.`,
+      {
+        currentCount,
+        max,
+        violations: [{ field: 'evidence', rule: 'BR-INS-002/003', currentCount, max }],
+      },
     );
   }
 }

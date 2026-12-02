@@ -58,7 +58,7 @@ export class PrismaReturnEvidencePersistence {
       if (limits.enforceLimits) {
         const counts = await this.countByType(input.returnId, scope, tx);
         if (input.type === 'PHOTO' && counts.photos >= limits.maxPhotos) {
-          throw new ReturnChecklistPhotoLimitExceededError(limits.maxPhotos);
+          throw new ReturnChecklistPhotoLimitExceededError(limits.maxPhotos, counts.photos);
         }
         if (input.type === 'VIDEO' && counts.videos >= limits.maxVideos) {
           throw new ReturnVideoLimitReachedError(limits.maxVideos);
