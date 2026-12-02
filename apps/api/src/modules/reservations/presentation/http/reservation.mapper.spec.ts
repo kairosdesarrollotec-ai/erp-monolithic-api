@@ -89,4 +89,59 @@ describe('toReservationResponse', () => {
     expect(remoteFulfilled.missingRequirements).not.toContain('VIDEO_360');
     expect(remoteFulfilled.missingRequirements).not.toContain('SIGNED_ACCEPTANCE');
   });
+
+  it('T5: expone holdExpiresAt y holdChannel solo mientras el bloqueo está vigente en DRAFT sin pago', () => {
+    const now = new Date('2026-12-02T15:10:00.000Z');
+    const activeExpiry = new Date('2026-12-02T15:30:00.000Z');
+    const expiredExpiry = new Date('2026-12-02T15:05:00.000Z');
+
+    const activeDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: null,
+        holdExpiresAt: activeExpiry,
+        holdChannel: 'PRESENCIAL',
+      }),
+      { now },
+    );
+    expect(activeDraft.holdExpiresAt).toBe(activeExpiry.toISOString());
+    expect(activeDraft.holdChannel).toBe('PRESENCIAL');
+
+    // Bloqueo vencido pero aún sin barrer -> null en respuesta
+    const expiredDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: null,
+        holdExpiresAt: expiredExpiry,
+        holdChannel: 'PRESENCIAL',
+      }),
+      { now },
+    );
+    expect(expiredDraft.holdExpiresAt).toBeNull();
+    expect(expiredDraft.holdChannel).toBeNull();
+
+    // Borrador con pago registrado o reserva confirmada -> null
+    const paidDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: now,
+        holdExpiresAt: activeExpiry,
+        holdChannel: 'PRESENCIAL',
+      }),
+      { now },
+    );
+    expect(paidDraft.holdExpiresAt).toBeNull();
+    expect(paidDraft.holdChannel).toBeNull();
+
+    const confirmed = toReservationResponse(
+      record({
+        status: 'CONFIRMED',
+        holdExpiresAt: activeExpiry,
+        holdChannel: 'PRESENCIAL',
+      }),
+      { now },
+    );
+    expect(confirmed.holdExpiresAt).toBeNull();
+    expect(confirmed.holdChannel).toBeNull();
+  });
 });

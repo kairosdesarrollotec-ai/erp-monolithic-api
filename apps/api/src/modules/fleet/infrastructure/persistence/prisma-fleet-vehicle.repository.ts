@@ -122,7 +122,17 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
   }
 
   async findConflicts(vehicleIds: readonly string[], from: Date, to: Date) {
-    return findVehicleConflicts(this.prisma, vehicleIds, from, to);
+    const raw = await findVehicleConflicts(this.prisma, vehicleIds, from, to);
+    const mapped = new Map<string, { vehicleId: string; from: Date; to: Date; source: 'COMMITMENT' | 'RESERVATION' }>();
+    for (const [vehicleId, conflict] of raw.entries()) {
+      mapped.set(vehicleId, {
+        vehicleId: conflict.vehicleId,
+        from: conflict.from,
+        to: conflict.to,
+        source: conflict.source === 'COMMITMENT' ? 'COMMITMENT' : 'RESERVATION',
+      });
+    }
+    return mapped;
   }
 
   async list(

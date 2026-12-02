@@ -54,6 +54,7 @@ const ACTION_DESCRIPTIONS: Record<string, string> = {
   RESERVATION_SALE_FLAGGED: 'Vehículo marcado como vendido',
   RESERVATION_SALE_RESOLVED: 'Venta resuelta',
   RESERVATION_REMINDER_REGISTERED: 'Recordatorio de reserva enviado',
+  RESERVATION_HOLD_EXTENDED: 'Bloqueo temporal ampliado',
 
   // Alquileres
   RENTAL_CREATED: 'Alquiler creado',

@@ -3,10 +3,11 @@ import { findFirstVehicleConflict, findVehicleConflicts, formatDateDMY } from '.
 const FROM = new Date('2026-10-20T00:00:00.000Z');
 const TO = new Date('2026-10-25T00:00:00.000Z');
 
-function build(commitments: unknown[] = [], reservations: unknown[] = []) {
+function build(commitments: unknown[] = [], reservations: unknown[] = [], holds: unknown[] = []) {
   const client = {
     vehicleCommitment: { findMany: jest.fn().mockResolvedValue(commitments) },
     reservation: { findMany: jest.fn().mockResolvedValue(reservations) },
+    reservationVehicleHold: { findMany: jest.fn().mockResolvedValue(holds) },
   };
   return client;
 }
@@ -122,6 +123,40 @@ describe('findVehicleConflicts', () => {
 
     expect(map.size).toBe(0);
     expect(client.vehicleCommitment.findMany).not.toHaveBeenCalled();
+  });
+
+  it('T5: detecta conflicto con un bloqueo suave vigente (HOLD) e incluye heldUntil y holdingReservationId', async () => {
+    const now = new Date('2026-10-19T12:00:00.000Z');
+    const heldUntil = new Date('2026-10-19T12:30:00.000Z');
+    const client = build([], [], [
+      { vehicleId: 'v1', reservationId: 'res-draft-1', startsAt: FROM, endsAt: TO, expiresAt: heldUntil },
+    ]);
+
+    const map = await findVehicleConflicts(client as never, ['v1'], FROM, TO, {
+      excludeReservationId: 'res-other',
+      now,
+    });
+
+    expect(map.get('v1')).toEqual({
+      vehicleId: 'v1',
+      from: FROM,
+      to: TO,
+      source: 'HOLD',
+      heldUntil,
+      holdingReservationId: 'res-draft-1',
+    });
+    expect(client.reservationVehicleHold.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          vehicleId: { in: ['v1'] },
+          expiresAt: { gt: now },
+          startsAt: { lt: TO },
+          endsAt: { gt: FROM },
+          reservationId: { not: 'res-other' },
+          reservation: { status: 'DRAFT' },
+        }),
+      }),
+    );
   });
 });
 

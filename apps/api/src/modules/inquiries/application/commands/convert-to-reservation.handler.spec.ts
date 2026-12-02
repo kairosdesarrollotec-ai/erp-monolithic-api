@@ -98,12 +98,12 @@ const command = (startAt: Date = START) =>
   new ConvertToReservationCommand('inq-1', 'uid-1', COMPANY, BRANCH, 2, 'PRESENCIAL', startAt);
 
 describe('ConvertToReservationHandler (caso de uso unico Consulta -> Reserva)', () => {
-  it('en UNA transaccion Serializable: transiciona a CONVERTIDA, crea la reserva desde la cotizacion vigente y audita', async () => {
+  it('en UNA transaccion ReadCommitted (con bloqueo de fila por vehiculo): transiciona a CONVERTIDA, crea la reserva desde la cotizacion vigente y audita', async () => {
     const { handler, inquiries, reservations, audit, outbox, transactions } = build();
 
     const result = await handler.execute(command());
 
-    expect(transactions.run).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'Serializable' });
+    expect(transactions.run).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'ReadCommitted' });
     expect(inquiries.findById).toHaveBeenLastCalledWith('inq-1', SCOPE, transactions.tx);
     expect(inquiries.convertToReservation).toHaveBeenCalledWith({ id: 'inq-1', ...SCOPE, expectedVersion: 2, interaction: expect.objectContaining({ channel: 'WHATSAPP', outcome: 'CONVERTIDA_A_RESERVA' }) }, ['COTIZADA'], transactions.tx);
     expect(reservations.create).toHaveBeenCalledWith(

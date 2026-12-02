@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { ReservationRecord } from '../../application/ports/reservation-repository.port';
 import type { PaymentMethod } from '../../domain/reservation-payment-method';
+import type { ReservationHoldChannel } from '../../domain/reservation-hold';
 import { buildVehicleDataWarnings } from '../../../../common/domain/vehicle-data-warnings';
 
 /**
@@ -15,11 +16,12 @@ import { buildVehicleDataWarnings } from '../../../../common/domain/vehicle-data
  * select/include deja de coincidir con el shape usado abajo.
  */
 export type ReservationWithRelations = Prisma.ReservationGetPayload<{
-  include: { customer: true; vehicle: true; documents?: true };
+  include: { customer: true; vehicle: true; documents?: true; vehicleHold?: true };
 }>;
 
 export function toReservationRecord(row: ReservationWithRelations): ReservationRecord {
   const docs = (row as { documents?: Array<{ documentType: string }> }).documents ?? [];
+  const hold = (row as { vehicleHold?: { expiresAt: Date; channel: string } | null }).vehicleHold ?? null;
   return {
     id: row.id,
     organizationId: row.organizationId,
@@ -64,10 +66,12 @@ export function toReservationRecord(row: ReservationWithRelations): ReservationR
     createdAt: row.createdAt,
     createdBy: row.createdBy,
     createdByName: (row as any).createdByName ?? null,
+    holdExpiresAt: hold ? hold.expiresAt : null,
+    holdChannel: hold ? (hold.channel as ReservationHoldChannel) : null,
     version: row.version,
   };
 }
 
-/** `include` comun para leer una reserva con su cliente, vehiculo y documentos. */
-export const RESERVATION_INCLUDE = { customer: true, vehicle: true, documents: true } as const;
+/** `include` comun para leer una reserva con su cliente, vehiculo, documentos y bloqueo temporal. */
+export const RESERVATION_INCLUDE = { customer: true, vehicle: true, documents: true, vehicleHold: true } as const;
 

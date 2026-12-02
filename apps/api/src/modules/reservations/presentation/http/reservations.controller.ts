@@ -41,6 +41,9 @@ import { ResolveVehicleSaleCommand } from '../../application/commands/resolve-ve
 import { ChangeReservationVehicleHandler } from '../../application/commands/change-reservation-vehicle.handler';
 import { ChangeReservationVehicleCommand } from '../../application/commands/change-reservation-vehicle.command';
 import { ChangeReservationVehicleDto } from './dto/change-reservation-vehicle.dto';
+import { ExtendReservationHoldHandler } from '../../application/commands/extend-reservation-hold.handler';
+import { ExtendReservationHoldCommand } from '../../application/commands/extend-reservation-hold.command';
+import { ExtendReservationHoldDto } from './dto/extend-reservation-hold.dto';
 import { FlagVehicleSaleDto } from './dto/flag-vehicle-sale.dto';
 import { ResolveVehicleSaleDto } from './dto/resolve-vehicle-sale.dto';
 import { GetReservationHandler } from '../../application/queries/get-reservation.handler';
@@ -94,6 +97,7 @@ export class ReservationsController {
     private readonly flagVehicleSale: FlagVehicleSaleHandler,
     private readonly resolveVehicleSale: ResolveVehicleSaleHandler,
     private readonly changeReservationVehicle: ChangeReservationVehicleHandler,
+    private readonly extendReservationHold: ExtendReservationHoldHandler,
     private readonly getReservation: GetReservationHandler,
     private readonly listReservations: ListReservationsHandler,
     private readonly requestDocumentUploadSession: RequestReservationDocumentUploadSessionHandler,
@@ -388,6 +392,28 @@ export class ReservationsController {
       new ChangeReservationVehicleCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, parseVersionIfMatch(ifMatch), dto.vehicleId),
     );
     return toReservationResponse(changed);
+  }
+
+  /** T5 (Ola 2): amplía el bloqueo temporal de una reserva en borrador (presencial hasta 60 min totales; remoto no ampliable). */
+  @Post(':id/hold/extend')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async extendHold(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ExtendReservationHoldDto,
+  ): Promise<ReservationResponse> {
+    const updated = await this.extendReservationHold.execute(
+      new ExtendReservationHoldCommand(
+        id,
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        dto.reason,
+        dto.additionalMinutes,
+      ),
+    );
+    return toReservationResponse(updated);
   }
 
   @Post(':id/documents/upload-url')

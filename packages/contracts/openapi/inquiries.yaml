@@ -1,8 +1,10 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Inquiries API
-  version: 0.9.0
+  version: 0.10.0
   description: >
+    0.10.0 — Ola 2 (T5, 2-dic-2026):
+    - `POST /inquiries/{id}/commands/convert-to-reservation` crea un bloqueo suave temporal sobre el vehículo (30 min presencial, 2 h remoto) y responde 409 `VEHICLE_HELD_BY_DRAFT` (con `heldUntil` y `holdingReservationId`, sin datos personales) si otro borrador mantiene un bloqueo vigente sobre el mismo vehículo y fechas.
     0.9.0 — DEC-R1-FIX-001 (23-oct-2026, R1):
     - 422 PLAN_RATE_NOT_CONFIGURED: si el vehiculo elegido no tiene tarifa configurada para el plan especificado (NORMAL, PLUS o LIBRE).
     0.8.0 — DEC-CON-TROCHA-001 / DEC-CON-PLANS-001 (23-oct-2026, ADITIVO):
@@ -293,6 +295,9 @@ paths:
           description: >
             QUOTATION_EXPIRED (volver a cotizar), INQUIRY_ALREADY_CONVERTED
             (la base ya tiene una reserva para esta consulta),
+            VEHICLE_HELD_BY_DRAFT (otro borrador mantiene un bloqueo temporal vigente
+            sobre el vehículo y fechas; incluye heldUntil y holdingReservationId sin
+            datos personales), VEHICLE_NOT_AVAILABLE (compromiso o reserva pagada/confirmada),
             TRANSACTION_CONFLICT (conflicto concurrente persistente,
             reintentar), IDEMPOTENCY_KEY_REUSED o IDEMPOTENCY_KEY_IN_PROGRESS
           content:
