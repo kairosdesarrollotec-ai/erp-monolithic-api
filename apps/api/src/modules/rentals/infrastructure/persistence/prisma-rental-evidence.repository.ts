@@ -3,11 +3,16 @@ import { Prisma } from '@prisma/client';
 import { NON_CHECKLIST_EVIDENCE_ZONES } from '../../domain/alcohol-test-result';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import {
+  ChecklistLimitCheckOptions,
   RentalEvidenceCounts,
   RentalEvidenceRecord,
   RentalEvidenceRepositoryPort,
   RecordRentalEvidenceInput,
 } from '../../application/ports/rental-evidence-repository.port';
+import {
+  ChecklistPhotoLimitExceededError,
+  EvidenceVideoLimitReachedError,
+} from '../../domain/rental-errors';
 import { RentalScope } from '../../application/ports/rental-repository.port';
 
 function toRecord(row: {
@@ -57,6 +62,29 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
       },
     });
     return toRecord(row);
+  }
+
+  async recordWithinChecklistLimits(
+    input: RecordRentalEvidenceInput,
+    limits: ChecklistLimitCheckOptions,
+  ): Promise<RentalEvidenceRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM "rentals" WHERE id = ${input.rentalId} FOR UPDATE`;
+      const existing = await this.findByObjectUrl(input.rentalId, input.objectUrl, input.scope, tx);
+      if (existing) {
+        return existing;
+      }
+      if (limits.enforceLimits) {
+        const counts = await this.countByType(input.rentalId, input.scope, tx);
+        if (input.type === 'PHOTO' && counts.photos >= limits.maxPhotos) {
+          throw new ChecklistPhotoLimitExceededError(limits.maxPhotos);
+        }
+        if (input.type === 'VIDEO' && counts.videos >= limits.maxVideos) {
+          throw new EvidenceVideoLimitReachedError(limits.maxVideos);
+        }
+      }
+      return this.record(input, tx);
+    });
   }
 
   async findByObjectUrl(

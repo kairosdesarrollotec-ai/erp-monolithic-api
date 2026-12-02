@@ -1,4 +1,8 @@
 import type { RentalStatus } from './rental-status';
+import {
+  CHECKLIST_EXCLUDED_ZONES,
+  isChecklistExcludedZone,
+} from '../../../common/domain/checklist-evidence';
 
 /**
  * TDD-03-alquiler.md seccion 8.2 y BR-ALQ-005.
@@ -25,11 +29,8 @@ export const STEP3_EVIDENCE_ZONES = [
   RENTAL_RENIEC_RECORD_EVIDENCE_ZONE,
 ] as const;
 
-/** Zonas de evidencia ajenas al checklist de entrega (paso 4): no cuentan para las 35 fotos ni el tope de 3 videos. */
-export const NON_CHECKLIST_EVIDENCE_ZONES = [
-  ...STEP2_EVIDENCE_ZONES,
-  ...STEP3_EVIDENCE_ZONES,
-] as const;
+/** Zonas de evidencia ajenas al checklist de entrega (paso 4): no cuentan para las 35 fotos ni el tope de 3 videos (A1: incluye FUEL_LEVEL y ODOMETER). */
+export const NON_CHECKLIST_EVIDENCE_ZONES = CHECKLIST_EXCLUDED_ZONES;
 
 /** Tipos MIME admitidos para los adjuntos del paso 3 (PDF o imagen, nunca video). */
 export const STEP3_EVIDENCE_CONTENT_TYPES = [
@@ -48,7 +49,7 @@ export function isStep3EvidenceZone(zone: string): boolean {
 }
 
 export function isNonChecklistEvidenceZone(zone: string): boolean {
-  return isStep2EvidenceZone(zone) || isStep3EvidenceZone(zone);
+  return isChecklistExcludedZone(zone);
 }
 
 /**

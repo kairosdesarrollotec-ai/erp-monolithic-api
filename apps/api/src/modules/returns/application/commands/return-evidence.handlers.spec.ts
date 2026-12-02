@@ -55,12 +55,17 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
       await expect(handler.execute(upload('VIDEO', 'image/jpeg', 1000))).rejects.toThrow(InvalidReturnEvidenceError);
     });
 
-    it('un cuarto VIDEO -> ReturnVideoLimitReachedError; con 2 videos permite el tercero; fotos sin tope de videos', async () => {
+    it('un cuarto VIDEO -> ReturnVideoLimitReachedError; con 2 videos permite el tercero; fotos respetan su propio tope de 35', async () => {
       const full = buildUpload();
-      full.deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 3 });
+      full.deps.returns.countEvidenceByType.mockResolvedValue({ photos: 34, videos: 3 });
       await expect(full.handler.execute(upload('VIDEO', 'video/mp4', 1000))).rejects.toThrow(ReturnVideoLimitReachedError);
       expect(full.storage.generateSignedUploadUrl).not.toHaveBeenCalled();
       await expect(full.handler.execute(upload('PHOTO', 'image/jpeg', 1000))).resolves.toBeDefined();
+
+      full.deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 0 });
+      await expect(full.handler.execute(upload('PHOTO', 'image/jpeg', 1000))).rejects.toMatchObject({
+        code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED',
+      });
 
       const two = buildUpload();
       two.deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 2 });
@@ -222,6 +227,23 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
         ),
       ).resolves.toBeDefined();
       expect(deps.returns.addEvidence).toHaveBeenCalledTimes(1);
+    });
+
+    it('API-1 / A1: rechaza la 36.ª foto de checklist con 422 CHECKLIST_PHOTO_LIMIT_EXCEEDED y acepta FUEL_LEVEL y ODOMETER', async () => {
+      const { deps, handler } = buildRecord();
+      deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 0 });
+      await expect(
+        handler.execute(record(goodUrl)),
+      ).rejects.toMatchObject({ code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED' });
+      expect(deps.returns.addEvidence).not.toHaveBeenCalled();
+
+      for (const zone of ['FUEL_LEVEL', 'ODOMETER'] as const) {
+        const url = `https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/photo_${zone.toLowerCase()}.jpg`;
+        await expect(
+          handler.execute(new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', zone, url)),
+        ).resolves.toBeDefined();
+      }
+      expect(deps.returns.addEvidence).toHaveBeenCalledTimes(2);
     });
   });
 });

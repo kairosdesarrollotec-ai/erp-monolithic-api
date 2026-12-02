@@ -971,7 +971,9 @@ paths:
         '413':
           description: contentLength supera el máximo permitido (12 MB foto/adjunto paso 3 / 200 MB video)
         '422':
-          description: EVIDENCE_VIDEO_LIMIT_REACHED (máximo 3 videos de carrocería/cabina/accesorios; no cuenta ALCOHOL_TEST ni paso 3)
+          description: >
+            CHECKLIST_PHOTO_LIMIT_EXCEEDED (máximo 35 fotos de checklist) o CHECKLIST_VIDEO_LIMIT_EXCEEDED
+            (máximo 3 videos de checklist). Zonas excluidas del tope: ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL y ODOMETER.
 
   /rentals/{id}/evidence:
     post:
@@ -1007,7 +1009,8 @@ paths:
           description: Estado incompatible con la zona solicitada
         '422':
           description: >
-            Regla de negocio incumplida: EVIDENCE_VIDEO_LIMIT_REACHED (ya se alcanzó el máximo de 3 videos de checklist)
+            Regla de negocio incumplida: CHECKLIST_PHOTO_LIMIT_EXCEEDED (máximo 35 fotos de checklist),
+            CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de checklist; zonas excluidas: ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER)
             o EVIDENCE_VIDEO_TOO_SHORT (video del checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta).
           content:
             application/json:

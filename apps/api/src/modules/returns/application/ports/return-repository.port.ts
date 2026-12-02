@@ -308,6 +308,15 @@ export abstract class ReturnRepositoryPort {
   abstract addDamage(input: AddDamageInput, tx?: Prisma.TransactionClient): Promise<ReturnDamageRecord>;
   abstract addImmobilizationCharge(input: AddImmobilizationChargeInput, tx?: Prisma.TransactionClient): Promise<ImmobilizationChargeRecord>;
   abstract addEvidence(input: AddEvidenceInput, tx?: Prisma.TransactionClient): Promise<ReturnEvidenceRecord>;
+  /**
+   * API-1 / A1: inserción atómica con bloqueo `FOR UPDATE` sobre `rental_returns`,
+   * idempotencia por objectUrl y validación de topes de fotos/videos del checklist.
+   */
+  addEvidenceWithinChecklistLimits?(
+    input: AddEvidenceInput,
+    scope: ReturnScope,
+    limits: { maxPhotos: number; maxVideos: number; enforceLimits: boolean },
+  ): Promise<ReturnEvidenceRecord>;
   /** O-67: busca una evidencia ya registrada con ese objectUrl en la devolucion (idempotencia ante reintentos del cliente). */
   abstract findEvidenceByObjectUrl(
     returnId: string,

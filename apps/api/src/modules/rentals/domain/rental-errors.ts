@@ -577,8 +577,21 @@ export class IdentityVerificationRequiredError extends DomainUnprocessableError 
 /** BR-INS-002/003: el checklist tiene exactamente 3 videos independientes (interior, exterior, instrucciones); no se admite un cuarto. */
 export const MAX_EVIDENCE_VIDEOS = 3;
 
+export const MAX_EVIDENCE_PHOTOS = 35;
+
+export class ChecklistPhotoLimitExceededError extends DomainUnprocessableError {
+  readonly code = 'CHECKLIST_PHOTO_LIMIT_EXCEEDED';
+
+  constructor(max: number = MAX_EVIDENCE_PHOTOS) {
+    super(
+      `El checklist ya tiene las ${max} fotos permitidas (BR-INS-002/003). Elimina una antes de subir otra.`,
+      { violations: [{ field: 'evidence', rule: 'BR-INS-002/003', max }] },
+    );
+  }
+}
+
 export class EvidenceVideoLimitReachedError extends DomainUnprocessableError {
-  readonly code = 'EVIDENCE_VIDEO_LIMIT_REACHED';
+  readonly code = 'CHECKLIST_VIDEO_LIMIT_EXCEEDED';
 
   constructor(max: number = MAX_EVIDENCE_VIDEOS) {
     super(
@@ -587,6 +600,8 @@ export class EvidenceVideoLimitReachedError extends DomainUnprocessableError {
     );
   }
 }
+
+export const ChecklistVideoLimitExceededError = EvidenceVideoLimitReachedError;
 
 export class EvidenceVideoTooShortError extends DomainUnprocessableError {
   readonly code = 'EVIDENCE_VIDEO_TOO_SHORT';
