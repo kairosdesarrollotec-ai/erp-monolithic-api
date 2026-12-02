@@ -13,6 +13,7 @@ import { CancelReservationDto } from './dto/cancel-reservation.dto';
 import { CommandScopeDto } from './dto/command-scope.dto';
 import { FlagVehicleSaleDto } from './dto/flag-vehicle-sale.dto';
 import { ResolveVehicleSaleDto } from './dto/resolve-vehicle-sale.dto';
+import { ExtendReservationHoldDto } from './dto/extend-reservation-hold.dto';
 import { SALE_DECISIONS } from '../../domain/reservation-sale-resolution';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
 import { RESERVATION_LIST_MAX_LIMIT, RESERVATION_LIST_DEFAULT_LIMIT } from '../../domain/reservation-pagination';
@@ -172,6 +173,7 @@ describe('Contrato OpenAPI reservations.yaml vs backend', () => {
     ['CommandScopeRequest', CommandScopeDto],
     ['FlagVehicleSaleRequest', FlagVehicleSaleDto],
     ['ResolveVehicleSaleRequest', ResolveVehicleSaleDto],
+    ['ExtendReservationHoldRequest', ExtendReservationHoldDto],
   ])('%s: mismos campos y mismos obligatorios que el DTO', (schemaName, dto) => {
     const contract = flatten(spec.components.schemas[schemaName]);
     const fields = dtoFields(dto as new () => unknown);

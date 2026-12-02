@@ -596,6 +596,7 @@ model Vehicle {
   operationalRecords VehicleOperationalRecord[]
   formatReminders    VehicleFormatReminder[]
   expenses           Expense[]
+  reservationHolds   ReservationVehicleHold[]
 
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId])
@@ -882,6 +883,7 @@ model Reservation {
   documents   ReservationDocument[]
   resolutions ReservationResolution[]
   reminder    ReservationReminder?
+  vehicleHold ReservationVehicleHold?
 
   // Hallazgo critico PR#6 ("IDOR entre sedes/empresas"): este indice
   // respalda el filtro de scope completo (organizationId +
@@ -891,6 +893,33 @@ model Reservation {
   @@index([customerId, createdAt])
   @@index([operatingCompanyId, createdBy])
   @@map("reservations")
+}
+
+/// T5 (Ola 2): bloqueo suave temporal para reservas en borrador (DRAFT).
+/// NO se integra en EXCLUDE USING gist porque now() es volatil; los bloqueos
+/// vencidos (expires_at <= now()) se ignoran en todas las consultas aunque
+/// aun no hayan sido depurados por el barrido periodico.
+model ReservationVehicleHold {
+  id                 String   @id @default(uuid())
+  organizationId     String   @map("organization_id")
+  operatingCompanyId String   @map("operating_company_id")
+  reservationId      String   @unique @map("reservation_id")
+  vehicleId          String   @map("vehicle_id")
+  startsAt           DateTime @map("starts_at")
+  endsAt             DateTime @map("ends_at")
+  channel            String   @db.VarChar(20)
+  expiresAt          DateTime @map("expires_at")
+  extendedCount      Int      @default(0) @map("extended_count")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  vehicle     Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, expiresAt])
+  @@index([expiresAt])
+  @@index([organizationId, operatingCompanyId])
+  @@map("reservation_vehicle_holds")
 }
 
 /// TDD-RES-001.md seccion 9.3 - evidencia de aceptacion remota (BR-RES-006).

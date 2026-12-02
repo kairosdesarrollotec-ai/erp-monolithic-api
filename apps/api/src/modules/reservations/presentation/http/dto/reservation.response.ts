@@ -1,6 +1,7 @@
 import { VehicleDataWarning } from '../../../../../common/domain/vehicle-data-warnings';
 import { ReservationStatus } from '../../../domain/reservation-status';
 import { ChannelMode, CustomerLocation } from '../../../domain/channel-mode';
+import type { ReservationHoldChannel } from '../../../domain/reservation-hold';
 
 export interface SaleResolutionResponse {
   id: string;
@@ -83,6 +84,10 @@ export interface ReservationResponse {
   createdAt: string;
   createdBy?: string;
   createdByName?: string | null;
+  /** T5 (Ola 2): fecha/hora ISO UTC en que vence el bloqueo temporal del borrador (null si no hay bloqueo vigente). */
+  holdExpiresAt: string | null;
+  /** T5 (Ola 2): canal del bloqueo temporal vigente (PRESENCIAL | REMOTO; null si no hay bloqueo vigente). */
+  holdChannel: ReservationHoldChannel | null;
   /** RES-08: true si ya llego la fecha pactada (now >= startAt). El no-show NO es automatico (pendiente de Fiorella). */
   startDatePassed: boolean;
   /** RES-07: ultima resolucion por venta del vehiculo. Solo el detalle (GET /reservations/{id}) la incluye. */

@@ -8,6 +8,8 @@ import { CancelReservationHandler } from './application/commands/cancel-reservat
 import { FlagVehicleSaleHandler } from './application/commands/flag-vehicle-sale.handler';
 import { ChangeReservationVehicleHandler } from './application/commands/change-reservation-vehicle.handler';
 import { ResolveVehicleSaleHandler } from './application/commands/resolve-vehicle-sale.handler';
+import { ExtendReservationHoldHandler } from './application/commands/extend-reservation-hold.handler';
+import { ReservationHoldPurgeScheduler } from './infrastructure/scheduling/reservation-hold-purge.scheduler';
 import { SaleAlternativeVehicleGuard } from './application/services/sale-alternative-vehicle.guard';
 import { ReservationSaleResolutionRepositoryPort } from './application/ports/reservation-sale-resolution-repository.port';
 import { PrismaReservationSaleResolutionRepository } from './infrastructure/persistence/prisma-reservation-sale-resolution.repository';
@@ -53,6 +55,8 @@ import { PrismaAirportServiceRepository } from './infrastructure/persistence/pri
     FlagVehicleSaleHandler,
     ResolveVehicleSaleHandler,
     ChangeReservationVehicleHandler,
+    ExtendReservationHoldHandler,
+    ReservationHoldPurgeScheduler,
     SaleAlternativeVehicleGuard,
     GetReservationHandler,
     ListReservationsHandler,

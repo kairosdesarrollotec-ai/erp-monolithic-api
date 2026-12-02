@@ -76,6 +76,13 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
     if (!record.signedAcceptanceUploaded) missingRequirements.push('SIGNED_ACCEPTANCE');
   }
 
+  const now = extras.now ?? new Date();
+  const hasActiveHold =
+    record.status === 'DRAFT' &&
+    record.paymentValidatedAt == null &&
+    record.holdExpiresAt != null &&
+    record.holdExpiresAt.getTime() > now.getTime();
+
   return {
     id: record.id,
     status: record.status,
@@ -111,7 +118,9 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
     createdByName: extras.canViewActors ? (record.createdByName ?? null) : null,
-    startDatePassed: (extras.now ?? new Date()).getTime() >= record.startAt.getTime(),
+    holdExpiresAt: hasActiveHold ? record.holdExpiresAt!.toISOString() : null,
+    holdChannel: hasActiveHold ? (record.holdChannel ?? null) : null,
+    startDatePassed: now.getTime() >= record.startAt.getTime(),
     ...(extras.saleResolution === undefined
       ? {}
       : { saleResolution: extras.saleResolution ? toSaleResolutionResponse(extras.saleResolution) : null }),

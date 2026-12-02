@@ -109,7 +109,12 @@ export class PrismaFleetAvailabilityAdapter extends FleetAvailabilityPort {
     const conflict = await findFirstVehicleConflict(this.prisma, query.vehicleId, windowStart, windowEnd);
 
     if (conflict) {
-      const origen = conflict.source === 'COMMITMENT' ? 'un alquiler o compromiso' : 'una reserva';
+      const origen =
+        conflict.source === 'COMMITMENT'
+          ? 'un alquiler o compromiso'
+          : conflict.source === 'HOLD'
+            ? 'una reserva en borrador con bloqueo temporal'
+            : 'una reserva';
       return {
         eligible: false,
         reason: `El vehículo no está disponible para el período solicitado (${formatDateDMY(windowStart)} al ${formatDateDMY(windowEnd)}): choca con ${origen} del ${formatDateDMY(conflict.from)} al ${formatDateDMY(conflict.to)}.`,

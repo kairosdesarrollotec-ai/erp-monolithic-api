@@ -15,6 +15,10 @@ import {
 } from '../../domain/inquiry-errors';
 import { ProvisionalQuotingGuard } from '../services/provisional-quoting.guard';
 import { ReservationRepositoryPort, ReservationRecord } from '../../../reservations/application/ports/reservation-repository.port';
+import {
+  VehicleHeldByDraftError,
+  VehicleNotAvailableError,
+} from '../../../reservations/domain/reservation-errors';
 import { ReservationDepositPolicyPort } from '../../../parameters/application/ports/reservation-deposit-policy.port';
 import { assertChannelModeCoherent } from '../../../reservations/domain/channel-mode';
 import { assertReservationWithinGuarantee } from '../../../reservations/domain/reservation-guarantee';
@@ -114,6 +118,10 @@ export class ConvertToReservationHandler {
     // en codigo, ver ReservationDepositPolicyPort).
     const depositPolicy = await this.depositPolicy.getCurrent(scope.organizationId);
 
+    let attemptedVehicleId: string | null = null;
+    let attemptedStartAt: Date | null = null;
+    let attemptedEndAt: Date | null = null;
+
     try {
       return await this.transactionManager.run(
         async (tx) => {
@@ -164,6 +172,9 @@ export class ConvertToReservationHandler {
           const startAt = command.startAt;
           const endAt = new Date(startAt.getTime() + quotation.estimatedDays * MS_PER_DAY);
           assertValidReservationPeriod(startAt, endAt);
+          attemptedVehicleId = quotation.vehicleId;
+          attemptedStartAt = startAt;
+          attemptedEndAt = endAt;
 
           const converted = await this.inquiries.convertToReservation(
             {
@@ -194,6 +205,7 @@ export class ConvertToReservationHandler {
               paymentPolicyVersion: depositPolicy.version,
               createdBy: command.firebaseUid,
               createdByName,
+              now: this.clock.now(),
             },
             tx,
           );
@@ -262,6 +274,31 @@ export class ConvertToReservationHandler {
     } catch (error: unknown) {
       const err = error as { code?: string; meta?: { target?: unknown } };
       if (err?.code === 'P2034') {
+        // Distinguir carrera sobre la misma consulta vs carrera de dos consultas por el mismo vehiculo (T5).
+        const latestInquiry = await this.inquiries.findById(command.id, scope);
+        if (latestInquiry && latestInquiry.status !== 'COTIZADA') {
+          throw new InquiryAlreadyConvertedError();
+        }
+        if (
+          attemptedVehicleId &&
+          attemptedStartAt &&
+          attemptedEndAt &&
+          typeof this.reservations.findVehicleConflict === 'function'
+        ) {
+          const conflict = await this.reservations.findVehicleConflict(
+            attemptedVehicleId,
+            attemptedStartAt,
+            attemptedEndAt,
+            undefined,
+            this.clock.now(),
+          );
+          if (conflict?.source === 'HOLD' && conflict.heldUntil && conflict.holdingReservationId) {
+            throw new VehicleHeldByDraftError(conflict.heldUntil, conflict.holdingReservationId);
+          }
+          if (conflict) {
+            throw new VehicleNotAvailableError({ from: conflict.from, to: conflict.to });
+          }
+        }
         throw new InquiryAlreadyConvertedError();
       }
       if (err?.code === 'P2002') {
