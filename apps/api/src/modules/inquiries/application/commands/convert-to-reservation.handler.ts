@@ -269,7 +269,11 @@ export class ConvertToReservationHandler {
 
           return { inquiry: converted, reservation };
         },
-        { isolationLevel: 'Serializable' },
+        // T5: ReadCommitted + bloqueo pesimista de fila (`SELECT ... FOR UPDATE` en `vehicles` dentro de
+        // `reservations.create`, mas `updateMany` por estado+version y `UNIQUE(inquiry_id)` en `inquiries`).
+        // Evita falsos positivos SSI (P2034/40001) al leer y escribir `reservations`/`reservation_vehicle_holds`
+        // entre vehiculos y empresas distintas, garantizando atomicidad y serializacion exacta por vehiculo.
+        { isolationLevel: 'ReadCommitted' },
       );
     } catch (error: unknown) {
       const err = error as { code?: string; meta?: { target?: unknown } };
