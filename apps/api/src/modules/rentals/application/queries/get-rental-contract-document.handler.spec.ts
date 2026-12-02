@@ -185,6 +185,66 @@ describe('GetRentalContractDocumentHandler (API-1 / T2a - pdf-lib)', () => {
     expect(res.pageCount).toBe(2);
   });
 
+  it('verifica ambos caminos de plantilla: PDF fixture CON campos AcroForm vs. PDF fixture SIN campos AcroForm', async () => {
+    // 1) Fixture CON campos AcroForm (reconocidos, no reconocidos y checkbox)
+    const withFieldsDoc = await PDFDocument.create();
+    const p1 = withFieldsDoc.addPage([595, 842]);
+    const form = withFieldsDoc.getForm();
+    const recognizedNames = [
+      'customer_name',
+      'DNI',
+      'placa',
+      'marca',
+      'modelo',
+      'fecha_inicio',
+      'fecha_fin',
+      'garantía',
+      'correlativo',
+    ];
+    recognizedNames.forEach((fieldName, idx) => {
+      const tf = form.createTextField(fieldName);
+      tf.addToPage(p1, { x: 40, y: 740 - idx * 30, width: 220, height: 18 });
+    });
+    const unknownText = form.createTextField('campo_no_reconocido');
+    unknownText.addToPage(p1, { x: 40, y: 400, width: 150, height: 18 });
+    const checkbox = form.createCheckBox('acepta_terminos');
+    checkbox.addToPage(p1, { x: 40, y: 360, width: 14, height: 14 });
+    const withFieldsBuffer = Buffer.from(await withFieldsDoc.save());
+
+    const withFieldsDeps = buildDeps({ pdfBuffer: withFieldsBuffer });
+    const withFieldsRes = await withFieldsDeps.handler.execute(
+      new GetRentalContractDocumentQuery(RENTAL_ID, UID, COMP, BRANCH),
+    );
+    expect(withFieldsRes.acroFormFieldsFilled).toEqual(recognizedNames);
+    expect(withFieldsRes.acroFormFieldsFilled).not.toContain('campo_no_reconocido');
+    expect(withFieldsRes.acroFormFieldsFilled).not.toContain('acepta_terminos');
+    // form.flatten() deja el PDF sin campos editables residuales
+    const flattenedDoc = await PDFDocument.load(withFieldsRes.buffer);
+    expect(flattenedDoc.getForm().getFields()).toHaveLength(0);
+    expect(withFieldsDeps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'CONTRACT_DOCUMENT_DOWNLOADED',
+        changes: expect.objectContaining({ acroFormFieldsFilledCount: recognizedNames.length }),
+      }),
+    );
+
+    // 2) Fixture SIN campos AcroForm: no inventa coordenadas y estampa solo encabezado/paginación/marcas
+    const withoutFieldsBuffer = await buildSamplePdf(2, false);
+    const withoutFieldsDeps = buildDeps({ pdfBuffer: withoutFieldsBuffer });
+    const withoutFieldsRes = await withoutFieldsDeps.handler.execute(
+      new GetRentalContractDocumentQuery(RENTAL_ID, UID, COMP, BRANCH),
+    );
+    expect(withoutFieldsRes.acroFormFieldsFilled).toEqual([]);
+    expect(withoutFieldsRes.pageCount).toBe(2);
+    expect(withoutFieldsRes.buffer.subarray(0, 4).toString('ascii')).toBe('%PDF');
+    expect(withoutFieldsDeps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'CONTRACT_DOCUMENT_DOWNLOADED',
+        changes: expect.objectContaining({ acroFormFieldsFilledCount: 0 }),
+      }),
+    );
+  });
+
   it('responde 409 CONTRACT_VOIDED si el contrato está anulado', async () => {
     const { handler } = buildDeps({
       rental: {

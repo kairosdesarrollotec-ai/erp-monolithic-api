@@ -519,11 +519,32 @@ paths:
       operationId: getRentalContractDocument
       summary: Descarga el PDF imprimible del contrato con correlativo, paginación y marcas de agua (T2a)
       description: >
-        Descarga la plantilla PDF activa desde GCS con `pdf-lib`, rellena campos AcroForm si existen (sin inventar
-        coordenadas en caso contrario) y estampa correlativo, fecha de impresión (America/Lima), "Página X de Y",
-        marca de agua "BORRADOR" si el contrato no está formalizado, y leyenda "REIMPRESIÓN" si contractPrintCount > 0.
-        No incrementa contractPrintCount (solo POST /rentals/{id}/contract/print lo incrementa). Audita descarga.
-        Mismos permisos que imprimir (RENTAL.READ).
+        Descarga la plantilla PDF activa desde GCS con `pdf-lib`, rellena campos AcroForm de texto si la plantilla los
+        define (sin inventar coordenadas en caso contrario) y estampa correlativo, fecha de impresión (America/Lima),
+        "Página X de Y", marca de agua "BORRADOR" si el contrato no está formalizado, y leyenda "REIMPRESIÓN" si
+        `contractPrintCount > 0`. No incrementa `contractPrintCount` (solo `POST /rentals/{id}/contract/print` lo
+        incrementa). Audita descarga (`CONTRACT_DOCUMENT_DOWNLOADED`). Mismos permisos que imprimir (`RENTAL.READ`).
+
+        **Convención AcroForm reconocida hoy por el handler (`GetRentalContractDocumentHandler`):**
+        El nombre de cada `PDFTextField` se normaliza quitando tildes, espacios y signos de puntuación en minúsculas
+        (ej. `Fecha_Inicio`, `fecha inicio` y `fechaInicio` coinciden con `fechainicio`). Variables disponibles del
+        alquiler y sus alias AcroForm reconocidos actualmente:
+        - **Correlativo:** `contractnumber`, `correlativo`, `numerocontrato`
+        - **Fecha de impresión (Lima):** `printdate`, `fechaimpresion`
+        - **Nombre del cliente:** `customername`, `cliente`, `nombrecliente`
+        - **DNI / documento del cliente:** `customerdocument`, `dni`, `documentocliente`
+        - **Dirección del cliente:** `customeraddress`, `direccion`
+        - **Teléfono del cliente:** `customerphone`, `telefono`
+        - **Placa del vehículo:** `vehicleplate`, `placa`
+        - **Marca del vehículo:** `vehiclebrand`, `marca`
+        - **Modelo del vehículo:** `vehiclemodel`, `modelo`
+        - **Sede:** `branchname`, `sede`
+        - **Fecha de inicio (dd/mm/yyyy Lima):** `startat`, `fechainicio`
+        - **Fecha fin estimada (dd/mm/yyyy Lima):** `expectedendat`, `fechafin`
+        - **Garantía (`monto moneda`):** `depositamount`, `garantia`
+        - **Monto total del alquiler:** aún no tiene alias AcroForm mapeado en el handler actual.
+        Si la plantilla PDF no contiene campos AcroForm (o los nombres no coinciden), el documento se entrega igualmente
+        estampando solo correlativo, fecha de impresión, paginación y marcas de agua.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
