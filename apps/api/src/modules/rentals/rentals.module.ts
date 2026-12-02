@@ -33,6 +33,7 @@ import { GetRentalHandler } from './application/queries/get-rental.handler';
 import { GetRentalFileHandler } from './application/queries/get-rental-file.handler';
 import { ListRentalsHandler } from './application/queries/list-rentals.handler';
 import { GetContractTemplateHandler } from './application/queries/get-contract-template.handler';
+import { GetRentalContractDocumentHandler } from './application/queries/get-rental-contract-document.handler';
 import { ContractTemplateResolver } from './application/services/contract-template-resolver';
 import { RentalRepositoryPort } from './application/ports/rental-repository.port';
 import { RentalEvidenceRepositoryPort } from './application/ports/rental-evidence-repository.port';
@@ -104,6 +105,7 @@ import { PrismaAirportServiceRepository } from '../reservations/infrastructure/p
     GetRentalFileHandler,
     ListRentalsHandler,
     GetContractTemplateHandler,
+    GetRentalContractDocumentHandler,
     ContractTemplateResolver,
     PrismaRentalExtensionPersistence,
     PrismaRentalNotaryContractPersistence,

@@ -514,6 +514,42 @@ paths:
         '404':
           description: Alquiler no encontrado en la empresa y sede
 
+  /rentals/{id}/contract/document:
+    get:
+      operationId: getRentalContractDocument
+      summary: Descarga el PDF imprimible del contrato con correlativo, paginación y marcas de agua (T2a)
+      description: >
+        Descarga la plantilla PDF activa desde GCS con `pdf-lib`, rellena campos AcroForm si existen (sin inventar
+        coordenadas en caso contrario) y estampa correlativo, fecha de impresión (America/Lima), "Página X de Y",
+        marca de agua "BORRADOR" si el contrato no está formalizado, y leyenda "REIMPRESIÓN" si contractPrintCount > 0.
+        No incrementa contractPrintCount (solo POST /rentals/{id}/contract/print lo incrementa). Audita descarga.
+        Mismos permisos que imprimir (RENTAL.READ).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Documento PDF imprimible del contrato (Content-Disposition inline)
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: No autorizado para el contexto o permiso RENTAL.READ insuficiente
+        '404':
+          description: Alquiler no encontrado (RENTAL_NOT_FOUND) o sin plantilla activa (NO_ACTIVE_CONTRACT_TEMPLATE)
+        '409':
+          description: Contrato anulado (CONTRACT_VOIDED)
+        '415':
+          description: Plantilla activa en formato DOCX no soportado para estampado PDF (CONTRACT_TEMPLATE_FORMAT_UNSUPPORTED)
+        '502':
+          description: Fallo al descargar o procesar la plantilla desde almacenamiento (CONTRACT_TEMPLATE_STORAGE_ERROR)
+
   /rentals/{id}/contract/print:
     post:
       operationId: printRentalContract
