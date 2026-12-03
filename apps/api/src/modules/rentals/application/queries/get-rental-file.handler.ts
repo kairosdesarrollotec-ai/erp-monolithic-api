@@ -282,6 +282,7 @@ export class GetRentalFileHandler {
             inspectedAt: true,
             inspectedBy: true,
             closedAt: true,
+            closedBy: true,
             mileageAtReturn: true,
             finalSettlementAmount: true,
             lateChargeAmount: true,
@@ -470,6 +471,7 @@ export class GetRentalFileHandler {
       returnInspectionEvent?.actorUserId ??
       lastReturnChecklistUploader ??
       (returnRecordActor && looksLikeRawUid(returnRecordActor) ? returnRecordActor : null);
+    const closedById = ret?.status === 'CERRADA' ? (ret.closedBy ?? ret.updatedBy ?? null) : null;
 
     const uidsToResolve = [
       !rental.createdByName ? createdById : null,
@@ -481,6 +483,7 @@ export class GetRentalFileHandler {
       deliveryRecordActor,
       returnInspectorId,
       returnRecordActor,
+      closedById,
     ].filter((u): u is string => Boolean(u));
 
     let actorNames = new Map<string, string>();
@@ -524,6 +527,7 @@ export class GetRentalFileHandler {
     const biometricVerifiedByName = resolveActor(biometricVerifiedById);
     const deliveryInspectorName = resolveInspectorName(deliveryInspectorId, deliveryRecordActor);
     const returnInspectorName = resolveInspectorName(returnInspectorId, returnRecordActor);
+    const closedByName = resolveActor(closedById);
     const notaryBiometricStatus = deriveNotaryBiometricStatus(rental.notaryEvaluation);
 
     // --- Montos ------------------------------------------------------------------------------------------------------
@@ -1001,7 +1005,9 @@ export class GetRentalFileHandler {
         ? {
             closed: ret.status === 'CERRADA',
             closedAt: iso(ret.closedAt),
-            closedBy: ret.status === 'CERRADA' ? (ret.updatedBy ?? null) : null,
+            closedBy: closedByName ?? (closedById && !looksLikeRawUid(closedById) ? closedById : null),
+            closedById,
+            closedByName,
             damagesTotal: roundMoney(ret.damages.reduce((acc, d) => acc + Number(d.estimatedAmount ?? 0), 0)),
             latenessFee: lateFee,
             fuelPenalty,

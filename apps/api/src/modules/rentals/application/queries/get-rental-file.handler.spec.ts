@@ -786,5 +786,56 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       );
       expect(inProgressRes.dates.actualReturnAt).toBe(receivedDay1.toISOString());
     });
+
+    it('A5 (Hallazgo 15): returnClosure.closedBy y closedByName devuelven nombre humano y nunca el UID crudo de Firebase', async () => {
+      const rawUid = 'KnctMfEtRawFirebaseUidQA1234';
+      const nameResolverMock = {
+        resolveNames: jest.fn().mockResolvedValue(new Map<string, string>([[rawUid, 'Operador Cierre QA']])),
+      } as any;
+
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          closedBy: rawUid,
+          updatedBy: rawUid,
+        },
+      });
+
+      const resolvedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        undefined,
+        nameResolverMock,
+      );
+      const res = await resolvedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(res.returnClosure?.closedByName).toBe('Operador Cierre QA');
+      expect(res.returnClosure?.closedBy).toBe('Operador Cierre QA');
+      expect(res.returnClosure?.closedById).toBe(rawUid);
+
+      // Si el UID no se puede resolver, closedById se conserva para auditoría pero closedBy/closedByName NO filtran el UID crudo
+      nameResolverMock.resolveNames.mockResolvedValueOnce(new Map<string, string>());
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          closedBy: null,
+          updatedBy: rawUid,
+        },
+      });
+      const unresolvedRes = await resolvedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(unresolvedRes.returnClosure?.closedById).toBe(rawUid);
+      expect(unresolvedRes.returnClosure?.closedByName).toBeNull();
+      expect(unresolvedRes.returnClosure?.closedBy).toBeNull();
+    });
   });
 });

@@ -218,6 +218,8 @@ export interface RentalFileResponse {
     closed: boolean;
     closedAt: string | null;
     closedBy: string | null;
+    closedById?: string | null;
+    closedByName?: string | null;
     damagesTotal: number | null;
     latenessFee: number | null;
     fuelPenalty: number | null;
