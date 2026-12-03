@@ -1083,7 +1083,7 @@ paths:
             `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/DomainError' }
+              schema: { $ref: '#/components/schemas/RentalErrorResponse' }
     get:
       operationId: listRentalEvidence
       summary: Lista la evidencia de entrega registrada para un alquiler
@@ -2651,12 +2651,32 @@ components:
             inspectedBy:
               type: string
               nullable: true
-              description: Nullable; no existe columna delivery_inspected_by en rentals (solo uploaded_by en evidencias).
+              description: Nombre humano del inspector de entrega resuelto desde auditoría/evidencia/formatos operativos (A3).
+            inspectedById: { type: string, nullable: true }
+            inspectedByName: { type: string, nullable: true }
             formatCode: { type: string, nullable: true, example: FIV }
             odometerKm: { type: integer, nullable: true, example: 45000 }
             fuelLevelLines: { type: integer, nullable: true, example: 16 }
             photoCount: { type: integer, example: 5 }
             videoCount: { type: integer, example: 1 }
+            checklistPhotoCount: { type: integer }
+            checklistVideoCount: { type: integer }
+            otherEvidenceCount:
+              type: object
+              additionalProperties: { type: integer }
+            otherEvidenceTotal: { type: integer }
+            otherEvidence:
+              type: array
+              items:
+                type: object
+                required: [zone, type, label, url]
+                properties:
+                  zone: { type: string }
+                  type: { type: string }
+                  label: { type: string }
+                  url: { type: string, format: uri, nullable: true }
+            fuelPhotoUrl: { type: string, format: uri, nullable: true }
+            odometerPhotoUrl: { type: string, format: uri, nullable: true }
             evidenceUrls:
               type: array
               items: { type: string, format: uri }
@@ -2672,12 +2692,32 @@ components:
             inspectedBy:
               type: string
               nullable: true
-              description: Nullable; no existe columna inspected_by en returns.
+              description: Nombre humano del inspector de devolución resuelto desde returns.inspected_by/auditoría/evidencia/formatos (A3).
+            inspectedById: { type: string, nullable: true }
+            inspectedByName: { type: string, nullable: true }
             formatCode: { type: string, nullable: true, example: RNC }
             odometerKm: { type: integer, nullable: true, example: 45450 }
             fuelLevelLines: { type: integer, nullable: true, example: 16 }
             photoCount: { type: integer, example: 5 }
             videoCount: { type: integer, example: 1 }
+            checklistPhotoCount: { type: integer }
+            checklistVideoCount: { type: integer }
+            otherEvidenceCount:
+              type: object
+              additionalProperties: { type: integer }
+            otherEvidenceTotal: { type: integer }
+            otherEvidence:
+              type: array
+              items:
+                type: object
+                required: [zone, type, label, url]
+                properties:
+                  zone: { type: string }
+                  type: { type: string }
+                  label: { type: string }
+                  url: { type: string, format: uri, nullable: true }
+            fuelPhotoUrl: { type: string, format: uri, nullable: true }
+            odometerPhotoUrl: { type: string, format: uri, nullable: true }
             evidenceUrls:
               type: array
               items: { type: string, format: uri }
@@ -2706,7 +2746,9 @@ components:
             closedBy:
               type: string
               nullable: true
-              description: Nullable; no existe columna closed_by en returns (solo updated_by genérico).
+              description: Nombre humano de quien cerró la devolución (nunca UID crudo; A5).
+            closedById: { type: string, nullable: true, description: 'UID del actor de cierre para auditoría (A5).' }
+            closedByName: { type: string, nullable: true, description: 'Nombre humano resuelto del actor de cierre (A5).' }
             damagesTotal: { type: number, format: float, nullable: true }
             latenessFee: { type: number, format: float, nullable: true }
             fuelPenalty: { type: number, format: float, nullable: true }
