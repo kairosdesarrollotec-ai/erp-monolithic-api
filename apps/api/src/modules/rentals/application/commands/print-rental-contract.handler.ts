@@ -211,8 +211,17 @@ export class PrintRentalContractHandler {
       };
     }
 
-    // Primera impresión o reemisión tras anular (A1): asignación atómica de un NUEVO correlativo sin reutilizar el anulado.
+    // Primera impresión o reemisión tras anular (A1/R2): asignación atómica de un NUEVO correlativo sin reutilizar el anulado.
     const isReissueAfterVoid = Boolean(contract.isVoided && contract.correlativeNumber);
+    if (isReissueAfterVoid && (rental.status === 'CLOSED' || rental.status === 'CANCELLED')) {
+      throw new ConflictException({
+        code: 'RENTAL_STATE_CONFLICT',
+        detail: `No se puede reemitir un contrato en un alquiler en estado ${rental.status}.`,
+        retryable: false,
+      });
+    }
+    const isRegularizationReissue =
+      isReissueAfterVoid && rental.status !== 'PENDING_DELIVERY' && rental.status !== 'CONTRACTING';
     const previousVoidedEntry: VoidedContractNumberEntry | null = isReissueAfterVoid
       ? {
           correlativeNumber: contract.correlativeNumber!,
@@ -291,6 +300,8 @@ export class PrintRentalContractHandler {
             branchId: context.branchId,
             ...(previousVoidedEntry
               ? {
+                  rentalStatus: rental.status,
+                  isRegularization: isRegularizationReissue,
                   previousCorrelativeNumber: previousVoidedEntry.correlativeNumber,
                   previousSequenceNumber: previousVoidedEntry.sequenceNumber,
                   previousVoidReason: previousVoidedEntry.voidReason,

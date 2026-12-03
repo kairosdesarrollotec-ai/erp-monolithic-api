@@ -615,4 +615,88 @@ describe('Sequential Contract Numbering (REQ-VR-23, T8)', () => {
     expect(delivered.status).toBe('ACTIVE');
     expect(UnprocessableEntityException).toBeDefined();
   });
+
+  it('R2: permite reemisión regularizadora en alquiler ACTIVE con contrato anulado y la bloquea en CLOSED/CANCELLED', async () => {
+    let lastSeq = 2;
+    const contract: Record<string, any> = {
+      id: 'cont-r2-qa',
+      correlativeNumber: 'CASA-000002',
+      sequenceNumber: 2,
+      printCount: 1,
+      isVoided: true,
+      voidReason: 'Anulado antes del guardia nuevo (QA)',
+      voidedBy: UID,
+      voidedAt: fixedDate,
+      voidedHistory: null,
+    };
+
+    const txMock = {
+      $queryRaw: jest.fn().mockImplementation(() => {
+        lastSeq += 1;
+        return Promise.resolve([{ last_number: lastSeq }]);
+      }),
+      rentalContract: {
+        update: jest.fn().mockImplementation(({ data }) => {
+          Object.assign(contract, data);
+          return Promise.resolve({ ...contract });
+        }),
+      },
+      contractPrintLog: {
+        create: jest.fn().mockResolvedValue({ id: 'log-r2' }),
+      },
+    };
+
+    const prisma = {
+      rental: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'rent-r2-active-qa',
+          status: 'ACTIVE',
+          contract: { ...contract },
+          branch: { name: 'Casa Principal' },
+        }),
+      },
+      $transaction: jest.fn((cb) => cb(txMock)),
+    } as any;
+
+    mockAuditRepo.recordRentalEvent.mockClear();
+    const handler = new PrintRentalContractHandler(prisma, mockWorkContext, mockMatrixAuth, mockAuditRepo, mockClock);
+
+    // En ACTIVE sí permite regularizar y audita CONTRACT_NUMBER_REISSUED con isRegularization = true
+    const reissued = await handler.execute(
+      new PrintRentalContractCommand('rent-r2-active-qa', UID, COMPANY, BRANCH, false),
+    );
+    expect(reissued.printType).toBe('REISSUE');
+    expect(reissued.correlativeNumber).toBe('CASA-000003');
+    expect(reissued.reissuedFromCorrelative).toBe('CASA-000002');
+    expect(mockAuditRepo.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'CONTRACT_NUMBER_REISSUED',
+        changes: expect.objectContaining({
+          rentalStatus: 'ACTIVE',
+          isRegularization: true,
+          previousCorrelativeNumber: 'CASA-000002',
+          correlativeNumber: 'CASA-000003',
+        }),
+      }),
+      txMock,
+    );
+
+    // En CLOSED y CANCELLED debe rechazar con 409 RENTAL_STATE_CONFLICT
+    for (const forbiddenStatus of ['CLOSED', 'CANCELLED'] as const) {
+      prisma.rental.findFirst.mockResolvedValueOnce({
+        id: `rent-r2-${forbiddenStatus.toLowerCase()}`,
+        status: forbiddenStatus,
+        contract: { ...contract, isVoided: true, correlativeNumber: 'CASA-000003' },
+        branch: { name: 'Casa Principal' },
+      });
+      await expect(
+        handler.execute(
+          new PrintRentalContractCommand(`rent-r2-${forbiddenStatus.toLowerCase()}`, UID, COMPANY, BRANCH, false),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'RENTAL_STATE_CONFLICT', retryable: false },
+      });
+    }
+  });
 });
