@@ -149,9 +149,13 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
       ? {
           originalAmount: row.rental.deposit.originalAmount.toNumber(),
           currency: row.rental.deposit.currency,
-          reservationCreditAmount: decimalToNumber(row.rental.deposit.reservationCreditAmount) ?? 0,
-          paymentAmount: decimalToNumber(row.rental.deposit.paymentAmount),
-          status: row.rental.deposit.status,
+          ...(row.rental.deposit.reservationCreditAmount !== undefined
+            ? { reservationCreditAmount: decimalToNumber(row.rental.deposit.reservationCreditAmount) ?? 0 }
+            : {}),
+          ...(row.rental.deposit.paymentAmount !== undefined
+            ? { paymentAmount: decimalToNumber(row.rental.deposit.paymentAmount) }
+            : {}),
+          ...(row.rental.deposit.status !== undefined ? { status: row.rental.deposit.status } : {}),
         }
       : null,
     rentalExtensions: row.rental?.extensions?.map((e) => ({
