@@ -4,6 +4,14 @@ import { WorkContextAuthorizationService } from '../../../users/application/serv
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { ListBranchContractSequencesQuery } from './list-branch-contract-sequences.query';
 
+export interface VoidedContractHistoryItem {
+  correlativeNumber: string;
+  sequenceNumber: number | null;
+  voidReason: string | null;
+  voidedBy: string | null;
+  voidedAt: string | null;
+}
+
 export interface IssuedContractSummary {
   rentalId: string;
   contractId: string;
@@ -13,6 +21,9 @@ export interface IssuedContractSummary {
   printCount: number;
   isVoided: boolean;
   voidReason: string | null;
+  voidedBy?: string | null;
+  voidedAt?: Date | null;
+  voidedHistory?: VoidedContractHistoryItem[];
   printedBy: string | null;
   printedAt: Date | null;
 }
@@ -80,21 +91,36 @@ export class ListBranchContractSequencesHandler {
       orderBy: { sequenceNumber: 'asc' },
     });
 
-    const issuedContracts: IssuedContractSummary[] = contracts.map((c) => ({
-      rentalId: c.rentalId,
-      contractId: c.id,
-      internalReference: `CONTRATO-${c.rentalId.slice(0, 8)}`,
-      correlativeNumber: c.correlativeNumber!,
-      sequenceNumber: c.sequenceNumber!,
-      printCount: c.printCount,
-      isVoided: c.isVoided,
-      voidReason: c.voidReason,
-      printedBy: c.printedBy,
-      printedAt: c.printedAt,
-    }));
+    const issuedContracts: IssuedContractSummary[] = contracts.map((c) => {
+      const rawHistory = (c as unknown as { voidedHistory?: unknown }).voidedHistory;
+      const history = Array.isArray(rawHistory)
+        ? (rawHistory as unknown as VoidedContractHistoryItem[])
+        : [];
+      return {
+        rentalId: c.rentalId,
+        contractId: c.id,
+        internalReference: `CONTRATO-${c.rentalId.slice(0, 8)}`,
+        correlativeNumber: c.correlativeNumber!,
+        sequenceNumber: c.sequenceNumber!,
+        printCount: c.printCount,
+        isVoided: c.isVoided,
+        voidReason: c.voidReason,
+        voidedBy: (c as { voidedBy?: string | null }).voidedBy ?? null,
+        voidedAt: (c as { voidedAt?: Date | null }).voidedAt ?? null,
+        ...(history.length > 0 ? { voidedHistory: history } : {}),
+        printedBy: c.printedBy,
+        printedAt: c.printedAt,
+      };
+    });
 
-    // Detección de saltos (gaps) entre 1 y lastSequenceNumber
-    const existingSeqNumbers = new Set(issuedContracts.map((c) => c.sequenceNumber));
+    // Detección de saltos (gaps) entre 1 y lastSequenceNumber (incluyendo números anulados previos reemitidos).
+    const existingSeqNumbers = new Set<number>();
+    for (const c of issuedContracts) {
+      existingSeqNumbers.add(c.sequenceNumber);
+      for (const prev of c.voidedHistory ?? []) {
+        if (typeof prev.sequenceNumber === 'number') existingSeqNumbers.add(prev.sequenceNumber);
+      }
+    }
     const detectedGaps: number[] = [];
     for (let i = 1; i <= lastSequenceNumber; i++) {
       if (!existingSeqNumbers.has(i)) {

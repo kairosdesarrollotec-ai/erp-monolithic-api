@@ -48,6 +48,22 @@ describe('CompleteDeliveryHandler', () => {
     updatedAt: new Date(),
     updatedBy: 'uid-user',
     version: 4,
+    contract: {
+      id: 'cont-1',
+      rentalId: 'rent-1',
+      templateId: 'tpl-1',
+      documentRef: 'CONTRATO-rent-1',
+      status: 'SIGNED',
+      signedAt: new Date(),
+      correlativeNumber: 'LIMA-000001',
+      sequenceNumber: 1,
+      printCount: 1,
+      isVoided: false,
+      voidReason: null,
+      voidedBy: null,
+      voidedAt: null,
+      createdAt: new Date(),
+    },
   };
 
   const fakeTx = {} as any;
@@ -331,7 +347,7 @@ describe('CompleteDeliveryHandler', () => {
       ({
         ...fakeRental,
         companyDriverDailyRate: rate,
-        contract: { id: 'c', rentalId: 'rent-1', templateId: null, documentRef: 'd', status: 'SIGNED', signedAt: null, contractVariant: 'NATURAL_WITH_DRIVER', createdAt: new Date() },
+        contract: { id: 'c', rentalId: 'rent-1', templateId: null, documentRef: 'd', status: 'SIGNED', signedAt: null, contractVariant: 'NATURAL_WITH_DRIVER', correlativeNumber: 'LIMA-000001', sequenceNumber: 1, isVoided: false, createdAt: new Date() },
       }) as unknown as RentalRecord;
     const run = (deps: ReturnType<typeof buildDeps>) =>
       new CompleteDeliveryHandler(
@@ -366,7 +382,7 @@ describe('CompleteDeliveryHandler', () => {
       const deps = buildDeps();
       deps.rentals.findById.mockResolvedValue({
         ...fakeRental,
-        contract: { id: 'c', rentalId: 'rent-1', templateId: null, documentRef: 'd', status: 'SIGNED', signedAt: null, contractVariant: 'NATURAL_NO_DRIVER', createdAt: new Date() },
+        contract: { id: 'c', rentalId: 'rent-1', templateId: null, documentRef: 'd', status: 'SIGNED', signedAt: null, contractVariant: 'NATURAL_NO_DRIVER', correlativeNumber: 'LIMA-000001', sequenceNumber: 1, isVoided: false, createdAt: new Date() },
       } as unknown as RentalRecord);
       await expect(run(deps)).resolves.toMatchObject({ status: 'ACTIVE' });
     });
@@ -427,7 +443,10 @@ describe('CompleteDeliveryHandler', () => {
       const deps = buildDeps();
       deps.rentals.findById.mockResolvedValue({
         ...fakeRental,
-        contract: { id: 'c1', rentalId: 'rent-1', templateId: null, documentRef: 'doc', status: 'SIGNED', signedAt: new Date(), depositRequired: true, createdAt: new Date() },
+        contract: {
+          ...fakeRental.contract!,
+          depositRequired: true,
+        },
         deposit: {
           id: 'd1',
           rentalId: 'rent-1',
@@ -443,6 +462,45 @@ describe('CompleteDeliveryHandler', () => {
       const res = await run(deps);
       expect(res.status).toBe('ACTIVE');
       expect(deps.rentals.completeDelivery).toHaveBeenCalled();
+    });
+
+    it('A1: contrato con número anulado (isVoided=true) -> rechaza confirmar entrega con 422 CONTRACT_NUMBER_REQUIRED', async () => {
+      const deps = buildDeps();
+      deps.rentals.findById.mockResolvedValue({
+        ...fakeRental,
+        contract: {
+          ...fakeRental.contract!,
+          correlativeNumber: 'LIMA-000001',
+          sequenceNumber: 1,
+          isVoided: true,
+          voidReason: 'Hoja dañada QA',
+          voidedBy: 'uid-qa',
+          voidedAt: new Date(),
+        },
+      });
+      await expect(run(deps)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'CONTRACT_NUMBER_REQUIRED' }),
+        status: 422,
+      });
+      expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
+    });
+
+    it('A1: contrato sin correlativo asignado -> rechaza confirmar entrega con 422 CONTRACT_NUMBER_REQUIRED', async () => {
+      const deps = buildDeps();
+      deps.rentals.findById.mockResolvedValue({
+        ...fakeRental,
+        contract: {
+          ...fakeRental.contract!,
+          correlativeNumber: null,
+          sequenceNumber: null,
+          isVoided: false,
+        },
+      });
+      await expect(run(deps)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'CONTRACT_NUMBER_REQUIRED' }),
+        status: 422,
+      });
+      expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
     });
   });
 });

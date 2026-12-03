@@ -6,6 +6,14 @@ import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { PrintRentalContractCommand } from './print-rental-contract.command';
 
+export interface VoidedContractNumberEntry {
+  correlativeNumber: string;
+  sequenceNumber: number | null;
+  voidReason: string | null;
+  voidedBy: string | null;
+  voidedAt: string | null;
+}
+
 export interface PrintRentalContractResult {
   rentalId: string;
   internalReference: string;
@@ -14,6 +22,8 @@ export interface PrintRentalContractResult {
   printType: 'PREVIEW' | 'FIRST_PRINT' | 'REPRINT';
   watermark: string | null;
   isReprint: boolean;
+  /** A1: correlativo anulado previo cuando esta emisión corresponde a una reemisión tras anular. */
+  reissuedFromCorrelative?: string | null;
   templateVersion: number;
   pageFormat: string;
   printedAt: Date;
@@ -142,8 +152,8 @@ export class PrintRentalContractHandler {
       });
     }
 
-    // Reimpresión: ya tiene número asignado
-    if (contract.correlativeNumber) {
+    // Reimpresión: ya tiene número vigente asignado (no anulado)
+    if (contract.correlativeNumber && !contract.isVoided) {
       await this.prisma.$transaction(async (tx) => {
         await tx.rentalContract.update({
           where: { id: contract.id },
@@ -200,10 +210,26 @@ export class PrintRentalContractHandler {
       };
     }
 
-    // Primera impresión: asignación atómica sin huecos ni colisiones
+    // Primera impresión o reemisión tras anular (A1): asignación atómica de un NUEVO correlativo sin reutilizar el anulado.
+    const isReissueAfterVoid = Boolean(contract.isVoided && contract.correlativeNumber);
+    const previousVoidedEntry: VoidedContractNumberEntry | null = isReissueAfterVoid
+      ? {
+          correlativeNumber: contract.correlativeNumber!,
+          sequenceNumber: contract.sequenceNumber ?? null,
+          voidReason: contract.voidReason ?? null,
+          voidedBy: contract.voidedBy ?? null,
+          voidedAt: contract.voidedAt ? contract.voidedAt.toISOString() : null,
+        }
+      : null;
+    const rawHistory = (contract as unknown as { voidedHistory?: unknown }).voidedHistory;
+    const existingHistory = Array.isArray(rawHistory)
+      ? (rawHistory as unknown as VoidedContractNumberEntry[])
+      : [];
+    const nextVoidedHistory = previousVoidedEntry ? [...existingHistory, previousVoidedEntry] : existingHistory;
+
     const branchName = rental.branch?.name ?? 'SEDE';
     const result = await this.prisma.$transaction(async (tx) => {
-      // Bloqueo / incremento atómico en PostgreSQL
+      // Bloqueo / incremento atómico en PostgreSQL (nunca reutiliza ni reordena correlativos anulados)
       const seq = await tx.$queryRaw<Array<{ last_number: number }>>`
         INSERT INTO "branch_contract_sequences" ("id", "organization_id", "company_id", "branch_id", "last_number", "updated_at")
         VALUES (gen_random_uuid(), ${context.organizationId}, ${context.companyId}, ${context.branchId}, 1, NOW())
@@ -223,6 +249,15 @@ export class PrintRentalContractHandler {
           printedAt: now,
           printCount: 1,
           printedBy: command.firebaseUid,
+          ...(isReissueAfterVoid
+            ? {
+                isVoided: false,
+                voidReason: null,
+                voidedBy: null,
+                voidedAt: null,
+                voidedHistory: nextVoidedHistory as any,
+              }
+            : {}),
         },
       });
 
@@ -235,7 +270,7 @@ export class PrintRentalContractHandler {
           contractId: contract.id,
           correlativeNumber,
           sequenceNumber: nextNumber,
-          printType: 'FIRST_PRINT',
+          printType: isReissueAfterVoid ? 'REISSUE' : 'FIRST_PRINT',
           watermark: null,
           printedBy: command.firebaseUid,
           printedAt: now,
@@ -247,12 +282,21 @@ export class PrintRentalContractHandler {
           organizationId: context.organizationId,
           actorUserId: command.firebaseUid,
           rentalId: rental.id,
-          action: 'CONTRACT_NUMBER_ASSIGNED',
+          action: isReissueAfterVoid ? 'CONTRACT_NUMBER_REISSUED' : 'CONTRACT_NUMBER_ASSIGNED',
           changes: {
             correlativeNumber,
             sequenceNumber: nextNumber,
             internalReference,
             branchId: context.branchId,
+            ...(previousVoidedEntry
+              ? {
+                  previousCorrelativeNumber: previousVoidedEntry.correlativeNumber,
+                  previousSequenceNumber: previousVoidedEntry.sequenceNumber,
+                  previousVoidReason: previousVoidedEntry.voidReason,
+                  previousVoidedBy: previousVoidedEntry.voidedBy,
+                  previousVoidedAt: previousVoidedEntry.voidedAt,
+                }
+              : {}),
           },
         },
         tx,
@@ -272,6 +316,7 @@ export class PrintRentalContractHandler {
       printType: 'FIRST_PRINT',
       watermark: null,
       isReprint: false,
+      ...(previousVoidedEntry ? { reissuedFromCorrelative: previousVoidedEntry.correlativeNumber } : {}),
       templateVersion: 1,
       pageFormat: 'Página X de Y',
       printedAt: now,

@@ -1292,6 +1292,8 @@ model RentalContract {
   voidReason          String?   @map("void_reason")
   voidedBy            String?   @map("voided_by")
   voidedAt            DateTime? @map("voided_at")
+  /// A1 (hallazgo 21): traza de números correlativos anulados previos cuando el contrato se reemite.
+  voidedHistory       Json?     @map("voided_history")
   createdAt     DateTime  @default(now()) @map("created_at")
 
   rental      Rental    @relation(fields: [rentalId], references: [id], onDelete: Cascade)

@@ -322,4 +322,100 @@ describe('Sequential Contract Numbering (REQ-VR-23, T8)', () => {
     expect(result.issuedContracts).toHaveLength(4);
     expect(result.detectedGaps).toEqual([3]); // Salto detectado en el 3
   });
+
+  it('A1: anular -> reemitir asigna un nuevo correlativo sin reutilizar el anulado, conserva traza y audita ambos eventos', async () => {
+    let lastSeq = 1;
+    const contract: Record<string, any> = {
+      id: 'cont-qa-1',
+      correlativeNumber: 'LIMA-000001',
+      sequenceNumber: 1,
+      printCount: 1,
+      isVoided: false,
+      voidReason: null,
+      voidedBy: null,
+      voidedAt: null,
+      voidedHistory: null,
+    };
+
+    const printLogs: any[] = [];
+    const txMock = {
+      $queryRaw: jest.fn().mockImplementation(() => {
+        lastSeq += 1;
+        return Promise.resolve([{ last_number: lastSeq }]);
+      }),
+      rentalContract: {
+        update: jest.fn().mockImplementation(({ data }) => {
+          Object.assign(contract, data);
+          return Promise.resolve({ ...contract });
+        }),
+      },
+      contractPrintLog: {
+        create: jest.fn().mockImplementation(({ data }) => {
+          printLogs.push(data);
+          return Promise.resolve({ id: `log-${printLogs.length}` });
+        }),
+      },
+    };
+
+    const prisma = {
+      rental: {
+        findFirst: jest.fn().mockImplementation(() =>
+          Promise.resolve({ id: 'rent-qa-1', contract: { ...contract }, branch: { name: 'Lima' } }),
+        ),
+      },
+      $transaction: jest.fn((cb) => cb(txMock)),
+    } as any;
+
+    mockAuditRepo.recordRentalEvent.mockClear();
+
+    // 1. Anular LIMA-000001
+    const voidHandler = new VoidContractNumberHandler(prisma, mockWorkContext, mockMatrixAuth, mockAuditRepo, mockClock);
+    const voided = await voidHandler.execute(
+      new VoidContractNumberCommand('rent-qa-1', UID, COMPANY, BRANCH, 'Papel dañado en prueba QA'),
+    );
+    expect(voided.isVoided).toBe(true);
+    expect(voided.correlativeNumber).toBe('LIMA-000001');
+
+    // 2. Reemitir con PrintRentalContractHandler (preview: false)
+    const printHandler = new PrintRentalContractHandler(prisma, mockWorkContext, mockMatrixAuth, mockAuditRepo, mockClock);
+    const reissued = await printHandler.execute(
+      new PrintRentalContractCommand('rent-qa-1', UID, COMPANY, BRANCH, false),
+    );
+
+    // Nuevo correlativo (2, nunca reutiliza 1), vuelve a estado vigente
+    expect(reissued.correlativeNumber).toBe('LIMA-000002');
+    expect(reissued.sequenceNumber).toBe(2);
+    expect(reissued.reissuedFromCorrelative).toBe('LIMA-000001');
+    expect(reissued.printType).toBe('FIRST_PRINT');
+    expect(contract.isVoided).toBe(false);
+    expect(contract.correlativeNumber).toBe('LIMA-000002');
+    expect(contract.voidedHistory).toEqual([
+      expect.objectContaining({
+        correlativeNumber: 'LIMA-000001',
+        sequenceNumber: 1,
+        voidReason: 'Papel dañado en prueba QA',
+        voidedBy: UID,
+        voidedAt: fixedDate.toISOString(),
+      }),
+    ]);
+
+    // Auditoría de ambos eventos (anulación + reemisión)
+    expect(mockAuditRepo.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'CONTRACT_NUMBER_VOIDED' }),
+      txMock,
+    );
+    expect(mockAuditRepo.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'CONTRACT_NUMBER_REISSUED',
+        changes: expect.objectContaining({
+          correlativeNumber: 'LIMA-000002',
+          previousCorrelativeNumber: 'LIMA-000001',
+          previousVoidReason: 'Papel dañado en prueba QA',
+          previousVoidedBy: UID,
+        }),
+      }),
+      txMock,
+    );
+    expect(printLogs.map((l) => l.printType)).toEqual(['VOIDED', 'REISSUE']);
+  });
 });

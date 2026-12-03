@@ -32,6 +32,32 @@ function assertCompanyDriverRateDefined(rental: RentalRecord): void {
 }
 
 /**
+ * A1 (hallazgo 21, P1): un alquiler formalizado no puede entregarse sin número correlativo vigente.
+ * Si el contrato fue anulado o todavía no tiene correlativo asignado, bloquea con 422 CONTRACT_NUMBER_REQUIRED.
+ */
+function assertActiveContractNumber(rental: RentalRecord): void {
+  const contract = rental.contract;
+  if (!contract) {
+    throw new UnprocessableEntityException({
+      code: 'CONTRACT_NUMBER_REQUIRED',
+      detail: 'No se puede confirmar la entrega: el alquiler no tiene un contrato formalizado con número vigente.',
+    });
+  }
+  if (contract.isVoided) {
+    throw new UnprocessableEntityException({
+      code: 'CONTRACT_NUMBER_REQUIRED',
+      detail: `No se puede confirmar la entrega: el número de contrato "${contract.correlativeNumber ?? ''}" fue anulado. Reemite un nuevo número de contrato antes de continuar.`,
+    });
+  }
+  if (!contract.correlativeNumber) {
+    throw new UnprocessableEntityException({
+      code: 'CONTRACT_NUMBER_REQUIRED',
+      detail: 'No se puede confirmar la entrega: el contrato aún no tiene un número correlativo asignado. Imprime y asigna un número de contrato antes de continuar.',
+    });
+  }
+}
+
+/**
  * ALQ-09 / BR-INS-003 / BR-INS-004 - Entrega formal del vehículo.
  * TDD-03-alquiler.md seccion 10.2 / 11.4
  * Valida checklist fotográfico y audiovisual completo (35 fotos + 3 videos)
@@ -195,6 +221,9 @@ export class CompleteDeliveryHandler {
       }
     }
 
+    // A1 (hallazgo 21): validar que el contrato tenga un número correlativo vigente (no anulado ni sin asignar).
+    assertActiveContractNumber(existing);
+
     return this.transactionManager.run(async (tx) => {
       const current = await this.rentals.findById(command.id, scope, tx);
       if (!current) {
@@ -204,6 +233,7 @@ export class CompleteDeliveryHandler {
         throw new RentalStateConflictError('completar entrega en', current.status);
       }
       assertCompanyDriverRateDefined(current);
+      assertActiveContractNumber(current);
       await this.syncGate?.assertSynced('ENTREGA', command.id, scope, tx);
 
       const deliveredAt = this.clock.now();
