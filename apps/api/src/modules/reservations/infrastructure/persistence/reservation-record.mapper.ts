@@ -21,7 +21,9 @@ export type ReservationWithRelations = Prisma.ReservationGetPayload<{
 
 export function toReservationRecord(row: ReservationWithRelations): ReservationRecord {
   const docs = (row as { documents?: Array<{ documentType: string }> }).documents ?? [];
-  const hold = (row as { vehicleHold?: { expiresAt: Date; channel: string } | null }).vehicleHold ?? null;
+  const hold =
+    (row as { vehicleHold?: { expiresAt: Date; channel: string; createdAt?: Date; extendedCount?: number } | null })
+      .vehicleHold ?? null;
   return {
     id: row.id,
     organizationId: row.organizationId,
@@ -68,6 +70,8 @@ export function toReservationRecord(row: ReservationWithRelations): ReservationR
     createdByName: (row as any).createdByName ?? null,
     holdExpiresAt: hold ? hold.expiresAt : null,
     holdChannel: hold ? (hold.channel as ReservationHoldChannel) : null,
+    holdCreatedAt: hold?.createdAt ?? null,
+    holdExtendedCount: hold?.extendedCount ?? null,
     version: row.version,
   };
 }

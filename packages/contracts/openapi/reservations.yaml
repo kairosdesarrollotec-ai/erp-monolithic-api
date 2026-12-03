@@ -852,6 +852,10 @@ components:
             isRemote: { type: boolean, description: 'BR-RES-005. True si la reserva es remota.' }
             video360Uploaded: { type: boolean, description: 'SC-RES-003. True si se subio el video 360 del vehiculo.' }
             signedAcceptanceUploaded: { type: boolean, description: 'SC-RES-003. True si se subio el documento de aceptacion firmado.' }
+            missingDocuments:
+              type: array
+              items: { type: string, enum: [CUSTOMER_DOCUMENT, VIDEO_360, SIGNED_ACCEPTANCE] }
+              description: 'R5 (Hallazgo 28): lista de documentos faltantes para poder confirmar la reserva según su modalidad.'
         missingRequirements:
           type: array
           items: { type: string }
@@ -873,6 +877,24 @@ components:
           allOf:
             - { $ref: '#/components/schemas/ReservationHoldChannel' }
           description: 'T5: canal que determinó el plazo del bloqueo temporal vigente (PRESENCIAL = 30 min, REMOTO = 2 h; null si no hay bloqueo vigente).'
+        holdReleasedReason:
+          type: string
+          enum: [PAYMENT_REGISTERED, EXPIRED, CONFIRMED]
+          nullable: true
+          description: 'R5: motivo por el que el bloqueo temporal ya no está vigente (null si el hold sigue activo o si la reserva fue cancelada).'
+        holdMaxExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'R5: límite máximo absoluto (ISO UTC) hasta el cual se puede ampliar el bloqueo vigente (null si no hay bloqueo vigente).'
+        holdExtensionsUsed:
+          type: integer
+          nullable: true
+          description: 'R5: número de ampliaciones ya aplicadas al bloqueo temporal vigente (null si no hay bloqueo vigente).'
+        holdMaxMinutes:
+          type: integer
+          nullable: true
+          description: 'R5: duración máxima acumulada permitida en minutos para el canal del bloqueo vigente (60 presencial / 120 remoto; null si no hay bloqueo).'
         startDatePassed: { type: boolean, description: 'RES-08: true si now >= startAt. El no-show no se marca solo (pendiente de Fiorella).' }
         saleResolution:
           description: 'RES-07: ultima resolucion por venta del vehiculo. Solo GET /reservations/{id} la incluye (null = nunca hubo venta); las demas respuestas la omiten.'
