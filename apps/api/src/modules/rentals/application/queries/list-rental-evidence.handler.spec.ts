@@ -106,4 +106,25 @@ describe('ListRentalEvidenceHandler', () => {
     expect(interiorPhotos).toHaveLength(5);
     expect(interiorPhotos[0].objectUrl).toBe('signed-https://storage.googleapis.com/bucket/interior-0.jpg');
   });
+
+  it('R9 (Hallazgo 7): colapsa filas heredadas (" interior ", "Interior", "INTERIOR") en una sola zona canónica INTERIOR preservando type', async () => {
+    const { handler, evidence } = buildDeps();
+    evidence.list.mockResolvedValue([
+      { ...fakeEvidence, id: 'ev-leg-1', type: 'PHOTO', zone: ' interior ', objectUrl: 'https://storage.googleapis.com/bucket/int-1.jpg' },
+      { ...fakeEvidence, id: 'ev-leg-2', type: 'PHOTO', zone: 'Interior', objectUrl: 'https://storage.googleapis.com/bucket/int-2.jpg' },
+      { ...fakeEvidence, id: 'ev-leg-3', type: 'VIDEO', zone: 'INTERIOR', objectUrl: 'https://storage.googleapis.com/bucket/int-3.mp4' },
+    ]);
+
+    const result = await handler.execute(
+      new ListRentalEvidenceQuery('rent-1', 'uid-1', 'comp-1', 'branch-1'),
+    );
+
+    const distinctZones = Array.from(new Set(result.map((r) => r.zone)));
+    expect(distinctZones).toEqual(['INTERIOR']);
+    expect(result.map((r) => ({ zone: r.zone, type: r.type }))).toEqual([
+      { zone: 'INTERIOR', type: 'PHOTO' },
+      { zone: 'INTERIOR', type: 'PHOTO' },
+      { zone: 'INTERIOR', type: 'VIDEO' },
+    ]);
+  });
 });
