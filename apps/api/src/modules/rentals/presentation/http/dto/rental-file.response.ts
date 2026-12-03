@@ -18,6 +18,13 @@ export interface RentalFileRequirementResponse {
   verifiedBy: string | null;
 }
 
+export interface RentalFileOtherEvidenceItemResponse {
+  zone: string;
+  type: string;
+  label: string;
+  url: string | null;
+}
+
 export interface RentalFileInspectionResponse {
   performed: boolean;
   inspectedAt: string | null;
@@ -30,6 +37,10 @@ export interface RentalFileInspectionResponse {
   checklistPhotoCount?: number;
   checklistVideoCount?: number;
   otherEvidenceCount?: Record<string, number>;
+  otherEvidenceTotal?: number;
+  otherEvidence?: RentalFileOtherEvidenceItemResponse[];
+  fuelPhotoUrl?: string | null;
+  odometerPhotoUrl?: string | null;
   evidenceUrls: string[];
 }
 

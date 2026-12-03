@@ -24,7 +24,11 @@ import {
   summarizeCompleteness,
   toNumberOrNull,
 } from '../../domain/rental-file-rules';
-import type { NotaryBiometricStatus, RentalFileResponse } from '../../presentation/http/dto/rental-file.response';
+import type {
+  NotaryBiometricStatus,
+  RentalFileOtherEvidenceItemResponse,
+  RentalFileResponse,
+} from '../../presentation/http/dto/rental-file.response';
 import { deriveContractLifecycleStatus } from '../../presentation/http/rental.mapper';
 import { REQUIRED_DELIVERY_PHOTOS, REQUIRED_DELIVERY_VIDEOS } from '../commands/complete-delivery.handler';
 import { GetRentalFileQuery } from './get-rental-file.query';
@@ -58,6 +62,19 @@ function countByZone(rows: ReadonlyArray<{ zone: string }>): Record<string, numb
     counts[row.zone] = (counts[row.zone] ?? 0) + 1;
   }
   return counts;
+}
+
+const OTHER_EVIDENCE_ZONE_LABELS: Record<string, string> = {
+  FUEL_LEVEL: 'Nivel de combustible',
+  ODOMETER: 'Odómetro',
+  ALCOHOL_TEST: 'Prueba de alcoholemia',
+  MTC: 'Consulta MTC',
+  BIOMETRIC_SHEET: 'Hoja biométrica',
+  RENIEC_RECORD: 'Constancia RENIEC',
+};
+
+function labelForOtherEvidenceZone(zone: string): string {
+  return OTHER_EVIDENCE_ZONE_LABELS[zone] ?? zone;
 }
 
 /** Estados en los que el vehiculo ya salio (la entrega se completo). */
@@ -517,23 +534,35 @@ export class GetRentalFileHandler {
     // --- C-1: Firma de URLs de lectura con servicio de Flota y tope por lote (100) -----------------------------------
     let signedLinksCount = 0;
     let signedLinksLimited = false;
+    const signedUrlCache = new Map<string, string | null>();
 
     const signUrl = async (url: string | null): Promise<string | null> => {
       if (!url) return null;
+      if (signedUrlCache.has(url)) {
+        return signedUrlCache.get(url) ?? null;
+      }
       if (!this.photoStorage) {
-        return isGsUri(url) ? null : url;
+        const resolved = isGsUri(url) ? null : url;
+        signedUrlCache.set(url, resolved);
+        return resolved;
       }
       if (signedLinksCount >= MAX_SIGNED_LINKS_PER_FILE) {
         signedLinksLimited = true;
-        return isGsUri(url) ? null : url;
+        const resolved = isGsUri(url) ? null : url;
+        signedUrlCache.set(url, resolved);
+        return resolved;
       }
       signedLinksCount++;
       try {
         const signed = await this.photoStorage.generateSignedReadUrl(url);
-        return isGsUri(signed) ? null : signed;
+        const resolved = isGsUri(signed) ? null : signed;
+        signedUrlCache.set(url, resolved);
+        return resolved;
       } catch (err) {
         this.logger.warn(`No se pudo firmar URL ${isGsUri(url) ? '[gs-uri-oculta]' : url}: ${err instanceof Error ? err.message : String(err)}`);
-        return isGsUri(url) ? null : url;
+        const resolved = isGsUri(url) ? null : url;
+        signedUrlCache.set(url, resolved);
+        return resolved;
       }
     };
 
@@ -544,6 +573,31 @@ export class GetRentalFileHandler {
         if (resolved) signed.push(resolved);
       }
       return signed;
+    };
+
+    const signOtherEvidence = async (
+      rows: ReadonlyArray<{ zone: string; type: string; objectUrl: string }>,
+    ): Promise<RentalFileOtherEvidenceItemResponse[]> => {
+      const items: RentalFileOtherEvidenceItemResponse[] = [];
+      for (const row of rows) {
+        items.push({
+          zone: row.zone,
+          type: row.type,
+          label: labelForOtherEvidenceZone(row.zone),
+          url: await signUrl(row.objectUrl),
+        });
+      }
+      return items;
+    };
+
+    const latestUrlForZone = (
+      items: ReadonlyArray<RentalFileOtherEvidenceItemResponse>,
+      zone: string,
+    ): string | null => {
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i].zone === zone && items[i].url) return items[i].url;
+      }
+      return null;
     };
 
     const nationality = resolveNationality(rental.customer.nationality, rental.customer.documentType);
@@ -574,6 +628,8 @@ export class GetRentalFileHandler {
     const signedReservationVoucherUrl = await signUrl(rawReservationVoucherUrl);
     const signedRentVoucherUrl = await signUrl(rawRentVoucherUrl);
     const signedDepositVoucherUrl = await signUrl(rawDepositVoucherUrl);
+    const signedDeliveryOtherEvidence = await signOtherEvidence(otherDeliveryEvidence);
+    const signedReturnOtherEvidence = await signOtherEvidence(otherReturnEvidence);
     const signedDeliveryEvidenceUrls = await signUrls(rawDeliveryEvidenceUrls);
     const signedReturnEvidenceUrls = await signUrls(rawReturnEvidenceUrls);
 
@@ -844,6 +900,10 @@ export class GetRentalFileHandler {
         checklistPhotoCount: deliveryCounts.photos,
         checklistVideoCount: deliveryCounts.videos,
         otherEvidenceCount: otherDeliveryCounts,
+        otherEvidenceTotal: otherDeliveryEvidence.length,
+        otherEvidence: signedDeliveryOtherEvidence,
+        fuelPhotoUrl: latestUrlForZone(signedDeliveryOtherEvidence, 'FUEL_LEVEL'),
+        odometerPhotoUrl: latestUrlForZone(signedDeliveryOtherEvidence, 'ODOMETER'),
         evidenceUrls: signedDeliveryEvidenceUrls,
       },
       returnInspection: {
@@ -858,6 +918,10 @@ export class GetRentalFileHandler {
         checklistPhotoCount: returnCounts.photos,
         checklistVideoCount: returnCounts.videos,
         otherEvidenceCount: otherReturnCounts,
+        otherEvidenceTotal: otherReturnEvidence.length,
+        otherEvidence: signedReturnOtherEvidence,
+        fuelPhotoUrl: latestUrlForZone(signedReturnOtherEvidence, 'FUEL_LEVEL'),
+        odometerPhotoUrl: latestUrlForZone(signedReturnOtherEvidence, 'ODOMETER'),
         evidenceUrls: signedReturnEvidenceUrls,
       },
       incidents: rental.incidents.map((i) => ({

@@ -594,5 +594,76 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       expect(resNoSigner.verifications.notaryBiometric.documentUrl).toBeNull();
       expect(JSON.stringify(resNoSigner)).not.toContain('gs://');
     });
+
+    it('A2 (Hallazgo 4): firma y expone fotos RNC de devolución (FUEL_LEVEL y ODOMETER) en returnInspection.otherEvidence, fuelPhotoUrl y odometerPhotoUrl', async () => {
+      const storageOk = {
+        generateSignedUploadUrl: jest.fn(),
+        generateSignedReadUrl: jest.fn().mockImplementation(async (url: string) => {
+          if (url.startsWith('gs://kairos-qa/')) {
+            return `https://signed.example.com/${url.replace('gs://kairos-qa/', '')}?sig=ok`;
+          }
+          return `${url}?signed=true`;
+        }),
+      } as any;
+
+      prismaMock.returnEvidence.findMany.mockResolvedValueOnce([
+        ...Array.from({ length: 35 }, (_, i) => ({
+          id: `rp-${i}`,
+          type: 'PHOTO',
+          zone: 'LATERAL',
+          objectUrl: `gs://kairos-qa/return-photo-${i}.jpg`,
+          uploadedAt: new Date(),
+        })),
+        {
+          id: 'rnc-fuel-qa',
+          type: 'PHOTO',
+          zone: 'FUEL_LEVEL',
+          objectUrl: 'gs://kairos-qa/rnc-devolucion-combustible-qa.jpg',
+          uploadedAt: new Date(),
+        },
+        {
+          id: 'rnc-odo-qa',
+          type: 'PHOTO',
+          zone: 'ODOMETER',
+          objectUrl: 'gs://kairos-qa/rnc-devolucion-odometro-qa.jpg',
+          uploadedAt: new Date(),
+        },
+      ]);
+
+      const signedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        storageOk,
+      );
+      const result = await signedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(result.returnInspection.otherEvidenceCount).toEqual({ FUEL_LEVEL: 1, ODOMETER: 1 });
+      expect(result.returnInspection.otherEvidenceTotal).toBe(2);
+      expect(result.returnInspection.fuelPhotoUrl).toBe(
+        'https://signed.example.com/rnc-devolucion-combustible-qa.jpg?sig=ok',
+      );
+      expect(result.returnInspection.odometerPhotoUrl).toBe(
+        'https://signed.example.com/rnc-devolucion-odometro-qa.jpg?sig=ok',
+      );
+      expect(result.returnInspection.otherEvidence).toEqual([
+        {
+          zone: 'FUEL_LEVEL',
+          type: 'PHOTO',
+          label: 'Nivel de combustible',
+          url: 'https://signed.example.com/rnc-devolucion-combustible-qa.jpg?sig=ok',
+        },
+        {
+          zone: 'ODOMETER',
+          type: 'PHOTO',
+          label: 'Odómetro',
+          url: 'https://signed.example.com/rnc-devolucion-odometro-qa.jpg?sig=ok',
+        },
+      ]);
+      expect(JSON.stringify(result)).not.toContain('gs://');
+    });
   });
 });
