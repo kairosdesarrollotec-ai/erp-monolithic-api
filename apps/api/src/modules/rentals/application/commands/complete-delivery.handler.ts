@@ -41,18 +41,21 @@ function assertActiveContractNumber(rental: RentalRecord): void {
     throw new UnprocessableEntityException({
       code: 'CONTRACT_NUMBER_REQUIRED',
       detail: 'No se puede confirmar la entrega: el alquiler no tiene un contrato formalizado con número vigente.',
+      retryable: false,
     });
   }
   if (contract.isVoided) {
     throw new UnprocessableEntityException({
       code: 'CONTRACT_NUMBER_REQUIRED',
       detail: `No se puede confirmar la entrega: el número de contrato "${contract.correlativeNumber ?? ''}" fue anulado. Reemite un nuevo número de contrato antes de continuar.`,
+      retryable: false,
     });
   }
   if (!contract.correlativeNumber) {
     throw new UnprocessableEntityException({
       code: 'CONTRACT_NUMBER_REQUIRED',
       detail: 'No se puede confirmar la entrega: el contrato aún no tiene un número correlativo asignado. Imprime y asigna un número de contrato antes de continuar.',
+      retryable: false,
     });
   }
 }

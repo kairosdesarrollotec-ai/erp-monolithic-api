@@ -497,10 +497,119 @@ describe('CompleteDeliveryHandler', () => {
         },
       });
       await expect(run(deps)).rejects.toMatchObject({
-        response: expect.objectContaining({ code: 'CONTRACT_NUMBER_REQUIRED' }),
+        response: expect.objectContaining({ code: 'CONTRACT_NUMBER_REQUIRED', retryable: false }),
         status: 422,
       });
       expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        label: 'persona natural con notaría',
+        variant: 'NATURAL_NO_DRIVER',
+        depositRequired: true,
+        companyDriverDailyRate: null,
+        reservationId: null,
+        identityMode: 'NOTARY',
+      },
+      {
+        label: 'persona jurídica sin notaría (RENIEC)',
+        variant: 'LEGAL_NO_DRIVER',
+        depositRequired: true,
+        companyDriverDailyRate: null,
+        reservationId: null,
+        identityMode: 'RENIEC',
+      },
+      {
+        label: 'conductor de la empresa (sin garantía)',
+        variant: 'NATURAL_WITH_COMPANY_DRIVER',
+        depositRequired: false,
+        companyDriverDailyRate: '120.00',
+        reservationId: null,
+        identityMode: 'NOTARY',
+      },
+      {
+        label: 'alquiler originado desde reserva',
+        variant: 'NATURAL_NO_DRIVER',
+        depositRequired: true,
+        companyDriverDailyRate: null,
+        reservationId: 'res-qa-r3',
+        identityMode: 'RENIEC',
+      },
+    ])('R3: modo "$label" exige correlativo vigente y completa entrega sin quedar atrapado', async (mode) => {
+      const baseModeRental = {
+        ...fakeRental,
+        reservationId: mode.reservationId,
+        companyDriverDailyRate: mode.companyDriverDailyRate,
+        notaryEvaluation: {
+          id: 'not-r3',
+          policyVersion: 1,
+          result: mode.identityMode === 'NOTARY' ? 'REQUIRED' : 'EXEMPT',
+          reason: 'Evaluación QA',
+          evaluatedAt: new Date(),
+          approvedBy: null,
+          justification: null,
+          identityMode: mode.identityMode as 'NOTARY' | 'RENIEC',
+        },
+        deposit: mode.depositRequired
+          ? {
+              id: 'dep-r3',
+              rentalId: 'rent-1',
+              originalAmount: '500.00',
+              currency: 'PEN',
+              status: 'HELD',
+              reservationCreditAmount: mode.reservationId ? '500.00' : '0.00',
+              payment: mode.reservationId
+                ? null
+                : {
+                    amount: '500.00',
+                    method: 'EFECTIVO',
+                    operationNumber: 'OP-QA-R3',
+                    payerName: 'Cliente QA',
+                    payerDocumentNumber: null,
+                    payerIsExternalAgent: false,
+                    externalAgentVerifiedBy: null,
+                    voucherDocumentId: null,
+                    registeredBy: 'uid-1',
+                  },
+              createdAt: new Date(),
+            }
+          : null,
+      };
+
+      // Sin correlativo -> 422 CONTRACT_NUMBER_REQUIRED (retryable: false)
+      const depsBlocked = buildDeps();
+      depsBlocked.rentals.findById.mockResolvedValue({
+        ...baseModeRental,
+        contract: {
+          ...fakeRental.contract!,
+          contractVariant: mode.variant,
+          depositRequired: mode.depositRequired,
+          correlativeNumber: null,
+          sequenceNumber: null,
+          isVoided: false,
+        },
+      });
+      await expect(run(depsBlocked)).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CONTRACT_NUMBER_REQUIRED', retryable: false }),
+      });
+
+      // Con correlativo vigente -> completa entrega correctamente (ACTIVE)
+      const depsAllowed = buildDeps();
+      depsAllowed.rentals.findById.mockResolvedValue({
+        ...baseModeRental,
+        contract: {
+          ...fakeRental.contract!,
+          contractVariant: mode.variant,
+          depositRequired: mode.depositRequired,
+          correlativeNumber: 'LIMA-000010',
+          sequenceNumber: 10,
+          isVoided: false,
+        },
+      });
+      const delivered = await run(depsAllowed);
+      expect(delivered.status).toBe('ACTIVE');
     });
   });
 });
