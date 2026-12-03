@@ -665,5 +665,88 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       ]);
       expect(JSON.stringify(result)).not.toContain('gs://');
     });
+
+    it('A3 (Hallazgo 5): resuelve inspector humano en entrega y devolución desde auditoría/inspectedBy/formatos sin exponer UID crudo', async () => {
+      const nameResolverMock = {
+        resolveNames: jest.fn().mockResolvedValue(
+          new Map<string, string>([
+            ['uid-inspector-entrega-qa', 'Carlos Inspector QA'],
+            ['uid-inspector-devolucion-qa', 'María Inspectora QA'],
+          ]),
+        ),
+      } as any;
+
+      prismaMock.auditEvent = {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            action: 'DELIVERY_COMPLETED',
+            actorUserId: 'uid-inspector-entrega-qa',
+            createdAt: new Date('2026-10-01T10:15:00Z'),
+          },
+        ]),
+      };
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          inspectedBy: 'uid-inspector-devolucion-qa',
+        },
+      });
+
+      const resolvedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        undefined,
+        nameResolverMock,
+      );
+      const res = await resolvedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(res.deliveryInspection.inspectedBy).toBe('Carlos Inspector QA');
+      expect(res.deliveryInspection.inspectedByName).toBe('Carlos Inspector QA');
+      expect(res.deliveryInspection.inspectedById).toBe('uid-inspector-entrega-qa');
+      expect(res.returnInspection.inspectedBy).toBe('María Inspectora QA');
+      expect(res.returnInspection.inspectedByName).toBe('María Inspectora QA');
+      expect(res.returnInspection.inspectedById).toBe('uid-inspector-devolucion-qa');
+
+      // Registro previo sin inspectedBy ni auditoría: usa performedBy del formato operativo si es nombre humano y nunca UID crudo
+      prismaMock.auditEvent.findMany.mockResolvedValueOnce([]);
+      prismaMock.vehicleOperationalRecord.findMany.mockResolvedValueOnce([
+        {
+          formatType: 'FORMATO_06_RNC',
+          processType: 'RENTAL',
+          odometerKm: 45000,
+          fuelLevelLines: 8,
+          performedAt: new Date('2026-10-01T10:00:00Z'),
+          performedBy: 'Inspector Entrega Legacy QA',
+        },
+        {
+          formatType: 'FORMATO_06_RNC',
+          processType: 'RETURN',
+          odometerKm: 45450,
+          fuelLevelLines: 8,
+          performedAt: new Date('2026-10-04T11:00:00Z'),
+          performedBy: 'KnctMfEtRawFirebaseUidSinResolver1234',
+        },
+      ]);
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          inspectedBy: null,
+        },
+      });
+      nameResolverMock.resolveNames.mockResolvedValueOnce(new Map<string, string>());
+
+      const legacyRes = await resolvedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(legacyRes.deliveryInspection.inspectedBy).toBe('Inspector Entrega Legacy QA');
+      // UID crudo sin resolver nunca se devuelve como nombre humano
+      expect(legacyRes.returnInspection.inspectedBy).toBeNull();
+    });
   });
 });

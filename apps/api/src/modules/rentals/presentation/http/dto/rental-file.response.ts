@@ -29,6 +29,8 @@ export interface RentalFileInspectionResponse {
   performed: boolean;
   inspectedAt: string | null;
   inspectedBy: string | null;
+  inspectedById?: string | null;
+  inspectedByName?: string | null;
   formatCode: string | null;
   odometerKm: number | null;
   fuelLevelLines: number | null;

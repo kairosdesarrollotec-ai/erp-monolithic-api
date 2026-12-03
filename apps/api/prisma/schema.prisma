@@ -1630,6 +1630,7 @@ model RentalReturn {
   scheduledAt           DateTime           @map("scheduled_at")
   receivedAt            DateTime?          @map("received_at")
   inspectedAt           DateTime?          @map("inspected_at")
+  inspectedBy           String?            @map("inspected_by")
   closedAt              DateTime?          @map("closed_at")
   closedBy              String?            @map("closed_by")
   finalSettlementAmount Decimal?           @map("final_settlement_amount") @db.Decimal(12, 2)

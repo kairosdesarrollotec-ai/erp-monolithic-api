@@ -146,6 +146,7 @@ export class PrismaReturnRepository implements ReturnRepositoryPort {
         fuelPenaltyRegisteredAt: input.fuelPenaltyRegisteredAt,
         receivedAt: input.receivedAt,
         inspectedAt: input.inspectedAt,
+        inspectedBy: input.inspectedBy,
         closedAt: input.closedAt,
         closedBy: input.closedBy,
         finalSettlementAmount: input.finalSettlementAmount,

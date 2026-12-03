@@ -33,6 +33,10 @@ describe('CompleteInspectionHandler (DEV-04 / DEV-05 / BR-DEV-009)', () => {
     const result = await handler.execute(new CompleteInspectionCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 5, false, undefined, undefined, DOC));
     expect(result.status).toBe('SIN_DANOS');
     expect(result.inspectedAt).toEqual(FIXED_NOW);
+    expect(deps.returns.update).toHaveBeenCalledWith(
+      expect.objectContaining({ inspectedBy: 'uid-1' }),
+      fakeTx,
+    );
     expect(deps.outboxRepository.publish).toHaveBeenCalledWith(
       expect.objectContaining({ eventType: 'InspeccionRetornoCompletada.v1' }),
       fakeTx,

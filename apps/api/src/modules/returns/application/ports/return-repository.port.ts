@@ -119,6 +119,7 @@ export interface ReturnRecord {
   scheduledAt: Date;
   receivedAt: Date | null;
   inspectedAt: Date | null;
+  inspectedBy?: string | null;
   closedAt: Date | null;
   closedBy: string | null;
   finalSettlementAmount: number | null;
@@ -229,6 +230,7 @@ export interface UpdateReturnInput {
   fuelPenaltyRegisteredAt?: Date;
   receivedAt?: Date;
   inspectedAt?: Date;
+  inspectedBy?: string;
   closedAt?: Date;
   closedBy?: string;
   finalSettlementAmount?: number;

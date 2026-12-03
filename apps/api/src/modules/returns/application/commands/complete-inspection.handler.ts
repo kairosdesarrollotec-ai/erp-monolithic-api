@@ -84,6 +84,7 @@ export class CompleteInspectionHandler {
           expectedVersion: command.expectedVersion,
           status: target,
           inspectedAt: now,
+          inspectedBy: command.firebaseUid,
           responsibilitySignerName: responsibility.signerName,
           responsibilitySignerIsHolder: responsibility.signerIsHolder,
           responsibilitySignerRelation: responsibility.signerRelationToHolder ?? undefined,
