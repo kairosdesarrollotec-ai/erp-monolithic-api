@@ -1869,6 +1869,12 @@ components:
         fingerprintTaken: { type: boolean, description: 'C5: Si se tomó la huella física en el contrato' }
         fingerprintMarkedBy: { type: string, nullable: true, description: 'Usuario que registró la huella física' }
         fingerprintMarkedAt: { type: string, format: date-time, nullable: true, description: 'Fecha y hora del registro de la huella física' }
+        contractNumber: { type: string, nullable: true, description: 'R1: Número correlativo vigente (o anulado si VOIDED).' }
+        contractStatus: { type: string, enum: [DRAFT, ISSUED, VOIDED], description: 'R1: Estado de ciclo de vida del número de contrato.' }
+        contractVoidedAt: { type: string, format: date-time, nullable: true }
+        contractVoidReason: { type: string, nullable: true }
+        contractPrintCount: { type: integer }
+        contractLastPrintedAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
 
     ContractHolderType:
@@ -1922,9 +1928,13 @@ components:
         internalReference: { type: string, description: 'Referencia interna permanente CONTRATO-<8 chars del UUID>' }
         correlativeNumber: { type: string, nullable: true, description: 'Número correlativo asignado por sede, e.g. LIM-000001 (null en preview)' }
         sequenceNumber: { type: integer, nullable: true, description: 'Número correlativo numérico' }
-        printType: { type: string, enum: [PREVIEW, FIRST_PRINT, REPRINT] }
+        printType: { type: string, enum: [PREVIEW, FIRST_PRINT, REPRINT, REISSUE] }
         watermark: { type: string, nullable: true, description: 'Borrador, Reimpresión, o null' }
         isReprint: { type: boolean }
+        reissuedFromCorrelative:
+          type: string
+          nullable: true
+          description: 'A1/R1: Número correlativo anulado previo cuando esta emisión corresponde a una reemisión (printType = REISSUE).'
         templateVersion: { type: integer }
         pageFormat: { type: string, example: 'Página X de Y' }
         printedAt: { type: string, format: date-time }
@@ -1973,6 +1983,19 @@ components:
               printCount: { type: integer }
               isVoided: { type: boolean }
               voidReason: { type: string, nullable: true }
+              voidedBy: { type: string, nullable: true }
+              voidedAt: { type: string, format: date-time, nullable: true }
+              voidedHistory:
+                type: array
+                description: 'A1/R1: Historial de números correlativos anulados previos de este mismo alquiler.'
+                items:
+                  type: object
+                  properties:
+                    correlativeNumber: { type: string }
+                    sequenceNumber: { type: integer, nullable: true }
+                    voidReason: { type: string, nullable: true }
+                    voidedBy: { type: string, nullable: true }
+                    voidedAt: { type: string, format: date-time, nullable: true }
               printedBy: { type: string, nullable: true }
               printedAt: { type: string, format: date-time, nullable: true }
         detectedGaps:

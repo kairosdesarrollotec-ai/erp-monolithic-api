@@ -20,7 +20,7 @@ export interface PrintRentalContractResult {
   internalReference: string;
   correlativeNumber: string | null;
   sequenceNumber: number | null;
-  printType: 'PREVIEW' | 'FIRST_PRINT' | 'REPRINT';
+  printType: 'PREVIEW' | 'FIRST_PRINT' | 'REPRINT' | 'REISSUE';
   watermark: string | null;
   isReprint: boolean;
   /** A1: correlativo anulado previo cuando esta emisión corresponde a una reemisión tras anular. */
@@ -314,7 +314,7 @@ export class PrintRentalContractHandler {
       internalReference,
       correlativeNumber: result.correlativeNumber,
       sequenceNumber: result.sequenceNumber,
-      printType: 'FIRST_PRINT',
+      printType: isReissueAfterVoid ? 'REISSUE' : 'FIRST_PRINT',
       watermark: null,
       isReprint: false,
       ...(previousVoidedEntry ? { reissuedFromCorrelative: previousVoidedEntry.correlativeNumber } : {}),

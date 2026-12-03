@@ -126,6 +126,12 @@ export function toRentalResponse(
           fingerprintTaken: record.contract.fingerprintTaken ?? false,
           fingerprintMarkedBy: record.contract.fingerprintMarkedBy ?? null,
           fingerprintMarkedAt: record.contract.fingerprintMarkedAt ? record.contract.fingerprintMarkedAt.toISOString() : null,
+          contractNumber: record.contract.correlativeNumber ?? null,
+          contractStatus: deriveContractLifecycleStatus(record.contract),
+          contractVoidedAt: record.contract.voidedAt ? record.contract.voidedAt.toISOString() : null,
+          contractVoidReason: record.contract.voidReason ?? null,
+          contractPrintCount: record.contract.printCount ?? 0,
+          contractLastPrintedAt: record.contract.printedAt ? record.contract.printedAt.toISOString() : null,
           createdAt: record.contract.createdAt.toISOString(),
         }
       : null,

@@ -58,6 +58,13 @@ export interface RentalContractResponse {
   fingerprintTaken: boolean;
   fingerprintMarkedBy?: string | null;
   fingerprintMarkedAt?: string | null;
+  /** R1: espejo del estado de impresión/anulación dentro de rental.contract para alineación con la web. */
+  contractNumber: string | null;
+  contractStatus: RentalContractLifecycleStatus;
+  contractVoidedAt: string | null;
+  contractVoidReason: string | null;
+  contractPrintCount: number;
+  contractLastPrintedAt: string | null;
   createdAt: string;
 }
 
