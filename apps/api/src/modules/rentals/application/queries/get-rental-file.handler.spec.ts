@@ -873,7 +873,95 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       expect(res.returnClosure?.guaranteeAmount).toBe(800);
       expect(res.returnClosure?.retainedAmount).toBe(70);
       expect(res.returnClosure?.refundedAmount).toBe(730);
+      expect(res.returnClosure?.extraToCollect).toBe(0);
       expect(res.returnClosure?.finalSettlementAmount).toBe(70);
+    });
+
+    it('R4: verifica bordes de liquidación en expediente (cobro adicional, retención previa y devolución abierta en null)', async () => {
+      // Cobro adicional: depósito 800, retenido 950 -> extraToCollect = 150, refundedAmount = 0, finalTotal = 0
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        deposit: {
+          ...mockRentalBase.deposit,
+          originalAmount: 800,
+          reservationCreditAmount: 0,
+          paymentAmount: 800,
+          status: 'RETAINED',
+        },
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          finalSettlementAmount: 950,
+        },
+      });
+      const extraRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(extraRes.returnClosure).toMatchObject({
+        guaranteeAmount: 800,
+        retainedAmount: 950,
+        refundedAmount: 0,
+        extraToCollect: 150,
+      });
+      expect(extraRes.costs.finalTotal).toBe(0);
+      expect(extraRes.payments.deposit.returnedAmount).toBe(0);
+      expect(extraRes.costs.extraToCollect).toBe(150);
+
+      // Devolución aún sin cerrar (HELD, sin cierre financiero): null, nunca 0
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        deposit: {
+          ...mockRentalBase.deposit,
+          originalAmount: 800,
+          reservationCreditAmount: 0,
+          paymentAmount: 800,
+          status: 'HELD',
+          closedAt: null,
+        },
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'INSPECCION',
+          closedAt: null,
+          finalSettlementAmount: null,
+        },
+      });
+      const openRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(openRes.returnClosure?.guaranteeAmount).toBe(800);
+      expect(openRes.returnClosure?.retainedAmount).toBeNull();
+      expect(openRes.returnClosure?.refundedAmount).toBeNull();
+      expect(openRes.returnClosure?.extraToCollect).toBeNull();
+      expect(openRes.costs.finalTotal).toBeNull();
+      expect(openRes.payments.deposit.returnedAmount).toBeNull();
+
+      // Garantía retenida previamente antes de devolución (status RETAINED, finalSettlementAmount 0): refundedAmount = 0 (no 800)
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        deposit: {
+          ...mockRentalBase.deposit,
+          originalAmount: 800,
+          reservationCreditAmount: 0,
+          paymentAmount: 800,
+          status: 'RETAINED',
+        },
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          finalSettlementAmount: 0,
+        },
+      });
+      const preRetainedRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(preRetainedRes.returnClosure).toMatchObject({
+        guaranteeAmount: 800,
+        retainedAmount: 800,
+        refundedAmount: 0,
+        extraToCollect: 0,
+      });
+      expect(preRetainedRes.costs.finalTotal).toBe(0);
+      expect(preRetainedRes.payments.deposit.returnedAmount).toBe(0);
     });
   });
 });

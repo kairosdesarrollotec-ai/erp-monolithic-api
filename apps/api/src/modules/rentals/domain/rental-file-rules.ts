@@ -198,6 +198,89 @@ export function calculateDepositSettlement(params: {
   };
 }
 
+export interface LiquidationBreakdown {
+  guaranteeAmount: number | null;
+  retainedAmount: number | null;
+  refundedAmount: number | null;
+  extraToCollect: number | null;
+  isSettled: boolean;
+}
+
+/**
+ * R4 (Alineación con web): fuente única de verdad para liquidación de garantía en expediente y devolución.
+ * Maneja todos los bordes: sin garantía, retención total, cobro adicional (extraToCollect),
+ * garantía ya liquidada antes de devolución (p. ej. falta grave de ampliación) y devolución aún sin cerrar (null, no 0).
+ */
+export function resolveLiquidationBreakdown(params: {
+  depositRequired: boolean;
+  deposit: DepositAmountsInput | null | undefined;
+  finalSettlementAmount?: unknown;
+  returnStatus?: string | null;
+}): LiquidationBreakdown {
+  if (!params.depositRequired) {
+    return {
+      guaranteeAmount: null,
+      retainedAmount: null,
+      refundedAmount: null,
+      extraToCollect: null,
+      isSettled: false,
+    };
+  }
+
+  const deposited = resolveDepositedAmount(params.deposit);
+  const original = numberOrNull(params.deposit?.originalAmount);
+  const guaranteeAmount = deposited ?? (original !== null ? roundMoney(original) : null);
+
+  const depositStatus = params.deposit?.status ?? null;
+  const depositAlreadySettled = depositStatus !== null && depositStatus !== 'HELD';
+  const returnClosedFinancially =
+    params.returnStatus === 'CIERRE_FINANCIERO' || params.returnStatus === 'CERRADA';
+  const isSettled = depositAlreadySettled || returnClosedFinancially;
+
+  const rawRetained = numberOrNull(params.finalSettlementAmount);
+
+  // Devolución aún sin cerrar y garantía todavía retenida (HELD): montos de liquidación son null (nunca 0).
+  if (!isSettled) {
+    return {
+      guaranteeAmount,
+      retainedAmount: rawRetained !== null ? roundMoney(rawRetained) : null,
+      refundedAmount: null,
+      extraToCollect: null,
+      isSettled: false,
+    };
+  }
+
+  // Garantía ya liquidada como RETAINED antes de la devolución (p. ej. falta grave de ampliación):
+  // si finalSettlementAmount es null o 0, lo retenido efectivo es la garantía íntegra y lo devuelto es 0.
+  let retainedAmount: number | null = rawRetained !== null ? roundMoney(rawRetained) : null;
+  if (depositStatus === 'RETAINED' && (retainedAmount === null || retainedAmount === 0)) {
+    retainedAmount = guaranteeAmount;
+  } else if (depositStatus === 'RETURNED' && retainedAmount === null) {
+    retainedAmount = 0;
+  }
+
+  if (guaranteeAmount === null || retainedAmount === null) {
+    return {
+      guaranteeAmount,
+      retainedAmount,
+      refundedAmount: null,
+      extraToCollect: null,
+      isSettled,
+    };
+  }
+
+  const refundedAmount = roundMoney(Math.max(guaranteeAmount - retainedAmount, 0));
+  const extraToCollect = roundMoney(Math.max(retainedAmount - guaranteeAmount, 0));
+
+  return {
+    guaranteeAmount,
+    retainedAmount,
+    refundedAmount,
+    extraToCollect,
+    isSettled,
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Requisitos del cliente (seccion 2 del expediente)
 // ---------------------------------------------------------------------------------------------------------------------

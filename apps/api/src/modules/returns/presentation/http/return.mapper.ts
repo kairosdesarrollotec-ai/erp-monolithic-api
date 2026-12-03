@@ -12,7 +12,7 @@ import type { ReturnAlertItem } from '../../application/queries/list-return-aler
 import type { ImmobilizationAlert, ReturnAlerts, WarrantyReleaseAlert } from '../../domain/return-alerts';
 import { CosmeticTariffItem } from '../../domain/cosmetic-damage-rate';
 import { CustomerRiskStatus } from '../../domain/customer-risk-status';
-import { calculateDepositSettlement, roundMoney } from '../../../rentals/domain/rental-file-rules';
+import { resolveLiquidationBreakdown, roundMoney } from '../../../rentals/domain/rental-file-rules';
 import {
   AlcoholEscalationResponse,
   ManualLateChargeResponse,
@@ -190,27 +190,31 @@ function resolveReturnSettlementBreakdown(record: ReturnRecord): {
   guaranteeAmount: number | null;
   retainedAmount: number | null;
   refundedAmount: number | null;
+  extraToCollect: number | null;
 } {
   if (record.depositRequired === false) {
-    return { guaranteeAmount: null, retainedAmount: null, refundedAmount: null };
+    return { guaranteeAmount: null, retainedAmount: null, refundedAmount: null, extraToCollect: null };
   }
   const hasExplicit =
     record.guaranteeAmount !== undefined ||
     record.retainedAmount !== undefined ||
-    record.refundedAmount !== undefined;
+    record.refundedAmount !== undefined ||
+    record.extraToCollect !== undefined;
   if (hasExplicit) {
-    return {
-      guaranteeAmount: record.guaranteeAmount ?? null,
-      retainedAmount: record.retainedAmount ?? null,
-      refundedAmount: record.refundedAmount ?? null,
-    };
+    const guaranteeAmount = record.guaranteeAmount ?? null;
+    const retainedAmount = record.retainedAmount ?? null;
+    const refundedAmount = record.refundedAmount ?? null;
+    const extraToCollect =
+      record.extraToCollect !== undefined
+        ? record.extraToCollect
+        : guaranteeAmount !== null && retainedAmount !== null
+          ? roundMoney(Math.max(retainedAmount - guaranteeAmount, 0))
+          : null;
+    return { guaranteeAmount, retainedAmount, refundedAmount, extraToCollect };
   }
   const deposit = record.rentalDeposit ?? null;
-  const isSettled =
-    record.status === 'CIERRE_FINANCIERO' ||
-    record.status === 'CERRADA' ||
-    (deposit?.status != null && deposit.status !== 'HELD');
-  const settlement = calculateDepositSettlement({
+  const breakdown = resolveLiquidationBreakdown({
+    depositRequired: true,
     deposit: deposit
       ? {
           originalAmount: deposit.originalAmount,
@@ -220,17 +224,14 @@ function resolveReturnSettlementBreakdown(record: ReturnRecord): {
         }
       : null,
     finalSettlementAmount: record.finalSettlementAmount,
-    isSettled,
+    returnStatus: record.status,
   });
-  const guaranteeAmount =
-    settlement.depositedAmount ?? (deposit ? roundMoney(deposit.originalAmount) : null);
-  const retainedAmount = settlement.retainedAmount;
-  const refundedAmount =
-    settlement.returnedAmount ??
-    (isSettled && guaranteeAmount !== null && retainedAmount !== null
-      ? roundMoney(Math.max(guaranteeAmount - retainedAmount, 0))
-      : null);
-  return { guaranteeAmount, retainedAmount, refundedAmount };
+  return {
+    guaranteeAmount: breakdown.guaranteeAmount,
+    retainedAmount: breakdown.retainedAmount,
+    refundedAmount: breakdown.refundedAmount,
+    extraToCollect: breakdown.extraToCollect,
+  };
 }
 
 export function toReturnResponse(
@@ -272,6 +273,7 @@ export function toReturnResponse(
     guaranteeAmount: settlementBreakdown.guaranteeAmount,
     retainedAmount: settlementBreakdown.retainedAmount,
     refundedAmount: settlementBreakdown.refundedAmount,
+    extraToCollect: settlementBreakdown.extraToCollect,
     notes: record.notes,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,

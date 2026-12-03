@@ -209,6 +209,7 @@ export interface ReturnResponse {
   guaranteeAmount?: number | null;
   retainedAmount?: number | null;
   refundedAmount?: number | null;
+  extraToCollect?: number | null;
   notes: string | null;
   createdAt: string;
   createdBy: string;

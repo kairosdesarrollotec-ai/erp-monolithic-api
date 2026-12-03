@@ -20,6 +20,7 @@ import {
   computeRentalCosts,
   rentalPlanIncludedKm,
   rentalPlanName,
+  resolveLiquidationBreakdown,
   roundMoney,
   summarizeCompleteness,
   toNumberOrNull,
@@ -562,20 +563,27 @@ export class GetRentalFileHandler {
       finalSettlementAmount: ret?.finalSettlementAmount,
     });
     const depositedAmount = depositSettlement.depositedAmount;
-    const retainedAmount = depositSettlement.retainedAmount;
-    const returnedAmount = depositSettlement.returnedAmount;
-    const depositSettled = depositSettlement.isSettled;
     const depositRequired = rental.contract?.depositRequired !== false;
-    const guaranteeAmount = depositRequired
-      ? (depositedAmount ?? (deposit ? roundMoney(Number(deposit.originalAmount)) : null))
-      : null;
-    const settledRetainedAmount = depositRequired ? retainedAmount : null;
-    const settledRefundedAmount =
-      depositRequired && depositSettled && returnedAmount !== null && returnedAmount !== undefined
-        ? returnedAmount
-        : depositRequired && guaranteeAmount !== null && settledRetainedAmount !== null && ret && (ret.status === 'CIERRE_FINANCIERO' || ret.status === 'CERRADA')
-          ? roundMoney(Math.max(guaranteeAmount - settledRetainedAmount, 0))
-          : null;
+    const liquidation = resolveLiquidationBreakdown({
+      depositRequired,
+      deposit: deposit
+        ? {
+            originalAmount: deposit.originalAmount,
+            reservationCreditAmount: deposit.reservationCreditAmount,
+            paymentAmount: deposit.paymentAmount,
+            status: deposit.status,
+          }
+        : null,
+      finalSettlementAmount: ret?.finalSettlementAmount,
+      returnStatus: ret?.status ?? null,
+    });
+    const depositSettled = liquidation.isSettled;
+    const guaranteeAmount = liquidation.guaranteeAmount;
+    const retainedAmount = liquidation.retainedAmount;
+    const returnedAmount = liquidation.refundedAmount;
+    const settledRetainedAmount = liquidation.retainedAmount;
+    const settledRefundedAmount = liquidation.refundedAmount;
+    const extraToCollect = liquidation.extraToCollect;
 
     // --- Documentos y comprobantes (crudos) --------------------------------------------------------------------------
     const urlByDocumentType = new Map<string, string>();
@@ -882,6 +890,7 @@ export class GetRentalFileHandler {
         guaranteeAmount,
         retainedAmount: settledRetainedAmount,
         refundedAmount: settledRefundedAmount,
+        extraToCollect,
       },
       requirements: signedRequirements,
       verifications: {
@@ -964,6 +973,7 @@ export class GetRentalFileHandler {
           returnedAmount,
           refundedAmount: settledRefundedAmount,
           retainedAmount,
+          extraToCollect,
           settledAt: iso(deposit?.closedAt),
         },
       },
@@ -1031,6 +1041,7 @@ export class GetRentalFileHandler {
             guaranteeAmount,
             retainedAmount: settledRetainedAmount,
             refundedAmount: settledRefundedAmount,
+            extraToCollect,
             notes: ret.notes,
           }
         : null,

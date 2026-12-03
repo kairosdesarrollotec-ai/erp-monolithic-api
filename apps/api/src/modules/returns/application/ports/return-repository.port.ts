@@ -133,6 +133,7 @@ export interface ReturnRecord {
   guaranteeAmount?: number | null;
   retainedAmount?: number | null;
   refundedAmount?: number | null;
+  extraToCollect?: number | null;
   notes: string | null;
   createdAt: Date;
   createdBy: string;

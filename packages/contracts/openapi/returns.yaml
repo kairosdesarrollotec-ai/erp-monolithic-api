@@ -1969,6 +1969,10 @@ components:
           type: number
           nullable: true
           description: Monto devuelto al cliente al liquidar la garantía (guaranteeAmount - retainedAmount; A6).
+        extraToCollect:
+          type: number
+          nullable: true
+          description: Cobro adicional cuando lo retenido supera la garantía depositada (max(retainedAmount - guaranteeAmount, 0); R4). null si la devolución aún no se liquida o no aplica garantía.
         notes: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }

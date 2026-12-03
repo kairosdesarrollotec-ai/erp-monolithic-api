@@ -2625,6 +2625,11 @@ components:
                   format: float
                   nullable: true
                   description: Monto retenido por la empresa (returns.final_settlement_amount).
+                extraToCollect:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Cobro adicional cuando lo retenido supera la garantía depositada (R4).
                 settledAt: { type: string, format: date-time, nullable: true }
         deliveryInspection:
           type: object
@@ -2718,6 +2723,11 @@ components:
               format: float
               nullable: true
               description: Monto devuelto al cliente en la liquidación (A6).
+            extraToCollect:
+              type: number
+              format: float
+              nullable: true
+              description: Cobro adicional cuando lo retenido supera la garantía depositada (R4).
             notes: { type: string, nullable: true }
         completeness:
           type: object

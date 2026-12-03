@@ -123,6 +123,7 @@ export interface RentalFileResponse {
     guaranteeAmount?: number | null;
     retainedAmount?: number | null;
     refundedAmount?: number | null;
+    extraToCollect?: number | null;
   };
   requirements: RentalFileRequirementResponse[];
   verifications: {
@@ -206,6 +207,7 @@ export interface RentalFileResponse {
       returnedAmount: number | null;
       refundedAmount?: number | null;
       retainedAmount: number | null;
+      extraToCollect?: number | null;
       settledAt: string | null;
     };
   };
@@ -233,6 +235,7 @@ export interface RentalFileResponse {
     guaranteeAmount?: number | null;
     retainedAmount?: number | null;
     refundedAmount?: number | null;
+    extraToCollect?: number | null;
     notes: string | null;
   } | null;
   completeness: {
