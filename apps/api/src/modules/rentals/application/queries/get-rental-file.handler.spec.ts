@@ -748,5 +748,43 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       // UID crudo sin resolver nunca se devuelve como nombre humano
       expect(legacyRes.returnInspection.inspectedBy).toBeNull();
     });
+
+    it('A4 (Hallazgo 6): dates.actualReturnAt usa inspectedAt cuando la devolución se inicia día 1 y se completa día 3', async () => {
+      const receivedDay1 = new Date('2026-12-01T21:17:00.000Z');
+      const inspectedDay3 = new Date('2026-12-03T14:20:00.000Z');
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          receivedAt: receivedDay1,
+          inspectedAt: inspectedDay3,
+          closedAt: new Date('2026-12-03T14:35:00.000Z'),
+        },
+      });
+
+      const res = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(res.dates.actualReturnAt).toBe(inspectedDay3.toISOString());
+      expect(res.dates.actualReturnAt).toBe(res.returnInspection.inspectedAt);
+      expect(res.dates.actualReturnAt).not.toBe(receivedDay1.toISOString());
+
+      // Mientras la inspección no se haya completado (inspectedAt === null), usa receivedAt como respaldo
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'INSPECCION',
+          receivedAt: receivedDay1,
+          inspectedAt: null,
+          closedAt: null,
+        },
+      });
+      const inProgressRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(inProgressRes.dates.actualReturnAt).toBe(receivedDay1.toISOString());
+    });
   });
 });

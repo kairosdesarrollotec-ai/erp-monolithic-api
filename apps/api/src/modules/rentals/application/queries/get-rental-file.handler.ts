@@ -848,7 +848,9 @@ export class GetRentalFileHandler {
       dates: {
         startAt: startAt.toISOString(),
         scheduledReturnAt: scheduledReturnAt.toISOString(),
-        actualReturnAt: iso(ret?.receivedAt),
+        // A4 (Hallazgo 6): fuente de verdad = fecha/hora al completar la inspección de devolución (inspectedAt);
+        // usa receivedAt solo mientras la inspección aún esté en curso y no exista inspectedAt.
+        actualReturnAt: iso(ret?.inspectedAt ?? ret?.receivedAt),
         daysCount: costs.daysCount,
       },
       costs: {
