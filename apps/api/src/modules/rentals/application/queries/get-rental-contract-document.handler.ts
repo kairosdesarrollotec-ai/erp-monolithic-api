@@ -169,12 +169,12 @@ export class GetRentalContractDocumentHandler {
 
   private async downloadTemplateWithRetry(params: {
     templateId: string;
-    templateVersion: number;
+    templateVersion: number | null;
     templateUrl: string;
     rentalId: string;
     nowMs: number;
   }): Promise<{ bytes: Buffer; attempts: number; templateCacheHit: boolean; downloadMs: number }> {
-    const tplKey = `${params.templateId}:${params.templateVersion}:${params.templateUrl}`;
+    const tplKey = `${params.templateId}:${params.templateVersion ?? 0}:${params.templateUrl}`;
     const cachedTemplate = getCached(this.templateCache, tplKey, params.nowMs);
     if (cachedTemplate) {
       return { bytes: cachedTemplate, attempts: 0, templateCacheHit: true, downloadMs: 0 };

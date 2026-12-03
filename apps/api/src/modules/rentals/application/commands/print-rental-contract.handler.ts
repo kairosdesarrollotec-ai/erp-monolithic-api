@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
@@ -255,7 +256,7 @@ export class PrintRentalContractHandler {
                 voidReason: null,
                 voidedBy: null,
                 voidedAt: null,
-                voidedHistory: nextVoidedHistory as any,
+                voidedHistory: nextVoidedHistory as unknown as Prisma.InputJsonValue,
               }
             : {}),
         },
