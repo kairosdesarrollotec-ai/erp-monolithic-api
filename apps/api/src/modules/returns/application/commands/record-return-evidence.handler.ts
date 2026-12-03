@@ -18,6 +18,7 @@ import {
   getMaxChecklistPhotos,
   getMaxChecklistVideos,
   isChecklistExcludedZone,
+  normalizeEvidenceZone,
 } from '../../../../common/domain/checklist-evidence';
 import { RecordReturnEvidenceCommand } from './record-return-evidence.command';
 import { isLocalDevStorageEnabled, localDevStorageBaseUrl } from '../../../../common/storage/local-dev-storage';
@@ -52,10 +53,11 @@ export class RecordReturnEvidenceHandler {
       throw new ReturnStateConflictError('registrar evidencia en', found.status);
     }
 
-    const isChecklistZone = !isChecklistExcludedZone(command.zone);
+    const normalizedZone = normalizeEvidenceZone(command.zone);
+    const isChecklistZone = !isChecklistExcludedZone(normalizedZone);
     if (
       command.type === 'VIDEO' &&
-      command.zone !== RETURN_ALCOHOL_TEST_EVIDENCE_ZONE &&
+      normalizedZone !== RETURN_ALCOHOL_TEST_EVIDENCE_ZONE &&
       isChecklistZone &&
       command.durationSeconds !== undefined
     ) {
@@ -72,7 +74,7 @@ export class RecordReturnEvidenceHandler {
       operatingCompanyId: command.companyId,
       returnId: command.returnId,
       type: command.type,
-      zone: command.zone,
+      zone: normalizedZone,
       objectUrl: command.objectUrl,
       durationSeconds: command.durationSeconds,
       uploadedBy: command.firebaseUid,

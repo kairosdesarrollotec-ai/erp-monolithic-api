@@ -252,5 +252,34 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
       }
       expect(deps.returns.addEvidence).toHaveBeenCalledTimes(2);
     });
+
+    it('A8 (Hallazgos 3 y 7): normaliza zonas canónicas (interior -> INTERIOR, fuel_level -> FUEL_LEVEL) y aplica tope de 35 fotos / 3 videos correctamente', async () => {
+      const { deps, handler } = buildRecord();
+      const interiorUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/photo_interior_qa.jpg';
+      await handler.execute(
+        new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', ' interior ', interiorUrl),
+      );
+      expect(deps.returns.addEvidence).toHaveBeenCalledWith(
+        expect.objectContaining({ zone: 'INTERIOR', objectUrl: interiorUrl }),
+      );
+
+      // Con 35 fotos del checklist, fuel_level / odometer en minúsculas siguen exentos y se guardan en mayúsculas
+      deps.returns.countEvidenceByType.mockResolvedValue({ photos: 35, videos: 3 });
+      const fuelUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/photo_fuel_qa.jpg';
+      await handler.execute(
+        new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'fuel_level', fuelUrl),
+      );
+      expect(deps.returns.addEvidence).toHaveBeenLastCalledWith(
+        expect.objectContaining({ zone: 'FUEL_LEVEL', objectUrl: fuelUrl }),
+      );
+
+      // Pero la 36.ª foto en zona 'interior' sí se rechaza con 422 CHECKLIST_PHOTO_LIMIT_EXCEEDED
+      const extraInteriorUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/photo_interior_36_qa.jpg';
+      await expect(
+        handler.execute(
+          new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'interior', extraInteriorUrl),
+        ),
+      ).rejects.toMatchObject({ httpStatus: 422, code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED' });
+    });
   });
 });

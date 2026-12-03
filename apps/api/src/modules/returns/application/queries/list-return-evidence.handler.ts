@@ -4,6 +4,8 @@ import { ReturnEvidenceStoragePort } from '../ports/return-evidence-storage.port
 import { ReturnAccessService } from '../services/return-access.service';
 import { ReturnNotFoundError } from '../../domain/return-errors';
 import { ListReturnEvidenceQuery } from './list-return-evidence.query';
+import { isGsUri } from '../../../../common/storage/gcs-url.helper';
+import { normalizeEvidenceZone } from '../../../../common/domain/checklist-evidence';
 
 @Injectable()
 export class ListReturnEvidenceHandler {
@@ -21,10 +23,14 @@ export class ListReturnEvidenceHandler {
     }
     const items = await this.returns.listEvidences(query.returnId, scope);
     return Promise.all(
-      items.map(async (item) => ({
-        ...item,
-        objectUrl: await this.storage.signReadUrl(item.objectUrl),
-      })),
+      items.map(async (item) => {
+        const signed = await this.storage.signReadUrl(item.objectUrl);
+        return {
+          ...item,
+          zone: normalizeEvidenceZone(item.zone),
+          objectUrl: isGsUri(signed) ? '' : signed,
+        };
+      }),
     );
   }
 }

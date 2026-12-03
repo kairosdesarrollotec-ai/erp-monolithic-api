@@ -18,6 +18,7 @@ import {
   getMaxChecklistPhotos,
   getMaxChecklistVideos,
   isChecklistExcludedZone,
+  normalizeEvidenceZone,
 } from '../../../../common/domain/checklist-evidence';
 import { RequestReturnEvidenceUploadSessionCommand } from './request-return-evidence-upload-session.command';
 
@@ -56,7 +57,9 @@ export class RequestReturnEvidenceUploadSessionHandler {
       throw new ReturnStateConflictError('subir evidencia en', found.status);
     }
 
-    if (!isChecklistExcludedZone(command.zone)) {
+    const normalizedZone = normalizeEvidenceZone(command.zone);
+
+    if (!isChecklistExcludedZone(normalizedZone)) {
       const counts = await this.returns.countEvidenceByType(command.returnId, scope);
       const maxPhotos = getMaxChecklistPhotos();
       const maxVideos = getMaxChecklistVideos();
@@ -72,7 +75,7 @@ export class RequestReturnEvidenceUploadSessionHandler {
       companyId: command.companyId,
       returnId: command.returnId,
       type: command.type,
-      zone: command.zone,
+      zone: normalizedZone,
       contentType: command.contentType,
     });
   }
