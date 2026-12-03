@@ -2578,6 +2578,11 @@ components:
                   format: float
                   nullable: true
                   description: Monto efectivamente depositado y validado (reservationCreditAmount + paymentAmount).
+                guaranteeAmount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Garantía efectivamente depositada (A6); null si no aplica garantía.
                 status: { type: string, nullable: true }
                 paymentMethod: { type: string, nullable: true }
                 operationNumber: { type: string, nullable: true }
@@ -2587,6 +2592,11 @@ components:
                   format: float
                   nullable: true
                   description: Monto devuelto al cliente (depositedAmount - retainedAmount, BR-DEV-GAR-008).
+                refundedAmount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Monto devuelto al cliente al liquidar la garantía (A6).
                 retainedAmount:
                   type: number
                   format: float
@@ -2670,6 +2680,21 @@ components:
               format: float
               nullable: true
               description: Monto total retenido al cliente en la liquidación (returns.final_settlement_amount).
+            guaranteeAmount:
+              type: number
+              format: float
+              nullable: true
+              description: Garantía efectivamente depositada (A6).
+            retainedAmount:
+              type: number
+              format: float
+              nullable: true
+              description: Monto retenido por la empresa en la liquidación (A6).
+            refundedAmount:
+              type: number
+              format: float
+              nullable: true
+              description: Monto devuelto al cliente en la liquidación (A6).
             notes: { type: string, nullable: true }
         completeness:
           type: object

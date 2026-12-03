@@ -24,7 +24,15 @@ export const RETURN_INCLUDE = {
   rental: {
     select: {
       contract: { select: { depositRequired: true } },
-      deposit: { select: { originalAmount: true, currency: true } },
+      deposit: {
+        select: {
+          originalAmount: true,
+          currency: true,
+          reservationCreditAmount: true,
+          paymentAmount: true,
+          status: true,
+        },
+      },
       extensions: { select: { status: true, requestedEndAt: true, paymentId: true } },
     },
   },
@@ -138,7 +146,13 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
     vehicleDailyRate: decimalToNumber(row.vehicle.dailyRate),
     depositRequired: row.rental?.contract?.depositRequired ?? true,
     rentalDeposit: row.rental?.deposit
-      ? { originalAmount: row.rental.deposit.originalAmount.toNumber(), currency: row.rental.deposit.currency }
+      ? {
+          originalAmount: row.rental.deposit.originalAmount.toNumber(),
+          currency: row.rental.deposit.currency,
+          reservationCreditAmount: decimalToNumber(row.rental.deposit.reservationCreditAmount) ?? 0,
+          paymentAmount: decimalToNumber(row.rental.deposit.paymentAmount),
+          status: row.rental.deposit.status,
+        }
       : null,
     rentalExtensions: row.rental?.extensions?.map((e) => ({
       status: e.status,

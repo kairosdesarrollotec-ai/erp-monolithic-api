@@ -566,6 +566,16 @@ export class GetRentalFileHandler {
     const returnedAmount = depositSettlement.returnedAmount;
     const depositSettled = depositSettlement.isSettled;
     const depositRequired = rental.contract?.depositRequired !== false;
+    const guaranteeAmount = depositRequired
+      ? (depositedAmount ?? (deposit ? roundMoney(Number(deposit.originalAmount)) : null))
+      : null;
+    const settledRetainedAmount = depositRequired ? retainedAmount : null;
+    const settledRefundedAmount =
+      depositRequired && depositSettled && returnedAmount !== null && returnedAmount !== undefined
+        ? returnedAmount
+        : depositRequired && guaranteeAmount !== null && settledRetainedAmount !== null && ret && (ret.status === 'CIERRE_FINANCIERO' || ret.status === 'CERRADA')
+          ? roundMoney(Math.max(guaranteeAmount - settledRetainedAmount, 0))
+          : null;
 
     // --- Documentos y comprobantes (crudos) --------------------------------------------------------------------------
     const urlByDocumentType = new Map<string, string>();
@@ -869,6 +879,9 @@ export class GetRentalFileHandler {
         manualDiscountsTotal,
         // Total final liquidado = garantía menos retenciones y multas = lo devuelto al cliente; solo existe con la garantía liquidada.
         finalTotal: depositSettled && depositRequired && returnedAmount !== null && returnedAmount !== undefined ? returnedAmount : null,
+        guaranteeAmount,
+        retainedAmount: settledRetainedAmount,
+        refundedAmount: settledRefundedAmount,
       },
       requirements: signedRequirements,
       verifications: {
@@ -943,11 +956,13 @@ export class GetRentalFileHandler {
         deposit: {
           amount: deposit ? roundMoney(Number(deposit.originalAmount)) : null,
           depositedAmount,
+          guaranteeAmount,
           status: deposit?.status ?? null,
           paymentMethod: deposit?.paymentMethod ?? null,
           operationNumber: deposit?.paymentOperationNumber ?? null,
           voucherUrl: signedDepositVoucherUrl,
           returnedAmount,
+          refundedAmount: settledRefundedAmount,
           retainedAmount,
           settledAt: iso(deposit?.closedAt),
         },
@@ -1013,6 +1028,9 @@ export class GetRentalFileHandler {
             fuelPenalty,
             manualDiscountsTotal,
             finalSettlementAmount: retainedAmount,
+            guaranteeAmount,
+            retainedAmount: settledRetainedAmount,
+            refundedAmount: settledRefundedAmount,
             notes: ret.notes,
           }
         : null,

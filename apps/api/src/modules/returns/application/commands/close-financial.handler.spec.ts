@@ -52,6 +52,9 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
 
     expect(result.status).toBe('CIERRE_FINANCIERO');
     expect(result.finalSettlementAmount).toBe(0);
+    expect(result.guaranteeAmount).toBe(500);
+    expect(result.retainedAmount).toBe(0);
+    expect(result.refundedAmount).toBe(500);
     expect(deps.settlement.settleDeposit).toHaveBeenCalledWith(
       expect.objectContaining({
         rentalId: 'rent-1',
@@ -76,6 +79,9 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
     const result = await handler.execute(cmd(300, 200));
 
     expect(result.finalSettlementAmount).toBe(200);
+    expect(result.guaranteeAmount).toBe(500);
+    expect(result.retainedAmount).toBe(200);
+    expect(result.refundedAmount).toBe(300);
     expect(deps.settlement.settleDeposit).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'PARTIALLY_RETAINED',

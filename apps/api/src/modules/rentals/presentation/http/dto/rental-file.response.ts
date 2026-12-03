@@ -120,6 +120,9 @@ export interface RentalFileResponse {
     fuelPenalty: number | null;
     manualDiscountsTotal: number | null;
     finalTotal: number | null;
+    guaranteeAmount?: number | null;
+    retainedAmount?: number | null;
+    refundedAmount?: number | null;
   };
   requirements: RentalFileRequirementResponse[];
   verifications: {
@@ -195,11 +198,13 @@ export interface RentalFileResponse {
     deposit: {
       amount: number | null;
       depositedAmount: number | null;
+      guaranteeAmount?: number | null;
       status: string | null;
       paymentMethod: string | null;
       operationNumber: string | null;
       voucherUrl: string | null;
       returnedAmount: number | null;
+      refundedAmount?: number | null;
       retainedAmount: number | null;
       settledAt: string | null;
     };
@@ -225,6 +230,9 @@ export interface RentalFileResponse {
     fuelPenalty: number | null;
     manualDiscountsTotal: number | null;
     finalSettlementAmount: number | null;
+    guaranteeAmount?: number | null;
+    retainedAmount?: number | null;
+    refundedAmount?: number | null;
     notes: string | null;
   } | null;
   completeness: {

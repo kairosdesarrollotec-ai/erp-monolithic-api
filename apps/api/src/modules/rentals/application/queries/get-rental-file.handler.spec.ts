@@ -837,5 +837,43 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       expect(unresolvedRes.returnClosure?.closedByName).toBeNull();
       expect(unresolvedRes.returnClosure?.closedBy).toBeNull();
     });
+
+    it('A6 (Hallazgo 16): expone guaranteeAmount, retainedAmount y refundedAmount consistentes en costs, deposit y returnClosure', async () => {
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        deposit: {
+          ...mockRentalBase.deposit,
+          originalAmount: 800.0,
+          reservationCreditAmount: 0,
+          paymentAmount: 800.0,
+          status: 'PARTIALLY_RETURNED',
+        },
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          fuelPenaltyAmount: 70.0,
+          finalSettlementAmount: 70.0,
+        },
+      });
+
+      const res = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(res.costs.guaranteeAmount).toBe(800);
+      expect(res.costs.retainedAmount).toBe(70);
+      expect(res.costs.refundedAmount).toBe(730);
+      expect(res.costs.finalTotal).toBe(730);
+
+      expect(res.payments.deposit.guaranteeAmount).toBe(800);
+      expect(res.payments.deposit.retainedAmount).toBe(70);
+      expect(res.payments.deposit.refundedAmount).toBe(730);
+      expect(res.payments.deposit.returnedAmount).toBe(730);
+
+      expect(res.returnClosure?.guaranteeAmount).toBe(800);
+      expect(res.returnClosure?.retainedAmount).toBe(70);
+      expect(res.returnClosure?.refundedAmount).toBe(730);
+      expect(res.returnClosure?.finalSettlementAmount).toBe(70);
+    });
   });
 });

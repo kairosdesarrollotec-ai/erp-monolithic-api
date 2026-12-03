@@ -1957,6 +1957,18 @@ components:
           type: number
           nullable: true
           description: Monto retenido de la garantía fijado en close-financial (retainedAmount)
+        guaranteeAmount:
+          type: number
+          nullable: true
+          description: Garantía efectivamente depositada (o pactada si no existe cobro discriminado); null si el alquiler no requiere garantía (A6).
+        retainedAmount:
+          type: number
+          nullable: true
+          description: Monto retenido por la empresa en la liquidación de garantía (A6).
+        refundedAmount:
+          type: number
+          nullable: true
+          description: Monto devuelto al cliente al liquidar la garantía (guaranteeAmount - retainedAmount; A6).
         notes: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }

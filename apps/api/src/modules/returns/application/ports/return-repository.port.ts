@@ -112,8 +112,14 @@ export interface ReturnRecord {
   vehicleDailyRate: number | null;
   /** DEC-ALQ-COMPANY-DRIVER-004: false = alquiler con conductor de la empresa, sin garantia (liberacion/devolucion N/A). Default true. */
   depositRequired?: boolean;
-  /** Garantía del alquiler (null = sin garantía, p. ej. con conductor de la empresa). Solo para el cargo sugerido por retraso. */
-  rentalDeposit?: { originalAmount: number; currency: string } | null;
+  /** Garantía del alquiler (null = sin garantía, p. ej. con conductor de la empresa). */
+  rentalDeposit?: {
+    originalAmount: number;
+    currency: string;
+    reservationCreditAmount?: number;
+    paymentAmount?: number | null;
+    status?: string | null;
+  } | null;
   /** Ampliaciones del alquiler (para verificar aviso/pago previo del retraso). */
   rentalExtensions?: LatenessExtensionInfo[];
   scheduledAt: Date;
@@ -123,6 +129,10 @@ export interface ReturnRecord {
   closedAt: Date | null;
   closedBy: string | null;
   finalSettlementAmount: number | null;
+  /** A6 (Hallazgo 16): montos explícitos de liquidación de garantía para consistencia entre cierre y expediente. */
+  guaranteeAmount?: number | null;
+  retainedAmount?: number | null;
+  refundedAmount?: number | null;
   notes: string | null;
   createdAt: Date;
   createdBy: string;

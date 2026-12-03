@@ -227,7 +227,16 @@ export class CloseFinancialHandler {
         tx,
       );
 
-      return updated;
+      const guaranteeAmount = depositApplicable
+        ? (depositedAmount ?? (deposit ? roundMoney(Number(deposit.originalAmount)) : null))
+        : null;
+
+      return {
+        ...updated,
+        guaranteeAmount,
+        retainedAmount: depositApplicable ? retainedAmount : null,
+        refundedAmount: depositApplicable ? refundAmount : null,
+      };
     });
   }
 }
