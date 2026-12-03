@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ReturnEvidenceStoragePort } from '../ports/return-evidence-storage.port';
 import { ReturnRepositoryPort } from '../ports/return-repository.port';
 import { ReturnAccessService } from '../services/return-access.service';
@@ -7,6 +7,7 @@ import {
   ReturnChecklistPhotoLimitExceededError,
   ReturnNotFoundError,
   ReturnStateConflictError,
+  ReturnStorageUnavailableError,
   ReturnVideoLimitReachedError,
 } from '../../domain/return-errors';
 import {
@@ -25,6 +26,8 @@ import { RequestReturnEvidenceUploadSessionCommand } from './request-return-evid
 /** TR-08 / BR-DEV-009 - URL firmada de GCS para subir foto/video del checklist de retorno. */
 @Injectable()
 export class RequestReturnEvidenceUploadSessionHandler {
+  private readonly logger = new Logger(RequestReturnEvidenceUploadSessionHandler.name);
+
   constructor(
     private readonly access: ReturnAccessService,
     private readonly returns: ReturnRepositoryPort,
@@ -40,12 +43,14 @@ export class RequestReturnEvidenceUploadSessionHandler {
     if (!command.contentType.startsWith(expectedPrefix)) {
       throw new InvalidReturnEvidenceError(
         `El tipo ${command.type} no admite contentType ${command.contentType} (se esperaba ${expectedPrefix}*).`,
+        { reasonCode: 'EVIDENCE_INVALID_CONTENT_TYPE', retryable: false },
       );
     }
     const maxBytes = command.type === 'PHOTO' ? MAX_RETURN_PHOTO_BYTES : MAX_RETURN_EVIDENCE_BYTES;
     if (command.contentLength > maxBytes) {
       throw new InvalidReturnEvidenceError(
         `El archivo supera el tamaño máximo permitido de ${Math.round(maxBytes / (1024 * 1024))} MB (recibido: ${command.contentLength} bytes).`,
+        { reasonCode: 'EVIDENCE_FILE_TOO_LARGE', maxBytes, receivedBytes: command.contentLength, retryable: false },
       );
     }
 
@@ -71,12 +76,30 @@ export class RequestReturnEvidenceUploadSessionHandler {
       }
     }
 
-    return this.storage.generateSignedUploadUrl({
-      companyId: command.companyId,
-      returnId: command.returnId,
-      type: command.type,
-      zone: normalizedZone,
-      contentType: command.contentType,
-    });
+    try {
+      return await this.storage.generateSignedUploadUrl({
+        companyId: command.companyId,
+        returnId: command.returnId,
+        type: command.type,
+        zone: normalizedZone,
+        contentType: command.contentType,
+      });
+    } catch (err) {
+      if (err instanceof ReturnStorageUnavailableError) throw err;
+      this.logger.error(
+        JSON.stringify({
+          event: 'return_evidence_upload_url_failed',
+          returnId: command.returnId,
+          zone: normalizedZone,
+          type: command.type,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      throw new ServiceUnavailableException({
+        code: 'EVIDENCE_STORAGE_TRANSIENT_ERROR',
+        detail: 'No se pudo generar el enlace de subida en el almacenamiento. Intenta nuevamente en unos segundos.',
+        retryable: true,
+      });
+    }
   }
 }

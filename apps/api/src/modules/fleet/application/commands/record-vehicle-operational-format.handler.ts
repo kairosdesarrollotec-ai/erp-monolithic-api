@@ -1,7 +1,20 @@
-import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
+import {
+  DEFAULT_TRANSIENT_DB_RETRY_DELAYS_MS,
+  isTransientDatabaseError,
+  runWithTransientDbRetry,
+} from '../../../../common/persistence/prisma-transient-retry';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { FORMAT_REMINDER_CADENCE_DAYS, isValidOperationalFormat, VehicleOperationalFormatType } from '../../domain/vehicle-operational-format';
 import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
@@ -211,11 +224,17 @@ function validateAndNormalizeBadConditionItems(
 
 @Injectable()
 export class RecordVehicleOperationalFormatHandler {
+  private readonly logger = new Logger(RecordVehicleOperationalFormatHandler.name);
+  private readonly retryDelaysMs: readonly number[];
+
   constructor(
     private readonly access: FleetAccessService,
     private readonly prisma: PrismaService,
     private readonly clock: ClockPort,
-  ) {}
+    @Optional() retryDelaysMs?: readonly number[],
+  ) {
+    this.retryDelaysMs = retryDelaysMs ?? DEFAULT_TRANSIENT_DB_RETRY_DELAYS_MS;
+  }
 
   async execute(command: RecordVehicleOperationalFormatCommand): Promise<VehicleOperationalRecordResult> {
     if (!isValidOperationalFormat(command.formatType)) {
@@ -269,7 +288,12 @@ export class RecordVehicleOperationalFormatHandler {
         rawData.odometerPhotoUrl || rawData.fotoOdometroUrl || rawData.odometerPhoto,
       );
 
-      if ((!hasFuelPhoto || !hasOdometerPhoto) && command.processType === 'RENTAL' && command.processId) {
+      const normalizedProcessType = command.processType?.trim().toUpperCase() ?? null;
+      if (
+        (!hasFuelPhoto || !hasOdometerPhoto) &&
+        (normalizedProcessType === 'RENTAL' || normalizedProcessType === 'ENTREGA') &&
+        command.processId
+      ) {
         const rentalEvidences = await this.prisma.rentalEvidence.findMany({
           where: {
             rentalId: command.processId,
@@ -278,17 +302,17 @@ export class RecordVehicleOperationalFormatHandler {
             zone: { in: ['FUEL_LEVEL', 'ODOMETER'] },
           },
         });
-        if (!hasFuelPhoto && rentalEvidences.some((e) => e.zone === 'FUEL_LEVEL')) {
+        if (!hasFuelPhoto && rentalEvidences.some((e) => e.zone.trim().toUpperCase() === 'FUEL_LEVEL')) {
           hasFuelPhoto = true;
         }
-        if (!hasOdometerPhoto && rentalEvidences.some((e) => e.zone === 'ODOMETER')) {
+        if (!hasOdometerPhoto && rentalEvidences.some((e) => e.zone.trim().toUpperCase() === 'ODOMETER')) {
           hasOdometerPhoto = true;
         }
       }
 
       if (
         (!hasFuelPhoto || !hasOdometerPhoto) &&
-        (command.processType === 'RETURN' || command.processType === 'DEVOLUCION') &&
+        (normalizedProcessType === 'RETURN' || normalizedProcessType === 'DEVOLUCION') &&
         command.processId
       ) {
         const returnEvidences = await this.prisma.returnEvidence.findMany({
@@ -296,13 +320,13 @@ export class RecordVehicleOperationalFormatHandler {
             returnId: command.processId,
             operatingCompanyId: scope.operatingCompanyId,
             type: 'PHOTO',
-            zone: { in: ['FUEL_LEVEL', 'ODOMETER'] },
+            zone: { in: ['FUEL_LEVEL', 'ODOMETER', 'fuel_level', 'odometer'] },
           },
         });
-        if (!hasFuelPhoto && returnEvidences.some((e) => e.zone === 'FUEL_LEVEL')) {
+        if (!hasFuelPhoto && returnEvidences.some((e) => e.zone.trim().toUpperCase() === 'FUEL_LEVEL')) {
           hasFuelPhoto = true;
         }
-        if (!hasOdometerPhoto && returnEvidences.some((e) => e.zone === 'ODOMETER')) {
+        if (!hasOdometerPhoto && returnEvidences.some((e) => e.zone.trim().toUpperCase() === 'ODOMETER')) {
           hasOdometerPhoto = true;
         }
       }
@@ -348,112 +372,158 @@ export class RecordVehicleOperationalFormatHandler {
       severityGrade = command.severityGrade ?? 'PENDIENTE_CLASIFICAR';
     }
 
-    const result = await this.prisma.$transaction(async (tx) => {
-      const record = await tx.vehicleOperationalRecord.create({
-        data: {
-          organizationId: scope.organizationId,
-          operatingCompanyId: scope.operatingCompanyId,
-          branchId: scope.branchId,
-          vehicleId: command.vehicleId,
-          formatType: command.formatType,
-          processType: command.processType ?? null,
-          processId: command.processId ?? null,
-          odometerKm: command.odometerKm ?? null,
-          fuelLevelLines: command.fuelLevelLines ?? null,
-          data: normalizedData as Prisma.InputJsonValue,
-          observations: finalObservations,
-          observationStatus,
-          severityGrade,
-          subsanatedBy,
-          subsanatedByName,
-          subsanatedAt,
-          subsanacionAction,
-          performedBy: command.performedBy,
-          performedAt,
-        },
-      });
-
-      // T6 + API-1 / A5: Creación automática de FORMATO_05_RIO con la observación real por ítem/zona
-      if (badConditionFindings.length > 0) {
-        for (const finding of badConditionFindings) {
-          const existingRio =
-            command.formatType !== 'FORMATO_08_FCKE' && tx.vehicleOperationalRecord.findFirst
-              ? await tx.vehicleOperationalRecord.findFirst({
-                  where: {
-                    vehicleId: command.vehicleId,
-                    formatType: 'FORMATO_05_RIO',
-                    sourceRecordId: record.id,
-                    sourceZone: finding.zone,
-                  },
-                })
-              : null;
-          if (!existingRio) {
-            await tx.vehicleOperationalRecord.create({
+    let result;
+    try {
+      // A9 (Hallazgo 19): reintento acotado ante contención transitoria de BD/pool cuando FIV, FCKE y RNC se envían en paralelo.
+      result = await runWithTransientDbRetry(
+        () =>
+          this.prisma.$transaction(async (tx) => {
+            const record = await tx.vehicleOperationalRecord.create({
               data: {
                 organizationId: scope.organizationId,
                 operatingCompanyId: scope.operatingCompanyId,
                 branchId: scope.branchId,
                 vehicleId: command.vehicleId,
-                formatType: 'FORMATO_05_RIO',
+                formatType: command.formatType,
                 processType: command.processType ?? null,
                 processId: command.processId ?? null,
                 odometerKm: command.odometerKm ?? null,
                 fuelLevelLines: command.fuelLevelLines ?? null,
-                data: {
-                  autoCreated: true,
-                  sourceFormatType: command.formatType,
-                  sourceRecordId: record.id,
-                  sourceZone: finding.zone,
-                  sourceItem: finding.itemKey ?? null,
-                },
-                observations: finding.observation,
-                observationStatus: 'PENDIENTE',
-                severityGrade: 'PENDIENTE_CLASIFICAR',
-                sourceFormatType: command.formatType,
-                sourceRecordId: record.id,
-                sourceZone: finding.zone,
+                data: normalizedData as Prisma.InputJsonValue,
+                observations: finalObservations,
+                observationStatus,
+                severityGrade,
+                subsanatedBy,
+                subsanatedByName,
+                subsanatedAt,
+                subsanacionAction,
                 performedBy: command.performedBy,
                 performedAt,
               },
             });
-          }
-        }
-      }
 
-      // Llenar el formato cierra recordatorios pendientes o vencidos (R5)
-      await tx.vehicleFormatReminder.updateMany({
-        where: {
-          vehicleId: command.vehicleId,
-          formatType: command.formatType,
-          status: { in: ['PENDING', 'OVERDUE'] },
-        },
-        data: {
-          status: 'COMPLETED',
-          completedRecordId: record.id,
-          completedAt: now,
-        },
-      });
+            // T6 + API-1 / A5: Creación automática de FORMATO_05_RIO con la observación real por ítem/zona
+            if (badConditionFindings.length > 0) {
+              for (const finding of badConditionFindings) {
+                const existingRio =
+                  command.formatType !== 'FORMATO_08_FCKE' && tx.vehicleOperationalRecord.findFirst
+                    ? await tx.vehicleOperationalRecord.findFirst({
+                        where: {
+                          vehicleId: command.vehicleId,
+                          formatType: 'FORMATO_05_RIO',
+                          sourceRecordId: record.id,
+                          sourceZone: finding.zone,
+                        },
+                      })
+                    : null;
+                if (!existingRio) {
+                  await tx.vehicleOperationalRecord.create({
+                    data: {
+                      organizationId: scope.organizationId,
+                      operatingCompanyId: scope.operatingCompanyId,
+                      branchId: scope.branchId,
+                      vehicleId: command.vehicleId,
+                      formatType: 'FORMATO_05_RIO',
+                      processType: command.processType ?? null,
+                      processId: command.processId ?? null,
+                      odometerKm: command.odometerKm ?? null,
+                      fuelLevelLines: command.fuelLevelLines ?? null,
+                      data: {
+                        autoCreated: true,
+                        sourceFormatType: command.formatType,
+                        sourceRecordId: record.id,
+                        sourceZone: finding.zone,
+                        sourceItem: finding.itemKey ?? null,
+                      },
+                      observations: finding.observation,
+                      observationStatus: 'PENDIENTE',
+                      severityGrade: 'PENDIENTE_CLASIFICAR',
+                      sourceFormatType: command.formatType,
+                      sourceRecordId: record.id,
+                      sourceZone: finding.zone,
+                      performedBy: command.performedBy,
+                      performedAt,
+                    },
+                  });
+                }
+              }
+            }
 
-      // Al registrar Formato 01 (FIVI, 2 días) o 03 (FITVM, 30 días), crea el siguiente en la misma transacción
-      // con vencimiento al final del día de vencimiento en hora de Lima (23:59:59.999)
-      const cadenceDays = FORMAT_REMINDER_CADENCE_DAYS[command.formatType as VehicleOperationalFormatType];
-      if (cadenceDays) {
-        const nextDueDate = computeReminderDueDateLima(performedAt, cadenceDays);
-        await tx.vehicleFormatReminder.create({
-          data: {
-            organizationId: scope.organizationId,
-            operatingCompanyId: scope.operatingCompanyId,
-            branchId: vehicle.branchId ?? scope.branchId,
+            // Llenar el formato cierra recordatorios pendientes o vencidos (R5)
+            await tx.vehicleFormatReminder.updateMany({
+              where: {
+                vehicleId: command.vehicleId,
+                formatType: command.formatType,
+                status: { in: ['PENDING', 'OVERDUE'] },
+              },
+              data: {
+                status: 'COMPLETED',
+                completedRecordId: record.id,
+                completedAt: now,
+              },
+            });
+
+            // Al registrar Formato 01 (FIVI, 2 días) o 03 (FITVM, 30 días), crea el siguiente en la misma transacción
+            // con vencimiento al final del día de vencimiento en hora de Lima (23:59:59.999)
+            const cadenceDays = FORMAT_REMINDER_CADENCE_DAYS[command.formatType as VehicleOperationalFormatType];
+            if (cadenceDays) {
+              const nextDueDate = computeReminderDueDateLima(performedAt, cadenceDays);
+              await tx.vehicleFormatReminder.create({
+                data: {
+                  organizationId: scope.organizationId,
+                  operatingCompanyId: scope.operatingCompanyId,
+                  branchId: vehicle.branchId ?? scope.branchId,
+                  vehicleId: command.vehicleId,
+                  formatType: command.formatType,
+                  dueDate: nextDueDate,
+                  status: 'PENDING',
+                },
+              });
+            }
+
+            return record;
+          }),
+        {
+          retryDelaysMs: this.retryDelaysMs,
+          onRetry: (attempt, totalAttempts, err) => {
+            this.logger.warn(
+              JSON.stringify({
+                event: 'operational_format_tx_retry',
+                vehicleId: command.vehicleId,
+                formatType: command.formatType,
+                processType: command.processType ?? null,
+                processId: command.processId ?? null,
+                attempt,
+                totalAttempts,
+                errorCode: err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : undefined,
+                errorMessage: err instanceof Error ? err.message : String(err),
+              }),
+            );
+          },
+        },
+      );
+    } catch (err) {
+      if (isTransientDatabaseError(err)) {
+        this.logger.error(
+          JSON.stringify({
+            event: 'operational_format_tx_failed_transient',
             vehicleId: command.vehicleId,
             formatType: command.formatType,
-            dueDate: nextDueDate,
-            status: 'PENDING',
-          },
+            processType: command.processType ?? null,
+            processId: command.processId ?? null,
+            errorCode: err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : undefined,
+            errorMessage: err instanceof Error ? err.message : String(err),
+          }),
+        );
+        throw new ServiceUnavailableException({
+          code: 'OPERATIONAL_FORMAT_TRANSIENT_ERROR',
+          detail: `No se pudo guardar el formato ${command.formatType} por una contención temporal del servidor. Intenta nuevamente en unos segundos.`,
+          formatType: command.formatType,
+          retryable: true,
         });
       }
-
-      return record;
-    });
+      throw err;
+    }
 
     return {
       id: result.id,

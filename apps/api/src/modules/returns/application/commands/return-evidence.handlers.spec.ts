@@ -281,5 +281,47 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
         ),
       ).rejects.toMatchObject({ httpStatus: 422, code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED' });
     });
+
+    it('A9 (Hallazgo 20): reintenta ante P2034 al registrar evidencia de devolución y responde 503 retryable=true si persiste', async () => {
+      const deps = buildDeps({ role: 'CAMPO' });
+      deps.returns.findById.mockResolvedValue(buildReturnRecord({ status: 'INSPECCION' }));
+      const p2034 = Object.assign(new Error('deadlock detected'), { code: 'P2034' });
+      const savedRow = {
+        id: 'ev-retry-qa',
+        organizationId: 'org-1',
+        operatingCompanyId: 'comp-1',
+        returnId: 'ret-1',
+        type: 'PHOTO' as const,
+        zone: 'INTERIOR',
+        objectUrl: goodUrl,
+        uploadedBy: 'uid-1',
+        uploadedAt: new Date('2026-10-05T12:00:00Z'),
+      };
+      (deps.returns as any).addEvidenceWithinChecklistLimits = jest
+        .fn()
+        .mockRejectedValueOnce(p2034)
+        .mockResolvedValueOnce(savedRow);
+
+      const handler = new RecordReturnEvidenceHandler(deps.access, deps.returns, [0, 0]);
+      const ok = await handler.execute(
+        new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'INTERIOR', goodUrl),
+      );
+      expect(ok.id).toBe('ev-retry-qa');
+      expect((deps.returns as any).addEvidenceWithinChecklistLimits).toHaveBeenCalledTimes(2);
+
+      // Si persiste tras agotar reintentos -> 503 EVIDENCE_RECORD_TRANSIENT_ERROR con retryable: true
+      (deps.returns as any).addEvidenceWithinChecklistLimits = jest.fn().mockRejectedValue(p2034);
+      await expect(
+        handler.execute(
+          new RecordReturnEvidenceCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'INTERIOR', goodUrl),
+        ),
+      ).rejects.toMatchObject({
+        status: 503,
+        response: {
+          code: 'EVIDENCE_RECORD_TRANSIENT_ERROR',
+          retryable: true,
+        },
+      });
+    });
   });
 });

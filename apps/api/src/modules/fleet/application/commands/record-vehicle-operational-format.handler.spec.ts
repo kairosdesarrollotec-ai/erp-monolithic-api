@@ -760,4 +760,90 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     expect(capturedCreateData.subsanatedAt).toBeNull();
     expect(capturedCreateData.subsanacionAction).toBeNull();
   });
+
+  it('A9 (Hallazgo 19): reintenta de forma acotada ante contención transitoria Prisma (P2034/P2028) y guarda correctamente', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const createdRecord = {
+      id: 'rec-retry-qa',
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_02_FIV',
+      processType: 'RENTAL',
+      processId: 'rent-qa-1',
+      odometerKm: 35000,
+      fuelLevelLines: null,
+      data: { fiv_puertas_capo_cajuela: 'B' },
+      observations: null,
+      performedBy: 'Operador QA',
+      performedAt: new Date('2026-10-23T10:00:00Z'),
+      createdAt: new Date('2026-10-23T10:00:00Z'),
+    };
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockResolvedValue(createdRecord),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const p2034Error = Object.assign(new Error('Transaction failed due to a write conflict or a deadlock'), { code: 'P2034' });
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', branchId: BRANCH }),
+      },
+      $transaction: jest
+        .fn()
+        .mockRejectedValueOnce(p2034Error)
+        .mockImplementationOnce((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock, [0, 0]);
+    const res = await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_02_FIV',
+      processType: 'RENTAL',
+      processId: 'rent-qa-1',
+      performedBy: 'Operador QA',
+      data: { fiv_puertas_capo_cajuela: 'B' },
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(res.id).toBe('rec-retry-qa');
+  });
+
+  it('A9 (Hallazgo 19): tras agotar reintentos transitorios devuelve 503 OPERATIONAL_FORMAT_TRANSIENT_ERROR con retryable=true y detalle en español', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const p2028Error = Object.assign(new Error('Transaction API error: Unable to start a transaction'), { code: 'P2028' });
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', branchId: BRANCH }),
+      },
+      $transaction: jest.fn().mockRejectedValue(p2028Error),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock, [0, 0]);
+    await expect(
+      handler.execute({
+        firebaseUid: 'uid-1',
+        companyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-1',
+        formatType: 'FORMATO_08_FCKE',
+        processType: 'RENTAL',
+        processId: 'rent-qa-1',
+        performedBy: 'Operador QA',
+        data: { fcke_extintor: 'B' },
+      }),
+    ).rejects.toMatchObject({
+      status: 503,
+      response: {
+        code: 'OPERATIONAL_FORMAT_TRANSIENT_ERROR',
+        formatType: 'FORMATO_08_FCKE',
+        retryable: true,
+      },
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(3);
+  });
 });

@@ -258,4 +258,75 @@ describe('RequestEvidenceUploadSessionHandler', () => {
       ).rejects.toThrow(PayloadTooLargeException);
     });
   });
+
+  describe('A9 (Hallazgo 20): códigos específicos, mensajes en español y retryable en errores de subida', () => {
+    it('devuelve EVIDENCE_FILE_TOO_LARGE (retryable=false) cuando supera el tamaño máximo', async () => {
+      const handler = new RequestEvidenceUploadSessionHandler(
+        buildStoragePort() as any,
+        buildRentalsPort() as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+        buildEvidenceRepo() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', 'image/jpeg', MAX_EVIDENCE_PHOTO_BYTES + 10),
+        ),
+      ).rejects.toMatchObject({
+        status: 413,
+        response: {
+          code: 'EVIDENCE_FILE_TOO_LARGE',
+          retryable: false,
+        },
+      });
+    });
+
+    it('devuelve EVIDENCE_INVALID_CONTENT_TYPE cuando el MIME no corresponde al tipo PHOTO/VIDEO', async () => {
+      const handler = new RequestEvidenceUploadSessionHandler(
+        buildStoragePort() as any,
+        buildRentalsPort() as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+        buildEvidenceRepo() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'INTERIOR', 'image/jpeg' as any, 1_000),
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: {
+          code: 'EVIDENCE_INVALID_CONTENT_TYPE',
+          retryable: false,
+        },
+      });
+    });
+
+    it('devuelve 503 EVIDENCE_STORAGE_TRANSIENT_ERROR con retryable=true si GCS falla al firmar la sesión', async () => {
+      const failingStorage = {
+        generateSignedUploadUrl: jest.fn().mockRejectedValue(new Error('ECONNRESET GCS')),
+      };
+      const handler = new RequestEvidenceUploadSessionHandler(
+        failingStorage as any,
+        buildRentalsPort() as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+        buildEvidenceRepo() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RequestEvidenceUploadSessionCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', 'image/jpeg', 1_000),
+        ),
+      ).rejects.toMatchObject({
+        status: 503,
+        response: {
+          code: 'EVIDENCE_STORAGE_TRANSIENT_ERROR',
+          retryable: true,
+        },
+      });
+    });
+  });
 });

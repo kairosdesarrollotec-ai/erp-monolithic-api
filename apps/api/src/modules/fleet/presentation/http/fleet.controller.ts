@@ -221,6 +221,7 @@ export class FleetController {
 
   @Post('vehicles/:id/operational-records')
   @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(IdempotencyInterceptor)
   async recordOperationalFormat(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,

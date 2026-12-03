@@ -1,4 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
+import {
+  DEFAULT_TRANSIENT_DB_RETRY_DELAYS_MS,
+  isTransientDatabaseError,
+  runWithTransientDbRetry,
+} from '../../../../common/persistence/prisma-transient-retry';
 import { ReturnEvidenceRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
 import { ReturnAccessService } from '../services/return-access.service';
 import {
@@ -28,10 +33,16 @@ const GCS_URL_PREFIX = 'https://storage.googleapis.com/';
 /** TR-08 / BR-DEV-009 - Confirma la evidencia ya subida a GCS con la URL firmada de upload-url. */
 @Injectable()
 export class RecordReturnEvidenceHandler {
+  private readonly logger = new Logger(RecordReturnEvidenceHandler.name);
+  private readonly retryDelaysMs: readonly number[];
+
   constructor(
     private readonly access: ReturnAccessService,
     private readonly returns: ReturnRepositoryPort,
-  ) {}
+    @Optional() retryDelaysMs?: readonly number[],
+  ) {
+    this.retryDelaysMs = retryDelaysMs ?? DEFAULT_TRANSIENT_DB_RETRY_DELAYS_MS;
+  }
 
   async execute(command: RecordReturnEvidenceCommand): Promise<ReturnEvidenceRecord> {
     const { context, scope } = await this.access.authorize(command, 'UPLOAD_EVIDENCE');
@@ -42,6 +53,7 @@ export class RecordReturnEvidenceHandler {
     if (!command.objectUrl.startsWith(allowedPrefix) || !command.objectUrl.includes(ownedPath)) {
       throw new InvalidReturnEvidenceError(
         'objectUrl debe ser una URL de GCS válida emitida por upload-url para esta devolución.',
+        { reasonCode: 'INVALID_EVIDENCE_OBJECT_URL', retryable: false },
       );
     }
 
@@ -80,13 +92,53 @@ export class RecordReturnEvidenceHandler {
       uploadedBy: command.firebaseUid,
     };
 
-    // API-1 / A1: inserción atómica con bloqueo FOR UPDATE sobre rental_returns para concurrencia segura.
+    // API-1 / A1 + A9: inserción atómica con bloqueo FOR UPDATE y reintento acotado ante contención transitoria de BD.
     if (typeof this.returns.addEvidenceWithinChecklistLimits === 'function') {
-      return this.returns.addEvidenceWithinChecklistLimits(input, scope, {
-        maxPhotos,
-        maxVideos,
-        enforceLimits: isChecklistZone,
-      });
+      try {
+        return await runWithTransientDbRetry(
+          () =>
+            this.returns.addEvidenceWithinChecklistLimits!(input, scope, {
+              maxPhotos,
+              maxVideos,
+              enforceLimits: isChecklistZone,
+            }),
+          {
+            retryDelaysMs: this.retryDelaysMs,
+            onRetry: (attempt, totalAttempts, err) => {
+              this.logger.warn(
+                JSON.stringify({
+                  event: 'return_evidence_record_retry',
+                  returnId: command.returnId,
+                  zone: normalizedZone,
+                  type: command.type,
+                  attempt,
+                  totalAttempts,
+                  errorMessage: err instanceof Error ? err.message : String(err),
+                }),
+              );
+            },
+          },
+        );
+      } catch (err) {
+        if (isTransientDatabaseError(err)) {
+          this.logger.error(
+            JSON.stringify({
+              event: 'return_evidence_record_failed_transient',
+              returnId: command.returnId,
+              zone: normalizedZone,
+              type: command.type,
+              errorMessage: err instanceof Error ? err.message : String(err),
+            }),
+          );
+          throw new ServiceUnavailableException({
+            code: 'EVIDENCE_RECORD_TRANSIENT_ERROR',
+            detail:
+              'No se pudo registrar la evidencia de devolución por una contención temporal del servidor. Puedes reintentar sin volver a subir el archivo.',
+            retryable: true,
+          });
+        }
+        throw err;
+      }
     }
 
     // Fallback para mocks de pruebas unitarias.
