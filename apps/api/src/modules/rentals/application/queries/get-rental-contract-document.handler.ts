@@ -2,7 +2,9 @@ import {
   BadGatewayException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { PDFDocument, PDFTextField, StandardFonts, degrees, rgb } from 'pdf-lib';
@@ -89,15 +91,57 @@ function buildAcroFormValues(params: {
   };
 }
 
+interface TimedCacheEntry<T> {
+  value: T;
+  expiresAtMs: number;
+}
+
+const DEFAULT_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_PDF_CACHE_ENTRIES = 50;
+const MAX_TEMPLATE_CACHE_ENTRIES = 20;
+const DEFAULT_DOWNLOAD_RETRY_DELAYS_MS: readonly number[] = [150, 400];
+
+function delayMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function getCached<T>(map: Map<string, TimedCacheEntry<T>>, key: string, nowMs: number): T | null {
+  const entry = map.get(key);
+  if (!entry) return null;
+  if (entry.expiresAtMs <= nowMs) {
+    map.delete(key);
+    return null;
+  }
+  // Renueva orden LRU
+  map.delete(key);
+  map.set(key, entry);
+  return entry.value;
+}
+
+function setCached<T>(map: Map<string, TimedCacheEntry<T>>, key: string, value: T, nowMs: number, ttlMs: number, maxEntries: number): void {
+  if (map.has(key)) {
+    map.delete(key);
+  }
+  while (map.size >= maxEntries) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+  map.set(key, { value, expiresAtMs: nowMs + ttlMs });
+}
+
 /**
  * API-1 / T2a (2-dic-2026) — Genera el PDF imprimible del contrato (`GET /rentals/{id}/contract/document`).
+ * A7 (3-dic-2026): agrega reintento acotado ante fallos transitorios de GCS, caché en memoria por contrato+versión
+ * y plantilla, y logs estructurados (tiempos, intentos, memoria) para diagnosticar intermitencias en Cloud Run.
  *
  * - Mismos permisos que `POST /rentals/{id}/contract/print` (`RENTAL.READ` + contexto empresa/sede).
  * - Resuelve la plantilla activa por empresa y variante (`ContractTemplateResolver`).
  * - Plantilla DOCX -> 415 `CONTRACT_TEMPLATE_FORMAT_UNSUPPORTED`.
  * - Contrato anulado (`VOIDED`) -> 409 `CONTRACT_VOIDED`.
  * - Sin plantilla activa -> 404 `NO_ACTIVE_CONTRACT_TEMPLATE`.
- * - Fallo de descarga GCS -> 502 `CONTRACT_TEMPLATE_STORAGE_ERROR` sin exponer el bucket.
+ * - Fallo de descarga GCS -> 502 `CONTRACT_TEMPLATE_STORAGE_ERROR` (`retryable: true`) sin exponer el bucket.
  * - Si el PDF contiene campos AcroForm, los rellena con datos reales del alquiler; si no, NO inventa coordenadas.
  * - Estampa correlativo, fecha de impresión (America/Lima), "Página X de Y", marca de agua "BORRADOR"
  *   cuando no está formalizado, y leyenda "REIMPRESIÓN" cuando `contractPrintCount > 0`.
@@ -105,6 +149,11 @@ function buildAcroFormValues(params: {
  */
 @Injectable()
 export class GetRentalContractDocumentHandler {
+  private readonly logger = new Logger(GetRentalContractDocumentHandler.name);
+  private readonly pdfCache = new Map<string, TimedCacheEntry<RentalContractDocumentResult>>();
+  private readonly templateCache = new Map<string, TimedCacheEntry<Buffer>>();
+  private readonly retryDelaysMs: readonly number[];
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly workContext: WorkContextAuthorizationService,
@@ -113,9 +162,76 @@ export class GetRentalContractDocumentHandler {
     private readonly templateStorage: TemplateStoragePort,
     private readonly auditRepository: AuditEventRepositoryPort,
     private readonly clock: ClockPort,
-  ) {}
+    @Optional() retryDelaysMs?: readonly number[],
+  ) {
+    this.retryDelaysMs = retryDelaysMs ?? DEFAULT_DOWNLOAD_RETRY_DELAYS_MS;
+  }
+
+  private async downloadTemplateWithRetry(params: {
+    templateId: string;
+    templateVersion: number;
+    templateUrl: string;
+    rentalId: string;
+    nowMs: number;
+  }): Promise<{ bytes: Buffer; attempts: number; templateCacheHit: boolean; downloadMs: number }> {
+    const tplKey = `${params.templateId}:${params.templateVersion}:${params.templateUrl}`;
+    const cachedTemplate = getCached(this.templateCache, tplKey, params.nowMs);
+    if (cachedTemplate) {
+      return { bytes: cachedTemplate, attempts: 0, templateCacheHit: true, downloadMs: 0 };
+    }
+
+    const totalAttempts = 1 + this.retryDelaysMs.length;
+    const downloadStart = Date.now();
+    let lastError: unknown;
+
+    for (let attempt = 1; attempt <= totalAttempts; attempt++) {
+      try {
+        const bytes = await this.templateStorage.downloadObject(params.templateUrl);
+        setCached(this.templateCache, tplKey, bytes, params.nowMs, DEFAULT_CACHE_TTL_MS, MAX_TEMPLATE_CACHE_ENTRIES);
+        return {
+          bytes,
+          attempts: attempt,
+          templateCacheHit: false,
+          downloadMs: Date.now() - downloadStart,
+        };
+      } catch (err) {
+        lastError = err;
+        this.logger.warn(
+          JSON.stringify({
+            event: 'contract_document_template_download_attempt_failed',
+            rentalId: params.rentalId,
+            templateId: params.templateId,
+            templateVersion: params.templateVersion,
+            attempt,
+            totalAttempts,
+            errorName: err instanceof Error ? err.name : typeof err,
+            errorMessage: err instanceof Error ? err.message : String(err),
+          }),
+        );
+        if (attempt < totalAttempts) {
+          await delayMs(this.retryDelaysMs[attempt - 1] ?? 0);
+        }
+      }
+    }
+
+    if (lastError instanceof BadGatewayException) {
+      const response = lastError.getResponse();
+      if (response && typeof response === 'object') {
+        throw new BadGatewayException({
+          ...(response as Record<string, unknown>),
+          retryable: true,
+        });
+      }
+    }
+    throw new BadGatewayException({
+      code: 'CONTRACT_TEMPLATE_STORAGE_ERROR',
+      detail: 'No se pudo obtener la plantilla del contrato desde el almacenamiento. Intenta nuevamente en unos segundos.',
+      retryable: true,
+    });
+  }
 
   async execute(query: GetRentalContractDocumentQuery): Promise<RentalContractDocumentResult> {
+    const requestStartedAt = Date.now();
     const context = await this.workContext.authorize({
       firebaseUid: query.firebaseUid,
       companyId: query.companyId,
@@ -186,34 +302,97 @@ export class GetRentalContractDocumentHandler {
       });
     }
 
-    let templateBytes: Buffer;
-    try {
-      templateBytes = await this.templateStorage.downloadObject(templateUrl);
-    } catch (err) {
-      if (err instanceof BadGatewayException) throw err;
-      throw new BadGatewayException({
-        code: 'CONTRACT_TEMPLATE_STORAGE_ERROR',
-        detail: 'No se pudo obtener la plantilla del contrato desde el almacenamiento.',
-      });
-    }
-
-    let pdfDoc: PDFDocument;
-    try {
-      pdfDoc = await PDFDocument.load(templateBytes);
-    } catch {
-      throw new BadGatewayException({
-        code: 'CONTRACT_TEMPLATE_STORAGE_ERROR',
-        detail: 'La plantilla de contrato recuperada no es un archivo PDF válido.',
-      });
-    }
-
     const now = this.clock.now();
+    const nowMs = now.getTime();
     const printDateLima = formatLimaDateTime(now);
     const isFormalized = rental.contract?.status === 'SIGNED';
     const isDraft = !isFormalized;
     const isReprint = isFormalized && (rental.contract?.printCount ?? 0) > 0;
     const correlativeNumber = rental.contract?.correlativeNumber ?? null;
     const displayCorrelative = correlativeNumber ?? (isDraft ? 'BORRADOR' : formatRentalCode(rental.id));
+
+    const pdfCacheKey = [
+      rental.id,
+      rental.version ?? 0,
+      rental.contract?.id ?? 'draft',
+      rental.contract?.status ?? 'NONE',
+      correlativeNumber ?? 'NONE',
+      rental.contract?.printCount ?? 0,
+      resolved.template.id,
+      resolved.template.version,
+      printDateLima,
+      rental.customer?.fullName ?? '',
+      rental.vehicle?.plate ?? '',
+    ].join(':');
+
+    const cachedPdf = getCached(this.pdfCache, pdfCacheKey, nowMs);
+    if (cachedPdf) {
+      await this.auditRepository.recordRentalEvent({
+        organizationId: context.organizationId,
+        actorUserId: query.firebaseUid,
+        rentalId: rental.id,
+        action: 'CONTRACT_DOCUMENT_DOWNLOADED',
+        changes: {
+          templateId: resolved.template.id,
+          templateVersion: resolved.template.version,
+          correlativeNumber,
+          isDraft,
+          isReprint,
+          pageCount: cachedPdf.pageCount,
+          acroFormFieldsFilledCount: cachedPdf.acroFormFieldsFilled.length,
+          cacheHit: true,
+        },
+      });
+      this.logger.log(
+        JSON.stringify({
+          event: 'contract_document_generated',
+          rentalId: rental.id,
+          templateId: resolved.template.id,
+          templateVersion: resolved.template.version,
+          cacheHit: true,
+          templateCacheHit: true,
+          downloadAttempts: 0,
+          totalMs: Date.now() - requestStartedAt,
+          pageCount: cachedPdf.pageCount,
+          pdfBytes: cachedPdf.buffer.length,
+        }),
+      );
+      return {
+        ...cachedPdf,
+        buffer: Buffer.from(cachedPdf.buffer),
+      };
+    }
+
+    const { bytes: templateBytes, attempts: downloadAttempts, templateCacheHit, downloadMs } =
+      await this.downloadTemplateWithRetry({
+        templateId: resolved.template.id,
+        templateVersion: resolved.template.version,
+        templateUrl,
+        rentalId: rental.id,
+        nowMs,
+      });
+
+    const renderStartedAt = Date.now();
+    let pdfDoc: PDFDocument;
+    try {
+      pdfDoc = await PDFDocument.load(templateBytes, { ignoreEncryption: true });
+    } catch (err) {
+      this.logger.error(
+        JSON.stringify({
+          event: 'contract_document_pdf_load_failed',
+          rentalId: rental.id,
+          templateId: resolved.template.id,
+          templateVersion: resolved.template.version,
+          templateBytes: templateBytes.length,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      throw new BadGatewayException({
+        code: 'CONTRACT_TEMPLATE_STORAGE_ERROR',
+        detail: 'La plantilla de contrato recuperada no es un archivo PDF válido.',
+        retryable: false,
+      });
+    }
 
     // Rellenar campos AcroForm si la plantilla los define (nunca inventar coordenadas para campos inexistentes)
     const acroFormFieldsFilled: string[] = [];
@@ -326,6 +505,18 @@ export class GetRentalContractDocumentHandler {
     const safeRef = (correlativeNumber ?? formatRentalCode(rental.id)).replace(/[^A-Za-z0-9_-]/g, '_');
     const filename = `contrato-${safeRef}.pdf`;
 
+    const result: RentalContractDocumentResult = {
+      buffer: Buffer.from(pdfBytes),
+      filename,
+      pageCount: totalPages,
+      isDraft,
+      isReprint,
+      correlativeNumber,
+      acroFormFieldsFilled,
+    };
+
+    setCached(this.pdfCache, pdfCacheKey, result, nowMs, DEFAULT_CACHE_TTL_MS, MAX_PDF_CACHE_ENTRIES);
+
     await this.auditRepository.recordRentalEvent({
       organizationId: context.organizationId,
       actorUserId: query.firebaseUid,
@@ -339,17 +530,31 @@ export class GetRentalContractDocumentHandler {
         isReprint,
         pageCount: totalPages,
         acroFormFieldsFilledCount: acroFormFieldsFilled.length,
+        cacheHit: false,
       },
     });
 
+    this.logger.log(
+      JSON.stringify({
+        event: 'contract_document_generated',
+        rentalId: rental.id,
+        templateId: resolved.template.id,
+        templateVersion: resolved.template.version,
+        cacheHit: false,
+        templateCacheHit,
+        downloadAttempts,
+        downloadMs,
+        renderMs: Date.now() - renderStartedAt,
+        totalMs: Date.now() - requestStartedAt,
+        pageCount: totalPages,
+        pdfBytes: result.buffer.length,
+        rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+      }),
+    );
+
     return {
-      buffer: Buffer.from(pdfBytes),
-      filename,
-      pageCount: totalPages,
-      isDraft,
-      isReprint,
-      correlativeNumber,
-      acroFormFieldsFilled,
+      ...result,
+      buffer: Buffer.from(result.buffer),
     };
   }
 }
