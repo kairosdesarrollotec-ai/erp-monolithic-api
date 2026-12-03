@@ -2280,5 +2280,26 @@ components:
           type: array
           items: { $ref: '#/components/schemas/TimelineItemResponse' }
 
+    ReturnErrorResponse:
+      type: object
+      required: [statusCode, code, detail]
+      description: >
+        Forma estándar de errores de negocio del módulo Devoluciones. Incluye `retryable` (true solo en fallos transitorios).
+        Códigos relevantes (A8/A9/R7): CHECKLIST_PHOTO_LIMIT_EXCEEDED, CHECKLIST_VIDEO_LIMIT_EXCEEDED,
+        EVIDENCE_VIDEO_TOO_SHORT, INVALID_RETURN_EVIDENCE (reasonCode: EVIDENCE_FILE_TOO_LARGE,
+        EVIDENCE_INVALID_CONTENT_TYPE, INVALID_EVIDENCE_OBJECT_URL), EVIDENCE_STORAGE_TRANSIENT_ERROR,
+        EVIDENCE_RECORD_TRANSIENT_ERROR, IDEMPOTENCY_KEY_IN_PROGRESS.
+      properties:
+        statusCode: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        retryable:
+          type: boolean
+          description: 'true cuando el error es transitorio y el cliente puede reintentar de forma segura.'
+        reasonCode:
+          type: string
+          nullable: true
+          description: 'Subcódigo específico opcional (p. ej. EVIDENCE_FILE_TOO_LARGE, EVIDENCE_INVALID_CONTENT_TYPE, INVALID_EVIDENCE_OBJECT_URL).'
+
 
 

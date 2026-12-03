@@ -185,6 +185,7 @@ function validateAndNormalizeBadConditionItems(
       code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED',
       detail: `Los ítems marcados en mal estado (M) requieren una observación de al menos ${MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH} caracteres: ${uniqueMissing.join(', ')}.`,
       items: uniqueMissing,
+      retryable: false,
     });
   }
 
@@ -241,6 +242,7 @@ export class RecordVehicleOperationalFormatHandler {
       throw new BadRequestException({
         code: 'INVALID_OPERATIONAL_FORMAT',
         detail: `El formato operativo "${command.formatType}" no es válido.`,
+        retryable: false,
       });
     }
 
@@ -264,6 +266,7 @@ export class RecordVehicleOperationalFormatHandler {
       throw new NotFoundException({
         code: 'VEHICLE_NOT_FOUND',
         detail: 'Vehículo no encontrado en la empresa.',
+        retryable: false,
       });
     }
 
@@ -347,6 +350,7 @@ export class RecordVehicleOperationalFormatHandler {
           code: 'FUEL_AND_ODOMETER_PHOTOS_REQUIRED',
           detail,
           missingZones,
+          retryable: false,
         });
       }
     }

@@ -1590,11 +1590,19 @@ components:
     RentalErrorResponse:
       type: object
       required: [statusCode, code, detail]
-      description: Forma de los errores de dominio del módulo.
+      description: >
+        Forma estándar de errores de negocio del módulo Alquileres. Incluye `retryable` (true solo en fallos transitorios).
+        Códigos relevantes (A1/A9/R7): CONTRACT_NUMBER_REQUIRED, EVIDENCE_FILE_TOO_LARGE,
+        EVIDENCE_INVALID_CONTENT_TYPE, INVALID_EVIDENCE_OBJECT_URL, EVIDENCE_STORAGE_TRANSIENT_ERROR,
+        EVIDENCE_RECORD_TRANSIENT_ERROR, IDEMPOTENCY_KEY_IN_PROGRESS, CHECKLIST_PHOTO_LIMIT_EXCEEDED,
+        CHECKLIST_VIDEO_LIMIT_EXCEEDED, EVIDENCE_VIDEO_TOO_SHORT, CONTRACT_TEMPLATE_STORAGE_ERROR.
       properties:
         statusCode: { type: integer }
         code: { type: string }
         detail: { type: string }
+        retryable:
+          type: boolean
+          description: 'true cuando el error es transitorio y el cliente puede reintentar de forma segura.'
 
     SetCompanyDriverDailyRateRequest:
       type: object
