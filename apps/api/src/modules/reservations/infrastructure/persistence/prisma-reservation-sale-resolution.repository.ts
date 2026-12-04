@@ -226,6 +226,12 @@ export class PrismaReservationSaleResolutionRepository implements ReservationSal
             createdAt: now,
           },
         });
+        if (typeof tx.reservation?.updateMany === 'function') {
+          await tx.reservation.updateMany({
+            where: { id: updatedRow.id, holdExpiredAt: { not: null } },
+            data: { holdExpiredAt: null },
+          });
+        }
       }
     }
 

@@ -72,6 +72,7 @@ export function toReservationRecord(row: ReservationWithRelations): ReservationR
     holdChannel: hold ? (hold.channel as ReservationHoldChannel) : null,
     holdCreatedAt: hold?.createdAt ?? null,
     holdExtendedCount: hold?.extendedCount ?? null,
+    holdExpiredAt: (row as { holdExpiredAt?: Date | null }).holdExpiredAt ?? null,
     version: row.version,
   };
 }

@@ -406,5 +406,61 @@ describe('PrismaReservationRepository.create', () => {
     expect(saved.holdExpiresAt).toBeNull();
     expect(saved.paymentValidatedAt).toBeInstanceOf(Date);
   });
+
+  it('2026-12-04: purgeExpiredHolds persiste holdExpiredAt en la reserva y registra RESERVATION_HOLD_EXPIRED en auditoría', async () => {
+    const expiredAt = new Date('2026-12-04T10:30:00.000Z');
+    const now = new Date('2026-12-04T10:35:00.000Z');
+    const tx = {
+      reservationVehicleHold: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'hold-exp-1',
+            organizationId: 'org-1',
+            reservationId: 'res-exp-1',
+            vehicleId: 'veh-1',
+            channel: 'PRESENCIAL',
+            expiresAt: expiredAt,
+          },
+        ]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      reservation: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      auditEvent: {
+        create: jest.fn().mockResolvedValue({ id: 'evt-1' }),
+      },
+    };
+    const prisma = {
+      reservationVehicleHold: { findMany: tx.reservationVehicleHold.findMany },
+      $transaction: jest.fn((cb: (client: unknown) => Promise<unknown>) => cb(tx)),
+    };
+
+    const repo = new PrismaReservationRepository(prisma as never);
+    const purged = await repo.purgeExpiredHolds(now);
+
+    expect(purged).toBe(1);
+    expect(tx.reservationVehicleHold.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['hold-exp-1'] } },
+    });
+    expect(tx.reservation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'res-exp-1', status: 'DRAFT', paymentValidatedAt: null, holdExpiredAt: null },
+      data: { holdExpiredAt: expiredAt },
+    });
+    expect(tx.auditEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        organizationId: 'org-1',
+        actorUserId: null,
+        entityType: 'reservation',
+        entityId: 'res-exp-1',
+        action: 'RESERVATION_HOLD_EXPIRED',
+        changes: expect.objectContaining({
+          vehicleId: 'veh-1',
+          holdExpiredAt: expiredAt.toISOString(),
+          reason: 'HOLD_EXPIRED',
+        }),
+      }),
+    });
+  });
 });
 

@@ -196,4 +196,47 @@ describe('GetEntityTimelineHandler', () => {
     expect(result.items[1].action).toBe('Devolución cerrada');
     expect(result.items[0].actorName).toBe('Maria Operadora');
   });
+
+  it('2026-12-04: expone RESERVATION_HOLD_EXPIRED en la línea de tiempo de reserva con actor Sistema', async () => {
+    matrixAuthMock.assertAllowed.mockResolvedValueOnce(undefined);
+    prismaMock.reservation = {
+      findFirst: jest.fn().mockResolvedValueOnce({
+        createdAt: new Date('2026-12-04T10:00:00.000Z'),
+        confirmedAt: null,
+      }),
+    };
+    prismaMock.auditEvent.count.mockResolvedValueOnce(1);
+    prismaMock.auditEvent.findMany.mockResolvedValueOnce([
+      {
+        id: 'evt-hold-exp-1',
+        action: 'RESERVATION_HOLD_EXPIRED',
+        actorUserId: null,
+        createdAt: new Date('2026-12-04T10:30:00.000Z'),
+        changes: {
+          vehicleId: 'veh-qa-1',
+          holdExpiredAt: '2026-12-04T10:30:00.000Z',
+          reason: 'HOLD_EXPIRED',
+        },
+      },
+    ]);
+    nameResolverMock.resolveNames.mockResolvedValueOnce(new Map());
+
+    const result = await handler.execute({
+      organizationId: 'org-1',
+      companyId: 'comp-1',
+      branchId: 'branch-1',
+      firebaseUid: 'user-admin',
+      roleId: 'GERENCIA',
+      entityType: 'reservation',
+      entityId: 'res-qa-1',
+    });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      rawAction: 'RESERVATION_HOLD_EXPIRED',
+      action: 'Bloqueo temporal vencido (vehículo liberado)',
+      actorUserId: null,
+      actorName: 'Sistema',
+    });
+  });
 });

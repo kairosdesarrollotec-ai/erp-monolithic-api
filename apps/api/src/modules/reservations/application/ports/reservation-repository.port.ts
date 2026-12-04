@@ -46,6 +46,8 @@ export interface ReservationRecord {
   /** R5: fecha de creación y cantidad de ampliaciones usadas del bloqueo temporal vigente. */
   holdCreatedAt?: Date | null;
   holdExtendedCount?: number | null;
+  /** 2026-12-04: fecha/hora en que venció el bloqueo temporal del borrador (null si no venció). */
+  holdExpiredAt?: Date | null;
   version: number;
 }
 
@@ -246,6 +248,9 @@ export abstract class ReservationRepositoryPort {
     tx: Prisma.TransactionClient,
   ): Promise<ExtendReservationHoldResult>;
 
-  /** T5: depura bloqueos temporales ya vencidos (expires_at <= now). */
+  /** T5: depura bloqueos temporales ya vencidos (expires_at <= now) y registra RESERVATION_HOLD_EXPIRED. */
   abstract purgeExpiredHolds?(now?: Date): Promise<number>;
+
+  /** 2026-12-04: finaliza de forma idempotente un bloqueo vencido al consultar detalle/timeline. */
+  abstract expireHoldIfDue?(id: string, scope: ReservationScope, now?: Date): Promise<Date | null>;
 }
