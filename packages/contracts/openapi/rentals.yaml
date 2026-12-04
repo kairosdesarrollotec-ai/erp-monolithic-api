@@ -2173,6 +2173,10 @@ components:
           type: number
           nullable: true
           description: Precio del combustible del vehículo (PEN). Null = no registrado en Flota (genera aviso VEHICLE_FUEL_PRICE_MISSING).
+        fuelMaxLines:
+          type: integer
+          nullable: true
+          description: Máximo de líneas del medidor de combustible del vehículo (1..64; null si falta completar en Flota).
         vehicleWarnings:
           type: array
           items: { $ref: '#/components/schemas/VehicleDataWarning' }
@@ -2428,6 +2432,14 @@ components:
             year: { type: integer, nullable: true, example: 2024 }
             category: { type: string, nullable: true, example: SUV }
             status: { type: string, nullable: true, example: ALQUILADO }
+            fuelMaxLines:
+              type: integer
+              nullable: true
+              description: Máximo de líneas del medidor de combustible del vehículo (1..64; null si falta en Flota).
+        fuelMaxLines:
+          type: integer
+          nullable: true
+          description: Máximo de líneas del medidor de combustible del vehículo (1..64; null si falta en Flota).
         plan:
           type: object
           required: [type, name, dailyRate]
@@ -2442,7 +2454,16 @@ components:
           properties:
             startAt: { type: string, format: date-time }
             scheduledReturnAt: { type: string, format: date-time }
-            actualReturnAt: { type: string, format: date-time, nullable: true }
+            actualReturnAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: Devolución real (fecha y hora de la recepción física del vehículo).
+            closedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: Fecha de cierre formal de la devolución (aparte de la recepción física).
             daysCount: { type: integer, example: 3 }
         costs:
           type: object
@@ -2657,6 +2678,7 @@ components:
             formatCode: { type: string, nullable: true, example: FIV }
             odometerKm: { type: integer, nullable: true, example: 45000 }
             fuelLevelLines: { type: integer, nullable: true, example: 16 }
+            fuelMaxLines: { type: integer, nullable: true, example: 16 }
             photoCount: { type: integer, example: 5 }
             videoCount: { type: integer, example: 1 }
             checklistPhotoCount: { type: integer }
@@ -2696,8 +2718,21 @@ components:
             inspectedById: { type: string, nullable: true }
             inspectedByName: { type: string, nullable: true }
             formatCode: { type: string, nullable: true, example: RNC }
-            odometerKm: { type: integer, nullable: true, example: 45450 }
-            fuelLevelLines: { type: integer, nullable: true, example: 16 }
+            odometerKm:
+              type: integer
+              nullable: true
+              example: 45450
+              description: Odómetro final tomado exclusivamente del RNC (Formato 06) de devolución.
+            fuelLevelLines:
+              type: integer
+              nullable: true
+              example: 12
+              description: Nivel de combustible en líneas tomado exclusivamente del RNC (Formato 06) de devolución.
+            fuelMaxLines:
+              type: integer
+              nullable: true
+              example: 16
+              description: Máximo de líneas del tablero configurado para el vehículo en Flota.
             photoCount: { type: integer, example: 5 }
             videoCount: { type: integer, example: 1 }
             checklistPhotoCount: { type: integer }

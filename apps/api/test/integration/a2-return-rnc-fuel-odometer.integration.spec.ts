@@ -69,6 +69,7 @@ describe('API-1 / A2: Fotos FUEL_LEVEL y ODOMETER en devolución + RNC missingZo
         brand: 'Kia',
         model: 'Rio',
         depositMinimum: 500,
+        fuelMaxLines: 16,
       },
     });
     await prisma.rental.create({

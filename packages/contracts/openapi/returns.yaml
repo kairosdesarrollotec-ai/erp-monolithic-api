@@ -1483,13 +1483,21 @@ components:
 
     ReceiveProvisionalRequest:
       type: object
-      required: [companyId, branchId, rentalId, mileageAtReturn, fuelLevelAtReturn, identityVerified, identityDocumentType, identityDocumentNumber, identityMatchesHolder, identityResult]
+      required: [companyId, branchId, rentalId, identityVerified, identityDocumentType, identityDocumentNumber, identityMatchesHolder, identityResult]
       properties:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid }
         rentalId: { type: string, format: uuid }
-        mileageAtReturn: { type: integer, minimum: 0 }
-        fuelLevelAtReturn: { $ref: '#/components/schemas/ReturnFuelLevel' }
+        mileageAtReturn:
+          type: integer
+          minimum: 0
+          deprecated: true
+          description: Deprecado (2026-12-04 / O-31). La única lectura oficial de odómetro es el RNC (Formato 06); ya no es obligatorio ni se usa en cálculos.
+        fuelLevelAtReturn:
+          allOf:
+            - $ref: '#/components/schemas/ReturnFuelLevel'
+          deprecated: true
+          description: Deprecado (2026-12-04 / O-31). La única lectura oficial de combustible es el RNC (Formato 06); ya no es obligatorio ni se usa en cálculos.
         customerPresent: { type: boolean }
         identityVerified: { type: boolean, description: Indica si se verificó la identidad de quien entrega el vehículo (HU-03). }
         identityDocumentType: { type: string, description: Tipo de documento (DNI, CE, PASAPORTE, etc.). }
@@ -1900,12 +1908,41 @@ components:
         status: { $ref: '#/components/schemas/ReturnStatus' }
         custodyHolder: { $ref: '#/components/schemas/CustodyHolder' }
         customerPresent: { type: boolean }
-        mileageAtReturn: { type: integer, nullable: true }
-        fuelLevelAtReturn: { $ref: '#/components/schemas/ReturnFuelLevel', nullable: true }
+        mileageAtReturn:
+          type: integer
+          nullable: true
+          deprecated: true
+          description: Deprecado (2026-12-04 / O-31). Usar returnInspection.odometerKm proveniente del RNC.
+        fuelLevelAtReturn:
+          allOf:
+            - $ref: '#/components/schemas/ReturnFuelLevel'
+          nullable: true
+          deprecated: true
+          description: Deprecado (2026-12-04 / O-31). Usar returnInspection.fuelLevelLines proveniente del RNC.
         vehicleFuelPenaltyPerLine:
           type: number
           nullable: true
           description: Precio por línea de combustible fijado en Flota para el vehículo; null si aún no se definió.
+        fuelMaxLines:
+          type: integer
+          nullable: true
+          description: Máximo de líneas del medidor de combustible del vehículo (1..64; null si falta completar en Flota).
+        deliveryOdometerKm:
+          type: integer
+          nullable: true
+          description: Kilometraje registrado en el RNC (Formato 06) de la entrega, para validar el odómetro en el checklist de devolución.
+        deliveryFuelLines:
+          type: integer
+          nullable: true
+          description: Líneas de combustible registradas en el RNC (Formato 06) de la entrega.
+        returnInspection:
+          type: object
+          nullable: true
+          description: Lecturas oficiales de devolución tomadas exclusivamente del RNC (Formato 06).
+          properties:
+            odometerKm: { type: integer, nullable: true }
+            fuelLevelLines: { type: integer, nullable: true }
+            fuelMaxLines: { type: integer, nullable: true }
         alcoholTestResult: { $ref: '#/components/schemas/AlcoholTestResult', nullable: true }
         alcoholTestNotes: { type: string, nullable: true }
         manualLateCharge:
@@ -1951,8 +1988,17 @@ components:
             - $ref: '#/components/schemas/ReturnLatenessCharge'
         scheduledAt: { type: string, format: date-time }
         receivedAt: { type: string, format: date-time, nullable: true }
+        actualReturnAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Devolución real (fecha y hora de la recepción física del vehículo, igual a receivedAt).
         inspectedAt: { type: string, format: date-time, nullable: true }
-        closedAt: { type: string, format: date-time, nullable: true }
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Fecha de cierre formal de la devolución (aparte de la recepción física).
         finalSettlementAmount:
           type: number
           nullable: true
@@ -2039,6 +2085,7 @@ components:
         returnLines: { type: integer, nullable: true, description: Líneas del RNC al devolver }
         missingLines: { type: integer, nullable: true, description: Líneas faltantes (entrega - devolución, mínimo 0) }
         pricePerLine: { type: number, nullable: true, description: Precio por línea fijado en Flota }
+        fuelMaxLines: { type: integer, nullable: true, description: Máximo de líneas configurado para el vehículo en Flota }
         totalAmount: { type: number, nullable: true, description: Total de la multa (S/); null si falta el precio por línea }
 
     ReturnIdentityVerificationResponse:
