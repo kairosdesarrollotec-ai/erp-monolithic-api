@@ -43,6 +43,9 @@ export interface ReservationRecord {
   holdExpiresAt?: Date | null;
   /** T5 (Ola 2): canal que determino el plazo del bloqueo temporal (PRESENCIAL | REMOTO). */
   holdChannel?: ReservationHoldChannel | null;
+  /** R5: fecha de creación y cantidad de ampliaciones usadas del bloqueo temporal vigente. */
+  holdCreatedAt?: Date | null;
+  holdExtendedCount?: number | null;
   version: number;
 }
 

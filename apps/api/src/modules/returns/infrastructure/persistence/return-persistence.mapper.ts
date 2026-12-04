@@ -24,7 +24,15 @@ export const RETURN_INCLUDE = {
   rental: {
     select: {
       contract: { select: { depositRequired: true } },
-      deposit: { select: { originalAmount: true, currency: true } },
+      deposit: {
+        select: {
+          originalAmount: true,
+          currency: true,
+          reservationCreditAmount: true,
+          paymentAmount: true,
+          status: true,
+        },
+      },
       extensions: { select: { status: true, requestedEndAt: true, paymentId: true } },
     },
   },
@@ -138,7 +146,17 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
     vehicleDailyRate: decimalToNumber(row.vehicle.dailyRate),
     depositRequired: row.rental?.contract?.depositRequired ?? true,
     rentalDeposit: row.rental?.deposit
-      ? { originalAmount: row.rental.deposit.originalAmount.toNumber(), currency: row.rental.deposit.currency }
+      ? {
+          originalAmount: row.rental.deposit.originalAmount.toNumber(),
+          currency: row.rental.deposit.currency,
+          ...(row.rental.deposit.reservationCreditAmount !== undefined
+            ? { reservationCreditAmount: decimalToNumber(row.rental.deposit.reservationCreditAmount) ?? 0 }
+            : {}),
+          ...(row.rental.deposit.paymentAmount !== undefined
+            ? { paymentAmount: decimalToNumber(row.rental.deposit.paymentAmount) }
+            : {}),
+          ...(row.rental.deposit.status !== undefined ? { status: row.rental.deposit.status } : {}),
+        }
       : null,
     rentalExtensions: row.rental?.extensions?.map((e) => ({
       status: e.status,
@@ -148,6 +166,7 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
     scheduledAt: row.scheduledAt,
     receivedAt: row.receivedAt,
     inspectedAt: row.inspectedAt,
+    inspectedBy: row.inspectedBy ?? null,
     closedAt: row.closedAt,
     closedBy: row.closedBy,
     finalSettlementAmount: decimalToNumber(row.finalSettlementAmount),

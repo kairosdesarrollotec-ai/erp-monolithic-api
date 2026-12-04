@@ -227,7 +227,31 @@ export class CloseFinancialHandler {
         tx,
       );
 
-      return updated;
+      const guaranteeAmount = depositApplicable
+        ? (depositedAmount ?? (deposit ? roundMoney(Number(deposit.originalAmount)) : null))
+        : null;
+      const effectiveRetainedAmount = !depositApplicable
+        ? null
+        : depositAlreadySettled && deposit?.status === 'RETAINED' && retainedAmount === 0
+          ? guaranteeAmount
+          : retainedAmount;
+      const effectiveRefundedAmount = !depositApplicable
+        ? null
+        : depositAlreadySettled
+          ? 0
+          : refundAmount;
+      const extraToCollect =
+        depositApplicable && guaranteeAmount !== null && effectiveRetainedAmount !== null
+          ? roundMoney(Math.max(effectiveRetainedAmount - guaranteeAmount, 0))
+          : null;
+
+      return {
+        ...updated,
+        guaranteeAmount,
+        retainedAmount: effectiveRetainedAmount,
+        refundedAmount: effectiveRefundedAmount,
+        extraToCollect,
+      };
     });
   }
 }

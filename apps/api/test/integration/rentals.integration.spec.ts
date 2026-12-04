@@ -30,6 +30,8 @@ import { PrismaTemplateRepository } from '../../src/modules/templates/infrastruc
 import { ContractTemplateResolver } from '../../src/modules/rentals/application/services/contract-template-resolver';
 import { CompleteDeliveryHandler } from '../../src/modules/rentals/application/commands/complete-delivery.handler';
 import { CompleteDeliveryCommand } from '../../src/modules/rentals/application/commands/complete-delivery.command';
+import { PrintRentalContractHandler } from '../../src/modules/rentals/application/commands/print-rental-contract.handler';
+import { PrintRentalContractCommand } from '../../src/modules/rentals/application/commands/print-rental-contract.command';
 import { GetRentalHandler } from '../../src/modules/rentals/application/queries/get-rental.handler';
 import { GetRentalQuery } from '../../src/modules/rentals/application/queries/get-rental.query';
 import { VehicleOperationalAvailabilityService } from '../../src/modules/fleet/application/services/vehicle-operational-availability.service';
@@ -366,6 +368,10 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
         uploadedBy: UID,
       });
     }
+    // A1: imprimir y asignar correlativo vigente antes de confirmar entrega
+    const printHandler = new PrintRentalContractHandler(ps, workContext, matrixAuth, audit, new SystemClock());
+    await printHandler.execute(new PrintRentalContractCommand(rentalId, UID, company, branch, false));
+
     const completeHandler = new CompleteDeliveryHandler(
       rentalRepo,
       fleetVehicles,

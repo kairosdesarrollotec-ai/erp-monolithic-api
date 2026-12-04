@@ -20,11 +20,16 @@ import {
   computeRentalCosts,
   rentalPlanIncludedKm,
   rentalPlanName,
+  resolveLiquidationBreakdown,
   roundMoney,
   summarizeCompleteness,
   toNumberOrNull,
 } from '../../domain/rental-file-rules';
-import type { NotaryBiometricStatus, RentalFileResponse } from '../../presentation/http/dto/rental-file.response';
+import type {
+  NotaryBiometricStatus,
+  RentalFileOtherEvidenceItemResponse,
+  RentalFileResponse,
+} from '../../presentation/http/dto/rental-file.response';
 import { deriveContractLifecycleStatus } from '../../presentation/http/rental.mapper';
 import { REQUIRED_DELIVERY_PHOTOS, REQUIRED_DELIVERY_VIDEOS } from '../commands/complete-delivery.handler';
 import { GetRentalFileQuery } from './get-rental-file.query';
@@ -58,6 +63,31 @@ function countByZone(rows: ReadonlyArray<{ zone: string }>): Record<string, numb
     counts[row.zone] = (counts[row.zone] ?? 0) + 1;
   }
   return counts;
+}
+
+const OTHER_EVIDENCE_ZONE_LABELS: Record<string, string> = {
+  FUEL_LEVEL: 'Nivel de combustible',
+  ODOMETER: 'Odómetro',
+  ALCOHOL_TEST: 'Prueba de alcoholemia',
+  MTC: 'Consulta MTC',
+  BIOMETRIC_SHEET: 'Hoja biométrica',
+  RENIEC_RECORD: 'Constancia RENIEC',
+};
+
+function labelForOtherEvidenceZone(zone: string): string {
+  return OTHER_EVIDENCE_ZONE_LABELS[zone] ?? zone;
+}
+
+const GENERIC_ACTOR_LABELS: ReadonlySet<string> = new Set(['operador', 'system', 'sistema', 'desconocido', 'unknown']);
+
+function isGenericActorLabel(value: string | null | undefined): boolean {
+  if (!value) return true;
+  return GENERIC_ACTOR_LABELS.has(value.trim().toLowerCase());
+}
+
+/** Detecta un UID crudo (sin espacios, >= 20 caracteres alfanuméricos/guiones) para no mostrarlo como nombre humano. */
+function looksLikeRawUid(value: string): boolean {
+  return /^[A-Za-z0-9_-]{20,}$/.test(value.trim());
 }
 
 /** Estados en los que el vehiculo ya salio (la entrega se completo). */
@@ -251,7 +281,9 @@ export class GetRentalFileHandler {
             status: true,
             receivedAt: true,
             inspectedAt: true,
+            inspectedBy: true,
             closedAt: true,
+            closedBy: true,
             mileageAtReturn: true,
             finalSettlementAmount: true,
             lateChargeAmount: true,
@@ -298,7 +330,7 @@ export class GetRentalFileHandler {
       returnId
         ? this.prisma.returnEvidence.findMany({
             where: { returnId, ...scopeWhere },
-            select: { type: true, zone: true, objectUrl: true },
+            select: { type: true, zone: true, objectUrl: true, uploadedBy: true },
             orderBy: { uploadedAt: 'asc' },
           })
         : Promise.resolve([]),
@@ -321,7 +353,7 @@ export class GetRentalFileHandler {
             ...(returnId ? [{ processType: 'RETURN', processId: returnId }] : []),
           ],
         },
-        select: { formatType: true, processType: true, odometerKm: true, fuelLevelLines: true, performedAt: true },
+        select: { formatType: true, processType: true, odometerKm: true, fuelLevelLines: true, performedAt: true, performedBy: true },
         orderBy: { performedAt: 'desc' },
       }),
       returnId
@@ -353,7 +385,15 @@ export class GetRentalFileHandler {
               organizationId: context.organizationId,
               entityType: 'rental',
               entityId: rental.id,
-              action: { in: ['DOCUMENTS_VALIDATED', 'ALCOHOL_TEST_PASSED', 'ALCOHOL_TEST_FAILED_RENTAL_CANCELLED'] },
+              action: {
+                in: [
+                  'DOCUMENTS_VALIDATED',
+                  'ALCOHOL_TEST_PASSED',
+                  'ALCOHOL_TEST_FAILED_RENTAL_CANCELLED',
+                  'DELIVERY_COMPLETED',
+                  'RETURN_INSPECTION_COMPLETED',
+                ],
+              },
             },
             orderBy: { createdAt: 'desc' },
             select: { action: true, actorUserId: true, createdAt: true },
@@ -383,12 +423,21 @@ export class GetRentalFileHandler {
     };
     const otherReturnCounts = countByZone(otherReturnEvidence);
 
-    // --- Eventos de auditoría y resolución de nombres por empresa (API-1 / A3) ---------------------------------------
+    // --- Formatos operativos del proceso (odometro, combustible e inspector de respaldo) -----------------------------
+    const deliveryRecords = operationalRecords.filter((r) => r.processType === 'RENTAL');
+    const returnRecords = operationalRecords.filter((r) => r.processType === 'RETURN');
+    const firstNumber = (rows: Array<{ odometerKm: number | null; fuelLevelLines: number | null }>, field: 'odometerKm' | 'fuelLevelLines') =>
+      rows.find((r) => r[field] !== null)?.[field] ?? null;
+    const ret = rental.rentalReturn;
+
+    // --- Eventos de auditoría y resolución de nombres por empresa (API-1 / A3 + Hallazgo 5) --------------------------
     const validationEvent = rentalAuditEvents.find((ev) => ev.action === 'DOCUMENTS_VALIDATED') ?? null;
     const alcoholEvent =
       rentalAuditEvents.find(
         (ev) => ev.action === 'ALCOHOL_TEST_PASSED' || ev.action === 'ALCOHOL_TEST_FAILED_RENTAL_CANCELLED',
       ) ?? null;
+    const deliveryCompletedEvent = rentalAuditEvents.find((ev) => ev.action === 'DELIVERY_COMPLETED') ?? null;
+    const returnInspectionEvent = rentalAuditEvents.find((ev) => ev.action === 'RETURN_INSPECTION_COMPLETED') ?? null;
 
     const createdById = rental.createdBy ?? null;
     const verifiedById = validationEvent?.actorUserId ?? null;
@@ -405,12 +454,37 @@ export class GetRentalFileHandler {
     );
     const biometricVerifiedById = rental.notaryEvaluation?.biometricVerifiedBy ?? null;
 
+    const lastDeliveryChecklistUploader =
+      [...checklistEvidence].reverse().find((e) => Boolean(e.uploadedBy))?.uploadedBy ?? null;
+    const deliveryRecordActor =
+      deliveryRecords.find((r) => !isGenericActorLabel(r.performedBy))?.performedBy?.trim() ?? null;
+    const deliveryInspectorId =
+      deliveryCompletedEvent?.actorUserId ??
+      lastDeliveryChecklistUploader ??
+      (deliveryRecordActor && looksLikeRawUid(deliveryRecordActor) ? deliveryRecordActor : null);
+
+    const lastReturnChecklistUploader =
+      [...returnChecklist].reverse().find((e) => Boolean(e.uploadedBy))?.uploadedBy ?? null;
+    const returnRecordActor =
+      returnRecords.find((r) => !isGenericActorLabel(r.performedBy))?.performedBy?.trim() ?? null;
+    const returnInspectorId =
+      ret?.inspectedBy ??
+      returnInspectionEvent?.actorUserId ??
+      lastReturnChecklistUploader ??
+      (returnRecordActor && looksLikeRawUid(returnRecordActor) ? returnRecordActor : null);
+    const closedById = ret?.status === 'CERRADA' ? (ret.closedBy ?? ret.updatedBy ?? null) : null;
+
     const uidsToResolve = [
       !rental.createdByName ? createdById : null,
       verifiedById,
       reniecVerifiedById,
       alcoholTestedById,
       biometricVerifiedById,
+      deliveryInspectorId,
+      deliveryRecordActor,
+      returnInspectorId,
+      returnRecordActor,
+      closedById,
     ].filter((u): u is string => Boolean(u));
 
     let actorNames = new Map<string, string>();
@@ -436,23 +510,30 @@ export class GetRentalFileHandler {
       return actorNames.get(uid) ?? null;
     };
 
+    const resolveInspectorName = (uid: string | null, recordActor: string | null): string | null => {
+      const fromUid = resolveActor(uid);
+      if (fromUid) return fromUid;
+      if (recordActor) {
+        const fromRecordUid = resolveActor(recordActor);
+        if (fromRecordUid) return fromRecordUid;
+        if (!looksLikeRawUid(recordActor)) return recordActor;
+      }
+      return null;
+    };
+
     const createdByName = rental.createdByName?.trim() || resolveActor(createdById);
     const verifiedByName = resolveActor(verifiedById);
     const reniecVerifiedByName = resolveActor(reniecVerifiedById);
     const alcoholTestedByName = resolveActor(alcoholTestedById);
     const biometricVerifiedByName = resolveActor(biometricVerifiedById);
+    const deliveryInspectorName = resolveInspectorName(deliveryInspectorId, deliveryRecordActor);
+    const returnInspectorName = resolveInspectorName(returnInspectorId, returnRecordActor);
+    const closedByName = resolveActor(closedById);
     const notaryBiometricStatus = deriveNotaryBiometricStatus(rental.notaryEvaluation);
-
-    // --- Formatos operativos del proceso (odometro y combustible) ----------------------------------------------------
-    const deliveryRecords = operationalRecords.filter((r) => r.processType === 'RENTAL');
-    const returnRecords = operationalRecords.filter((r) => r.processType === 'RETURN');
-    const firstNumber = (rows: Array<{ odometerKm: number | null; fuelLevelLines: number | null }>, field: 'odometerKm' | 'fuelLevelLines') =>
-      rows.find((r) => r[field] !== null)?.[field] ?? null;
 
     // --- Montos ------------------------------------------------------------------------------------------------------
     const airportRow = airportRows.find((r) => r.targetType === 'RENTAL') ?? airportRows[0] ?? null;
     const airportServiceAmount = airportRow ? roundMoney(Number(airportRow.additionalAmount)) : null;
-    const ret = rental.rentalReturn;
     const lateFee = toNumberOrNull(ret?.lateChargeAmount);
     const fuelPenalty = toNumberOrNull(ret?.fuelPenaltyAmount);
     const manualDiscountsTotal = manualDeductions && manualDeductions._count > 0 ? roundMoney(Number(manualDeductions._sum.amount ?? 0)) : null;
@@ -482,10 +563,27 @@ export class GetRentalFileHandler {
       finalSettlementAmount: ret?.finalSettlementAmount,
     });
     const depositedAmount = depositSettlement.depositedAmount;
-    const retainedAmount = depositSettlement.retainedAmount;
-    const returnedAmount = depositSettlement.returnedAmount;
-    const depositSettled = depositSettlement.isSettled;
     const depositRequired = rental.contract?.depositRequired !== false;
+    const liquidation = resolveLiquidationBreakdown({
+      depositRequired,
+      deposit: deposit
+        ? {
+            originalAmount: deposit.originalAmount,
+            reservationCreditAmount: deposit.reservationCreditAmount,
+            paymentAmount: deposit.paymentAmount,
+            status: deposit.status,
+          }
+        : null,
+      finalSettlementAmount: ret?.finalSettlementAmount,
+      returnStatus: ret?.status ?? null,
+    });
+    const depositSettled = liquidation.isSettled;
+    const guaranteeAmount = liquidation.guaranteeAmount;
+    const retainedAmount = liquidation.retainedAmount;
+    const returnedAmount = liquidation.refundedAmount;
+    const settledRetainedAmount = liquidation.retainedAmount;
+    const settledRefundedAmount = liquidation.refundedAmount;
+    const extraToCollect = liquidation.extraToCollect;
 
     // --- Documentos y comprobantes (crudos) --------------------------------------------------------------------------
     const urlByDocumentType = new Map<string, string>();
@@ -517,23 +615,35 @@ export class GetRentalFileHandler {
     // --- C-1: Firma de URLs de lectura con servicio de Flota y tope por lote (100) -----------------------------------
     let signedLinksCount = 0;
     let signedLinksLimited = false;
+    const signedUrlCache = new Map<string, string | null>();
 
     const signUrl = async (url: string | null): Promise<string | null> => {
       if (!url) return null;
+      if (signedUrlCache.has(url)) {
+        return signedUrlCache.get(url) ?? null;
+      }
       if (!this.photoStorage) {
-        return isGsUri(url) ? null : url;
+        const resolved = isGsUri(url) ? null : url;
+        signedUrlCache.set(url, resolved);
+        return resolved;
       }
       if (signedLinksCount >= MAX_SIGNED_LINKS_PER_FILE) {
         signedLinksLimited = true;
-        return isGsUri(url) ? null : url;
+        const resolved = isGsUri(url) ? null : url;
+        signedUrlCache.set(url, resolved);
+        return resolved;
       }
       signedLinksCount++;
       try {
         const signed = await this.photoStorage.generateSignedReadUrl(url);
-        return isGsUri(signed) ? null : signed;
+        const resolved = isGsUri(signed) ? null : signed;
+        signedUrlCache.set(url, resolved);
+        return resolved;
       } catch (err) {
         this.logger.warn(`No se pudo firmar URL ${isGsUri(url) ? '[gs-uri-oculta]' : url}: ${err instanceof Error ? err.message : String(err)}`);
-        return isGsUri(url) ? null : url;
+        const resolved = isGsUri(url) ? null : url;
+        signedUrlCache.set(url, resolved);
+        return resolved;
       }
     };
 
@@ -544,6 +654,31 @@ export class GetRentalFileHandler {
         if (resolved) signed.push(resolved);
       }
       return signed;
+    };
+
+    const signOtherEvidence = async (
+      rows: ReadonlyArray<{ zone: string; type: string; objectUrl: string }>,
+    ): Promise<RentalFileOtherEvidenceItemResponse[]> => {
+      const items: RentalFileOtherEvidenceItemResponse[] = [];
+      for (const row of rows) {
+        items.push({
+          zone: row.zone,
+          type: row.type,
+          label: labelForOtherEvidenceZone(row.zone),
+          url: await signUrl(row.objectUrl),
+        });
+      }
+      return items;
+    };
+
+    const latestUrlForZone = (
+      items: ReadonlyArray<RentalFileOtherEvidenceItemResponse>,
+      zone: string,
+    ): string | null => {
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i].zone === zone && items[i].url) return items[i].url;
+      }
+      return null;
     };
 
     const nationality = resolveNationality(rental.customer.nationality, rental.customer.documentType);
@@ -574,6 +709,8 @@ export class GetRentalFileHandler {
     const signedReservationVoucherUrl = await signUrl(rawReservationVoucherUrl);
     const signedRentVoucherUrl = await signUrl(rawRentVoucherUrl);
     const signedDepositVoucherUrl = await signUrl(rawDepositVoucherUrl);
+    const signedDeliveryOtherEvidence = await signOtherEvidence(otherDeliveryEvidence);
+    const signedReturnOtherEvidence = await signOtherEvidence(otherReturnEvidence);
     const signedDeliveryEvidenceUrls = await signUrls(rawDeliveryEvidenceUrls);
     const signedReturnEvidenceUrls = await signUrls(rawReturnEvidenceUrls);
 
@@ -733,7 +870,9 @@ export class GetRentalFileHandler {
       dates: {
         startAt: startAt.toISOString(),
         scheduledReturnAt: scheduledReturnAt.toISOString(),
-        actualReturnAt: iso(ret?.receivedAt),
+        // A4 (Hallazgo 6): fuente de verdad = fecha/hora al completar la inspección de devolución (inspectedAt);
+        // usa receivedAt solo mientras la inspección aún esté en curso y no exista inspectedAt.
+        actualReturnAt: iso(ret?.inspectedAt ?? ret?.receivedAt),
         daysCount: costs.daysCount,
       },
       costs: {
@@ -748,6 +887,10 @@ export class GetRentalFileHandler {
         manualDiscountsTotal,
         // Total final liquidado = garantía menos retenciones y multas = lo devuelto al cliente; solo existe con la garantía liquidada.
         finalTotal: depositSettled && depositRequired && returnedAmount !== null && returnedAmount !== undefined ? returnedAmount : null,
+        guaranteeAmount,
+        retainedAmount: settledRetainedAmount,
+        refundedAmount: settledRefundedAmount,
+        extraToCollect,
       },
       requirements: signedRequirements,
       verifications: {
@@ -822,12 +965,15 @@ export class GetRentalFileHandler {
         deposit: {
           amount: deposit ? roundMoney(Number(deposit.originalAmount)) : null,
           depositedAmount,
+          guaranteeAmount,
           status: deposit?.status ?? null,
           paymentMethod: deposit?.paymentMethod ?? null,
           operationNumber: deposit?.paymentOperationNumber ?? null,
           voucherUrl: signedDepositVoucherUrl,
           returnedAmount,
+          refundedAmount: settledRefundedAmount,
           retainedAmount,
+          extraToCollect,
           settledAt: iso(deposit?.closedAt),
         },
       },
@@ -835,7 +981,9 @@ export class GetRentalFileHandler {
         performed: delivered,
         // No existe delivery_inspected_at/by en rentals: se aproxima con la ultima evidencia subida o la salida.
         inspectedAt: iso(lastChecklistUpload ?? deliveryRecords[0]?.performedAt ?? (delivered ? startAt : null)),
-        inspectedBy: null,
+        inspectedBy: deliveryInspectorName,
+        inspectedById: deliveryInspectorId,
+        inspectedByName: deliveryInspectorName,
         formatCode: shortFormatCode(deliveryRecords[0]?.formatType),
         odometerKm: firstNumber(deliveryRecords, 'odometerKm'),
         fuelLevelLines: firstNumber(deliveryRecords, 'fuelLevelLines'),
@@ -844,12 +992,18 @@ export class GetRentalFileHandler {
         checklistPhotoCount: deliveryCounts.photos,
         checklistVideoCount: deliveryCounts.videos,
         otherEvidenceCount: otherDeliveryCounts,
+        otherEvidenceTotal: otherDeliveryEvidence.length,
+        otherEvidence: signedDeliveryOtherEvidence,
+        fuelPhotoUrl: latestUrlForZone(signedDeliveryOtherEvidence, 'FUEL_LEVEL'),
+        odometerPhotoUrl: latestUrlForZone(signedDeliveryOtherEvidence, 'ODOMETER'),
         evidenceUrls: signedDeliveryEvidenceUrls,
       },
       returnInspection: {
         performed: !!ret && ret.inspectedAt !== null,
         inspectedAt: iso(ret?.inspectedAt),
-        inspectedBy: null,
+        inspectedBy: ret && (ret.inspectedAt !== null || returnChecklist.length > 0 || returnRecords.length > 0) ? returnInspectorName : null,
+        inspectedById: ret && (ret.inspectedAt !== null || returnChecklist.length > 0 || returnRecords.length > 0) ? returnInspectorId : null,
+        inspectedByName: ret && (ret.inspectedAt !== null || returnChecklist.length > 0 || returnRecords.length > 0) ? returnInspectorName : null,
         formatCode: shortFormatCode(returnRecords[0]?.formatType),
         odometerKm: ret?.mileageAtReturn ?? firstNumber(returnRecords, 'odometerKm'),
         fuelLevelLines: firstNumber(returnRecords, 'fuelLevelLines'),
@@ -858,6 +1012,10 @@ export class GetRentalFileHandler {
         checklistPhotoCount: returnCounts.photos,
         checklistVideoCount: returnCounts.videos,
         otherEvidenceCount: otherReturnCounts,
+        otherEvidenceTotal: otherReturnEvidence.length,
+        otherEvidence: signedReturnOtherEvidence,
+        fuelPhotoUrl: latestUrlForZone(signedReturnOtherEvidence, 'FUEL_LEVEL'),
+        odometerPhotoUrl: latestUrlForZone(signedReturnOtherEvidence, 'ODOMETER'),
         evidenceUrls: signedReturnEvidenceUrls,
       },
       incidents: rental.incidents.map((i) => ({
@@ -872,12 +1030,18 @@ export class GetRentalFileHandler {
         ? {
             closed: ret.status === 'CERRADA',
             closedAt: iso(ret.closedAt),
-            closedBy: ret.status === 'CERRADA' ? (ret.updatedBy ?? null) : null,
+            closedBy: closedByName ?? (closedById && !looksLikeRawUid(closedById) ? closedById : null),
+            closedById,
+            closedByName,
             damagesTotal: roundMoney(ret.damages.reduce((acc, d) => acc + Number(d.estimatedAmount ?? 0), 0)),
             latenessFee: lateFee,
             fuelPenalty,
             manualDiscountsTotal,
             finalSettlementAmount: retainedAmount,
+            guaranteeAmount,
+            retainedAmount: settledRetainedAmount,
+            refundedAmount: settledRefundedAmount,
+            extraToCollect,
             notes: ret.notes,
           }
         : null,

@@ -3,6 +3,7 @@ import {
   computeRentalCosts,
   depositedAmountOf,
   resolveDepositedAmount,
+  resolveLiquidationBreakdown,
   buildRequirements,
   buildCompletenessItems,
   summarizeCompleteness,
@@ -117,6 +118,90 @@ describe('rental-file-rules (BR-DEV-GAR-001, BR-DEV-GAR-002, BR-EXP-001)', () =>
       // Tope por garantía depositada: piso en 0, no devuelve saldo negativo
       expect(result.returnedAmount).toBe(0);
       expect(result.isSettled).toBe(true);
+    });
+  });
+
+  describe('R4: resolveLiquidationBreakdown (todos los casos de borde)', () => {
+    it('1) sin garantía (conductor de la empresa): todos null', () => {
+      const res = resolveLiquidationBreakdown({
+        depositRequired: false,
+        deposit: null,
+        finalSettlementAmount: 0,
+        returnStatus: 'CERRADA',
+      });
+      expect(res).toEqual({
+        guaranteeAmount: null,
+        retainedAmount: null,
+        refundedAmount: null,
+        extraToCollect: null,
+        isSettled: false,
+      });
+    });
+
+    it('2) garantía retenida por completo (800 / 800): refundedAmount = 0, extraToCollect = 0', () => {
+      const res = resolveLiquidationBreakdown({
+        depositRequired: true,
+        deposit: { originalAmount: 800, paymentAmount: 800, status: 'RETAINED' },
+        finalSettlementAmount: 800,
+        returnStatus: 'CERRADA',
+      });
+      expect(res).toEqual({
+        guaranteeAmount: 800,
+        retainedAmount: 800,
+        refundedAmount: 0,
+        extraToCollect: 0,
+        isSettled: true,
+      });
+    });
+
+    it('3) cobro adicional (retenido 950 > depósito 800): refundedAmount = 0, extraToCollect = 150', () => {
+      const res = resolveLiquidationBreakdown({
+        depositRequired: true,
+        deposit: { originalAmount: 800, paymentAmount: 800, status: 'RETAINED' },
+        finalSettlementAmount: 950,
+        returnStatus: 'CERRADA',
+      });
+      expect(res).toEqual({
+        guaranteeAmount: 800,
+        retainedAmount: 950,
+        refundedAmount: 0,
+        extraToCollect: 150,
+        isSettled: true,
+      });
+    });
+
+    it('4) garantía ya liquidada (RETAINED) antes de la devolución con finalSettlementAmount = 0 o null: retainedAmount = 800, refundedAmount = 0', () => {
+      for (const settlementVal of [null, 0] as const) {
+        const res = resolveLiquidationBreakdown({
+          depositRequired: true,
+          deposit: { originalAmount: 800, paymentAmount: 800, status: 'RETAINED' },
+          finalSettlementAmount: settlementVal,
+          returnStatus: 'CERRADA',
+        });
+        expect(res).toEqual({
+          guaranteeAmount: 800,
+          retainedAmount: 800,
+          refundedAmount: 0,
+          extraToCollect: 0,
+          isSettled: true,
+        });
+      }
+    });
+
+    it('5) devolución aún sin cerrar (INSPECCION, deposit HELD, finalSettlementAmount null): retainedAmount/refundedAmount/extraToCollect son null (no 0)', () => {
+      const res = resolveLiquidationBreakdown({
+        depositRequired: true,
+        deposit: { originalAmount: 800, paymentAmount: 800, status: 'HELD' },
+        finalSettlementAmount: null,
+        returnStatus: 'INSPECCION',
+      });
+      expect(res).toEqual({
+        guaranteeAmount: 800,
+        retainedAmount: null,
+        refundedAmount: null,
+        extraToCollect: null,
+        isSettled: false,
+      });
     });
   });
 

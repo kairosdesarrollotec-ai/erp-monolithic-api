@@ -11,6 +11,7 @@ export class DomainExceptionFilter implements ExceptionFilter {
       statusCode: err.httpStatus,
       code: err.code,
       detail: err.detail,
+      retryable: typeof err.extra?.retryable === 'boolean' ? err.extra.retryable : err.httpStatus >= 500,
     };
     if (err.extra) {
       Object.assign(body, err.extra);

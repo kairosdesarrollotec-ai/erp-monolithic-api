@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Storage } from '@google-cloud/storage';
 import {
@@ -60,7 +61,8 @@ export class GcsReturnEvidenceService implements ReturnEvidenceStoragePort {
     const ext = EXTENSION_BY_CONTENT_TYPE[params.contentType] ?? 'bin';
     const timestamp = Date.now();
     const cleanZone = params.zone.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    const objectKey = `companies/${params.companyId}/returns/${params.returnId}/${params.type.toLowerCase()}_${cleanZone}_${timestamp}.${ext}`;
+    // Incluye UUID para evitar colisiones de objectUrl cuando el cliente solicita múltiples sesiones en paralelo en el mismo ms.
+    const objectKey = `companies/${params.companyId}/returns/${params.returnId}/${params.type.toLowerCase()}_${cleanZone}_${timestamp}_${randomUUID()}.${ext}`;
 
     const expiresAt = new Date(Date.now() + SIGNED_URL_TTL_MS);
     const [uploadUrl] = await this.storage

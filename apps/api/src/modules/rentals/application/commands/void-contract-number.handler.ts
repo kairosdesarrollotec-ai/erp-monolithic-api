@@ -88,6 +88,24 @@ export class VoidContractNumberHandler {
         },
       });
 
+      if (tx.contractPrintLog?.create) {
+        await tx.contractPrintLog.create({
+          data: {
+            organizationId: context.organizationId,
+            companyId: context.companyId,
+            branchId: context.branchId,
+            rentalId: rental.id,
+            contractId: contract.id,
+            correlativeNumber: contract.correlativeNumber,
+            sequenceNumber: contract.sequenceNumber,
+            printType: 'VOIDED',
+            watermark: command.reason.trim().slice(0, 50),
+            printedBy: command.authorizedBy ?? command.firebaseUid,
+            printedAt: now,
+          },
+        });
+      }
+
       await this.auditRepository.recordRentalEvent(
         {
           organizationId: context.organizationId,

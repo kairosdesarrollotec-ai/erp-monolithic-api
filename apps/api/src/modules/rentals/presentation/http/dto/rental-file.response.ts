@@ -18,10 +18,19 @@ export interface RentalFileRequirementResponse {
   verifiedBy: string | null;
 }
 
+export interface RentalFileOtherEvidenceItemResponse {
+  zone: string;
+  type: string;
+  label: string;
+  url: string | null;
+}
+
 export interface RentalFileInspectionResponse {
   performed: boolean;
   inspectedAt: string | null;
   inspectedBy: string | null;
+  inspectedById?: string | null;
+  inspectedByName?: string | null;
   formatCode: string | null;
   odometerKm: number | null;
   fuelLevelLines: number | null;
@@ -30,6 +39,10 @@ export interface RentalFileInspectionResponse {
   checklistPhotoCount?: number;
   checklistVideoCount?: number;
   otherEvidenceCount?: Record<string, number>;
+  otherEvidenceTotal?: number;
+  otherEvidence?: RentalFileOtherEvidenceItemResponse[];
+  fuelPhotoUrl?: string | null;
+  odometerPhotoUrl?: string | null;
   evidenceUrls: string[];
 }
 
@@ -107,6 +120,10 @@ export interface RentalFileResponse {
     fuelPenalty: number | null;
     manualDiscountsTotal: number | null;
     finalTotal: number | null;
+    guaranteeAmount?: number | null;
+    retainedAmount?: number | null;
+    refundedAmount?: number | null;
+    extraToCollect?: number | null;
   };
   requirements: RentalFileRequirementResponse[];
   verifications: {
@@ -182,12 +199,15 @@ export interface RentalFileResponse {
     deposit: {
       amount: number | null;
       depositedAmount: number | null;
+      guaranteeAmount?: number | null;
       status: string | null;
       paymentMethod: string | null;
       operationNumber: string | null;
       voucherUrl: string | null;
       returnedAmount: number | null;
+      refundedAmount?: number | null;
       retainedAmount: number | null;
+      extraToCollect?: number | null;
       settledAt: string | null;
     };
   };
@@ -205,11 +225,17 @@ export interface RentalFileResponse {
     closed: boolean;
     closedAt: string | null;
     closedBy: string | null;
+    closedById?: string | null;
+    closedByName?: string | null;
     damagesTotal: number | null;
     latenessFee: number | null;
     fuelPenalty: number | null;
     manualDiscountsTotal: number | null;
     finalSettlementAmount: number | null;
+    guaranteeAmount?: number | null;
+    retainedAmount?: number | null;
+    refundedAmount?: number | null;
+    extraToCollect?: number | null;
     notes: string | null;
   } | null;
   completeness: {

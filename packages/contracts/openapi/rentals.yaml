@@ -1083,7 +1083,7 @@ paths:
             `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/DomainError' }
+              schema: { $ref: '#/components/schemas/RentalErrorResponse' }
     get:
       operationId: listRentalEvidence
       summary: Lista la evidencia de entrega registrada para un alquiler
@@ -1590,11 +1590,19 @@ components:
     RentalErrorResponse:
       type: object
       required: [statusCode, code, detail]
-      description: Forma de los errores de dominio del módulo.
+      description: >
+        Forma estándar de errores de negocio del módulo Alquileres. Incluye `retryable` (true solo en fallos transitorios).
+        Códigos relevantes (A1/A9/R7): CONTRACT_NUMBER_REQUIRED, EVIDENCE_FILE_TOO_LARGE,
+        EVIDENCE_INVALID_CONTENT_TYPE, INVALID_EVIDENCE_OBJECT_URL, EVIDENCE_STORAGE_TRANSIENT_ERROR,
+        EVIDENCE_RECORD_TRANSIENT_ERROR, IDEMPOTENCY_KEY_IN_PROGRESS, CHECKLIST_PHOTO_LIMIT_EXCEEDED,
+        CHECKLIST_VIDEO_LIMIT_EXCEEDED, EVIDENCE_VIDEO_TOO_SHORT, CONTRACT_TEMPLATE_STORAGE_ERROR.
       properties:
         statusCode: { type: integer }
         code: { type: string }
         detail: { type: string }
+        retryable:
+          type: boolean
+          description: 'true cuando el error es transitorio y el cliente puede reintentar de forma segura.'
 
     SetCompanyDriverDailyRateRequest:
       type: object
@@ -1869,6 +1877,12 @@ components:
         fingerprintTaken: { type: boolean, description: 'C5: Si se tomó la huella física en el contrato' }
         fingerprintMarkedBy: { type: string, nullable: true, description: 'Usuario que registró la huella física' }
         fingerprintMarkedAt: { type: string, format: date-time, nullable: true, description: 'Fecha y hora del registro de la huella física' }
+        contractNumber: { type: string, nullable: true, description: 'R1: Número correlativo vigente (o anulado si VOIDED).' }
+        contractStatus: { type: string, enum: [DRAFT, ISSUED, VOIDED], description: 'R1: Estado de ciclo de vida del número de contrato.' }
+        contractVoidedAt: { type: string, format: date-time, nullable: true }
+        contractVoidReason: { type: string, nullable: true }
+        contractPrintCount: { type: integer }
+        contractLastPrintedAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
 
     ContractHolderType:
@@ -1922,9 +1936,13 @@ components:
         internalReference: { type: string, description: 'Referencia interna permanente CONTRATO-<8 chars del UUID>' }
         correlativeNumber: { type: string, nullable: true, description: 'Número correlativo asignado por sede, e.g. LIM-000001 (null en preview)' }
         sequenceNumber: { type: integer, nullable: true, description: 'Número correlativo numérico' }
-        printType: { type: string, enum: [PREVIEW, FIRST_PRINT, REPRINT] }
+        printType: { type: string, enum: [PREVIEW, FIRST_PRINT, REPRINT, REISSUE] }
         watermark: { type: string, nullable: true, description: 'Borrador, Reimpresión, o null' }
         isReprint: { type: boolean }
+        reissuedFromCorrelative:
+          type: string
+          nullable: true
+          description: 'A1/R1: Número correlativo anulado previo cuando esta emisión corresponde a una reemisión (printType = REISSUE).'
         templateVersion: { type: integer }
         pageFormat: { type: string, example: 'Página X de Y' }
         printedAt: { type: string, format: date-time }
@@ -1973,6 +1991,19 @@ components:
               printCount: { type: integer }
               isVoided: { type: boolean }
               voidReason: { type: string, nullable: true }
+              voidedBy: { type: string, nullable: true }
+              voidedAt: { type: string, format: date-time, nullable: true }
+              voidedHistory:
+                type: array
+                description: 'A1/R1: Historial de números correlativos anulados previos de este mismo alquiler.'
+                items:
+                  type: object
+                  properties:
+                    correlativeNumber: { type: string }
+                    sequenceNumber: { type: integer, nullable: true }
+                    voidReason: { type: string, nullable: true }
+                    voidedBy: { type: string, nullable: true }
+                    voidedAt: { type: string, format: date-time, nullable: true }
               printedBy: { type: string, nullable: true }
               printedAt: { type: string, format: date-time, nullable: true }
         detectedGaps:
@@ -2578,6 +2609,11 @@ components:
                   format: float
                   nullable: true
                   description: Monto efectivamente depositado y validado (reservationCreditAmount + paymentAmount).
+                guaranteeAmount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Garantía efectivamente depositada (A6); null si no aplica garantía.
                 status: { type: string, nullable: true }
                 paymentMethod: { type: string, nullable: true }
                 operationNumber: { type: string, nullable: true }
@@ -2587,11 +2623,21 @@ components:
                   format: float
                   nullable: true
                   description: Monto devuelto al cliente (depositedAmount - retainedAmount, BR-DEV-GAR-008).
+                refundedAmount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Monto devuelto al cliente al liquidar la garantía (A6).
                 retainedAmount:
                   type: number
                   format: float
                   nullable: true
                   description: Monto retenido por la empresa (returns.final_settlement_amount).
+                extraToCollect:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Cobro adicional cuando lo retenido supera la garantía depositada (R4).
                 settledAt: { type: string, format: date-time, nullable: true }
         deliveryInspection:
           type: object
@@ -2605,12 +2651,32 @@ components:
             inspectedBy:
               type: string
               nullable: true
-              description: Nullable; no existe columna delivery_inspected_by en rentals (solo uploaded_by en evidencias).
+              description: Nombre humano del inspector de entrega resuelto desde auditoría/evidencia/formatos operativos (A3).
+            inspectedById: { type: string, nullable: true }
+            inspectedByName: { type: string, nullable: true }
             formatCode: { type: string, nullable: true, example: FIV }
             odometerKm: { type: integer, nullable: true, example: 45000 }
             fuelLevelLines: { type: integer, nullable: true, example: 16 }
             photoCount: { type: integer, example: 5 }
             videoCount: { type: integer, example: 1 }
+            checklistPhotoCount: { type: integer }
+            checklistVideoCount: { type: integer }
+            otherEvidenceCount:
+              type: object
+              additionalProperties: { type: integer }
+            otherEvidenceTotal: { type: integer }
+            otherEvidence:
+              type: array
+              items:
+                type: object
+                required: [zone, type, label, url]
+                properties:
+                  zone: { type: string }
+                  type: { type: string }
+                  label: { type: string }
+                  url: { type: string, format: uri, nullable: true }
+            fuelPhotoUrl: { type: string, format: uri, nullable: true }
+            odometerPhotoUrl: { type: string, format: uri, nullable: true }
             evidenceUrls:
               type: array
               items: { type: string, format: uri }
@@ -2626,12 +2692,32 @@ components:
             inspectedBy:
               type: string
               nullable: true
-              description: Nullable; no existe columna inspected_by en returns.
+              description: Nombre humano del inspector de devolución resuelto desde returns.inspected_by/auditoría/evidencia/formatos (A3).
+            inspectedById: { type: string, nullable: true }
+            inspectedByName: { type: string, nullable: true }
             formatCode: { type: string, nullable: true, example: RNC }
             odometerKm: { type: integer, nullable: true, example: 45450 }
             fuelLevelLines: { type: integer, nullable: true, example: 16 }
             photoCount: { type: integer, example: 5 }
             videoCount: { type: integer, example: 1 }
+            checklistPhotoCount: { type: integer }
+            checklistVideoCount: { type: integer }
+            otherEvidenceCount:
+              type: object
+              additionalProperties: { type: integer }
+            otherEvidenceTotal: { type: integer }
+            otherEvidence:
+              type: array
+              items:
+                type: object
+                required: [zone, type, label, url]
+                properties:
+                  zone: { type: string }
+                  type: { type: string }
+                  label: { type: string }
+                  url: { type: string, format: uri, nullable: true }
+            fuelPhotoUrl: { type: string, format: uri, nullable: true }
+            odometerPhotoUrl: { type: string, format: uri, nullable: true }
             evidenceUrls:
               type: array
               items: { type: string, format: uri }
@@ -2660,7 +2746,9 @@ components:
             closedBy:
               type: string
               nullable: true
-              description: Nullable; no existe columna closed_by en returns (solo updated_by genérico).
+              description: Nombre humano de quien cerró la devolución (nunca UID crudo; A5).
+            closedById: { type: string, nullable: true, description: 'UID del actor de cierre para auditoría (A5).' }
+            closedByName: { type: string, nullable: true, description: 'Nombre humano resuelto del actor de cierre (A5).' }
             damagesTotal: { type: number, format: float, nullable: true }
             latenessFee: { type: number, format: float, nullable: true }
             fuelPenalty: { type: number, format: float, nullable: true }
@@ -2670,6 +2758,26 @@ components:
               format: float
               nullable: true
               description: Monto total retenido al cliente en la liquidación (returns.final_settlement_amount).
+            guaranteeAmount:
+              type: number
+              format: float
+              nullable: true
+              description: Garantía efectivamente depositada (A6).
+            retainedAmount:
+              type: number
+              format: float
+              nullable: true
+              description: Monto retenido por la empresa en la liquidación (A6).
+            refundedAmount:
+              type: number
+              format: float
+              nullable: true
+              description: Monto devuelto al cliente en la liquidación (A6).
+            extraToCollect:
+              type: number
+              format: float
+              nullable: true
+              description: Cobro adicional cuando lo retenido supera la garantía depositada (R4).
             notes: { type: string, nullable: true }
         completeness:
           type: object

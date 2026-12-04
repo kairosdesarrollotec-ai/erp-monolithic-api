@@ -12,6 +12,7 @@ import type { ReturnAlertItem } from '../../application/queries/list-return-aler
 import type { ImmobilizationAlert, ReturnAlerts, WarrantyReleaseAlert } from '../../domain/return-alerts';
 import { CosmeticTariffItem } from '../../domain/cosmetic-damage-rate';
 import { CustomerRiskStatus } from '../../domain/customer-risk-status';
+import { resolveLiquidationBreakdown, roundMoney } from '../../../rentals/domain/rental-file-rules';
 import {
   AlcoholEscalationResponse,
   ManualLateChargeResponse,
@@ -185,10 +186,59 @@ export function toReturnAlertItemResponse(item: ReturnAlertItem): ReturnAlertIte
   };
 }
 
+function resolveReturnSettlementBreakdown(record: ReturnRecord): {
+  guaranteeAmount: number | null;
+  retainedAmount: number | null;
+  refundedAmount: number | null;
+  extraToCollect: number | null;
+} {
+  if (record.depositRequired === false) {
+    return { guaranteeAmount: null, retainedAmount: null, refundedAmount: null, extraToCollect: null };
+  }
+  const hasExplicit =
+    record.guaranteeAmount !== undefined ||
+    record.retainedAmount !== undefined ||
+    record.refundedAmount !== undefined ||
+    record.extraToCollect !== undefined;
+  if (hasExplicit) {
+    const guaranteeAmount = record.guaranteeAmount ?? null;
+    const retainedAmount = record.retainedAmount ?? null;
+    const refundedAmount = record.refundedAmount ?? null;
+    const extraToCollect =
+      record.extraToCollect !== undefined
+        ? record.extraToCollect
+        : guaranteeAmount !== null && retainedAmount !== null
+          ? roundMoney(Math.max(retainedAmount - guaranteeAmount, 0))
+          : null;
+    return { guaranteeAmount, retainedAmount, refundedAmount, extraToCollect };
+  }
+  const deposit = record.rentalDeposit ?? null;
+  const breakdown = resolveLiquidationBreakdown({
+    depositRequired: true,
+    deposit: deposit
+      ? {
+          originalAmount: deposit.originalAmount,
+          reservationCreditAmount: deposit.reservationCreditAmount ?? 0,
+          paymentAmount: deposit.paymentAmount,
+          status: deposit.status,
+        }
+      : null,
+    finalSettlementAmount: record.finalSettlementAmount,
+    returnStatus: record.status,
+  });
+  return {
+    guaranteeAmount: breakdown.guaranteeAmount,
+    retainedAmount: breakdown.retainedAmount,
+    refundedAmount: breakdown.refundedAmount,
+    extraToCollect: breakdown.extraToCollect,
+  };
+}
+
 export function toReturnResponse(
   record: ReturnRecord,
   options?: { canViewActors?: boolean },
 ): ReturnResponse {
+  const settlementBreakdown = resolveReturnSettlementBreakdown(record);
   return {
     id: record.id,
     organizationId: record.organizationId,
@@ -220,6 +270,10 @@ export function toReturnResponse(
     inspectedAt: record.inspectedAt ? record.inspectedAt.toISOString() : null,
     closedAt: record.closedAt ? record.closedAt.toISOString() : null,
     finalSettlementAmount: record.finalSettlementAmount,
+    guaranteeAmount: settlementBreakdown.guaranteeAmount,
+    retainedAmount: settlementBreakdown.retainedAmount,
+    refundedAmount: settlementBreakdown.refundedAmount,
+    extraToCollect: settlementBreakdown.extraToCollect,
     notes: record.notes,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,

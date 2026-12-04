@@ -594,5 +594,374 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       expect(resNoSigner.verifications.notaryBiometric.documentUrl).toBeNull();
       expect(JSON.stringify(resNoSigner)).not.toContain('gs://');
     });
+
+    it('A2 (Hallazgo 4): firma y expone fotos RNC de devolución (FUEL_LEVEL y ODOMETER) en returnInspection.otherEvidence, fuelPhotoUrl y odometerPhotoUrl', async () => {
+      const storageOk = {
+        generateSignedUploadUrl: jest.fn(),
+        generateSignedReadUrl: jest.fn().mockImplementation(async (url: string) => {
+          if (url.startsWith('gs://kairos-qa/')) {
+            return `https://signed.example.com/${url.replace('gs://kairos-qa/', '')}?sig=ok`;
+          }
+          return `${url}?signed=true`;
+        }),
+      } as any;
+
+      prismaMock.returnEvidence.findMany.mockResolvedValueOnce([
+        ...Array.from({ length: 35 }, (_, i) => ({
+          id: `rp-${i}`,
+          type: 'PHOTO',
+          zone: 'LATERAL',
+          objectUrl: `gs://kairos-qa/return-photo-${i}.jpg`,
+          uploadedAt: new Date(),
+        })),
+        {
+          id: 'rnc-fuel-qa',
+          type: 'PHOTO',
+          zone: 'FUEL_LEVEL',
+          objectUrl: 'gs://kairos-qa/rnc-devolucion-combustible-qa.jpg',
+          uploadedAt: new Date(),
+        },
+        {
+          id: 'rnc-odo-qa',
+          type: 'PHOTO',
+          zone: 'ODOMETER',
+          objectUrl: 'gs://kairos-qa/rnc-devolucion-odometro-qa.jpg',
+          uploadedAt: new Date(),
+        },
+      ]);
+
+      const signedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        storageOk,
+      );
+      const result = await signedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(result.returnInspection.otherEvidenceCount).toEqual({ FUEL_LEVEL: 1, ODOMETER: 1 });
+      expect(result.returnInspection.otherEvidenceTotal).toBe(2);
+      expect(result.returnInspection.fuelPhotoUrl).toBe(
+        'https://signed.example.com/rnc-devolucion-combustible-qa.jpg?sig=ok',
+      );
+      expect(result.returnInspection.odometerPhotoUrl).toBe(
+        'https://signed.example.com/rnc-devolucion-odometro-qa.jpg?sig=ok',
+      );
+      expect(result.returnInspection.otherEvidence).toEqual([
+        {
+          zone: 'FUEL_LEVEL',
+          type: 'PHOTO',
+          label: 'Nivel de combustible',
+          url: 'https://signed.example.com/rnc-devolucion-combustible-qa.jpg?sig=ok',
+        },
+        {
+          zone: 'ODOMETER',
+          type: 'PHOTO',
+          label: 'Odómetro',
+          url: 'https://signed.example.com/rnc-devolucion-odometro-qa.jpg?sig=ok',
+        },
+      ]);
+      expect(JSON.stringify(result)).not.toContain('gs://');
+    });
+
+    it('A3 (Hallazgo 5): resuelve inspector humano en entrega y devolución desde auditoría/inspectedBy/formatos sin exponer UID crudo', async () => {
+      const nameResolverMock = {
+        resolveNames: jest.fn().mockResolvedValue(
+          new Map<string, string>([
+            ['uid-inspector-entrega-qa', 'Carlos Inspector QA'],
+            ['uid-inspector-devolucion-qa', 'María Inspectora QA'],
+          ]),
+        ),
+      } as any;
+
+      prismaMock.auditEvent = {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            action: 'DELIVERY_COMPLETED',
+            actorUserId: 'uid-inspector-entrega-qa',
+            createdAt: new Date('2026-10-01T10:15:00Z'),
+          },
+        ]),
+      };
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          inspectedBy: 'uid-inspector-devolucion-qa',
+        },
+      });
+
+      const resolvedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        undefined,
+        nameResolverMock,
+      );
+      const res = await resolvedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(res.deliveryInspection.inspectedBy).toBe('Carlos Inspector QA');
+      expect(res.deliveryInspection.inspectedByName).toBe('Carlos Inspector QA');
+      expect(res.deliveryInspection.inspectedById).toBe('uid-inspector-entrega-qa');
+      expect(res.returnInspection.inspectedBy).toBe('María Inspectora QA');
+      expect(res.returnInspection.inspectedByName).toBe('María Inspectora QA');
+      expect(res.returnInspection.inspectedById).toBe('uid-inspector-devolucion-qa');
+
+      // Registro previo sin inspectedBy ni auditoría: usa performedBy del formato operativo si es nombre humano y nunca UID crudo
+      prismaMock.auditEvent.findMany.mockResolvedValueOnce([]);
+      prismaMock.vehicleOperationalRecord.findMany.mockResolvedValueOnce([
+        {
+          formatType: 'FORMATO_06_RNC',
+          processType: 'RENTAL',
+          odometerKm: 45000,
+          fuelLevelLines: 8,
+          performedAt: new Date('2026-10-01T10:00:00Z'),
+          performedBy: 'Inspector Entrega Legacy QA',
+        },
+        {
+          formatType: 'FORMATO_06_RNC',
+          processType: 'RETURN',
+          odometerKm: 45450,
+          fuelLevelLines: 8,
+          performedAt: new Date('2026-10-04T11:00:00Z'),
+          performedBy: 'KnctMfEtRawFirebaseUidSinResolver1234',
+        },
+      ]);
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          inspectedBy: null,
+        },
+      });
+      nameResolverMock.resolveNames.mockResolvedValueOnce(new Map<string, string>());
+
+      const legacyRes = await resolvedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(legacyRes.deliveryInspection.inspectedBy).toBe('Inspector Entrega Legacy QA');
+      // UID crudo sin resolver nunca se devuelve como nombre humano
+      expect(legacyRes.returnInspection.inspectedBy).toBeNull();
+    });
+
+    it('A4 (Hallazgo 6): dates.actualReturnAt usa inspectedAt cuando la devolución se inicia día 1 y se completa día 3', async () => {
+      const receivedDay1 = new Date('2026-12-01T21:17:00.000Z');
+      const inspectedDay3 = new Date('2026-12-03T14:20:00.000Z');
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          receivedAt: receivedDay1,
+          inspectedAt: inspectedDay3,
+          closedAt: new Date('2026-12-03T14:35:00.000Z'),
+        },
+      });
+
+      const res = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(res.dates.actualReturnAt).toBe(inspectedDay3.toISOString());
+      expect(res.dates.actualReturnAt).toBe(res.returnInspection.inspectedAt);
+      expect(res.dates.actualReturnAt).not.toBe(receivedDay1.toISOString());
+
+      // Mientras la inspección no se haya completado (inspectedAt === null), usa receivedAt como respaldo
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'INSPECCION',
+          receivedAt: receivedDay1,
+          inspectedAt: null,
+          closedAt: null,
+        },
+      });
+      const inProgressRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(inProgressRes.dates.actualReturnAt).toBe(receivedDay1.toISOString());
+    });
+
+    it('A5 (Hallazgo 15): returnClosure.closedBy y closedByName devuelven nombre humano y nunca el UID crudo de Firebase', async () => {
+      const rawUid = 'KnctMfEtRawFirebaseUidQA1234';
+      const nameResolverMock = {
+        resolveNames: jest.fn().mockResolvedValue(new Map<string, string>([[rawUid, 'Operador Cierre QA']])),
+      } as any;
+
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          closedBy: rawUid,
+          updatedBy: rawUid,
+        },
+      });
+
+      const resolvedHandler = new GetRentalFileHandler(
+        prismaMock,
+        workContextMock,
+        matrixAuthMock,
+        auditRepositoryMock,
+        undefined,
+        nameResolverMock,
+      );
+      const res = await resolvedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(res.returnClosure?.closedByName).toBe('Operador Cierre QA');
+      expect(res.returnClosure?.closedBy).toBe('Operador Cierre QA');
+      expect(res.returnClosure?.closedById).toBe(rawUid);
+
+      // Si el UID no se puede resolver, closedById se conserva para auditoría pero closedBy/closedByName NO filtran el UID crudo
+      nameResolverMock.resolveNames.mockResolvedValueOnce(new Map<string, string>());
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          closedBy: null,
+          updatedBy: rawUid,
+        },
+      });
+      const unresolvedRes = await resolvedHandler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(unresolvedRes.returnClosure?.closedById).toBe(rawUid);
+      expect(unresolvedRes.returnClosure?.closedByName).toBeNull();
+      expect(unresolvedRes.returnClosure?.closedBy).toBeNull();
+    });
+
+    it('A6 (Hallazgo 16): expone guaranteeAmount, retainedAmount y refundedAmount consistentes en costs, deposit y returnClosure', async () => {
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        deposit: {
+          ...mockRentalBase.deposit,
+          originalAmount: 800.0,
+          reservationCreditAmount: 0,
+          paymentAmount: 800.0,
+          status: 'PARTIALLY_RETURNED',
+        },
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          fuelPenaltyAmount: 70.0,
+          finalSettlementAmount: 70.0,
+        },
+      });
+
+      const res = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+
+      expect(res.costs.guaranteeAmount).toBe(800);
+      expect(res.costs.retainedAmount).toBe(70);
+      expect(res.costs.refundedAmount).toBe(730);
+      expect(res.costs.finalTotal).toBe(730);
+
+      expect(res.payments.deposit.guaranteeAmount).toBe(800);
+      expect(res.payments.deposit.retainedAmount).toBe(70);
+      expect(res.payments.deposit.refundedAmount).toBe(730);
+      expect(res.payments.deposit.returnedAmount).toBe(730);
+
+      expect(res.returnClosure?.guaranteeAmount).toBe(800);
+      expect(res.returnClosure?.retainedAmount).toBe(70);
+      expect(res.returnClosure?.refundedAmount).toBe(730);
+      expect(res.returnClosure?.extraToCollect).toBe(0);
+      expect(res.returnClosure?.finalSettlementAmount).toBe(70);
+    });
+
+    it('R4: verifica bordes de liquidación en expediente (cobro adicional, retención previa y devolución abierta en null)', async () => {
+      // Cobro adicional: depósito 800, retenido 950 -> extraToCollect = 150, refundedAmount = 0, finalTotal = 0
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        deposit: {
+          ...mockRentalBase.deposit,
+          originalAmount: 800,
+          reservationCreditAmount: 0,
+          paymentAmount: 800,
+          status: 'RETAINED',
+        },
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          finalSettlementAmount: 950,
+        },
+      });
+      const extraRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(extraRes.returnClosure).toMatchObject({
+        guaranteeAmount: 800,
+        retainedAmount: 950,
+        refundedAmount: 0,
+        extraToCollect: 150,
+      });
+      expect(extraRes.costs.finalTotal).toBe(0);
+      expect(extraRes.payments.deposit.returnedAmount).toBe(0);
+      expect(extraRes.costs.extraToCollect).toBe(150);
+
+      // Devolución aún sin cerrar (HELD, sin cierre financiero): null, nunca 0
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        deposit: {
+          ...mockRentalBase.deposit,
+          originalAmount: 800,
+          reservationCreditAmount: 0,
+          paymentAmount: 800,
+          status: 'HELD',
+          closedAt: null,
+        },
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'INSPECCION',
+          closedAt: null,
+          finalSettlementAmount: null,
+        },
+      });
+      const openRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(openRes.returnClosure?.guaranteeAmount).toBe(800);
+      expect(openRes.returnClosure?.retainedAmount).toBeNull();
+      expect(openRes.returnClosure?.refundedAmount).toBeNull();
+      expect(openRes.returnClosure?.extraToCollect).toBeNull();
+      expect(openRes.costs.finalTotal).toBeNull();
+      expect(openRes.payments.deposit.returnedAmount).toBeNull();
+
+      // Garantía retenida previamente antes de devolución (status RETAINED, finalSettlementAmount 0): refundedAmount = 0 (no 800)
+      prismaMock.rental.findFirst.mockResolvedValueOnce({
+        ...mockRentalBase,
+        deposit: {
+          ...mockRentalBase.deposit,
+          originalAmount: 800,
+          reservationCreditAmount: 0,
+          paymentAmount: 800,
+          status: 'RETAINED',
+        },
+        rentalReturn: {
+          ...mockRentalBase.rentalReturn,
+          status: 'CERRADA',
+          finalSettlementAmount: 0,
+        },
+      });
+      const preRetainedRes = await handler.execute(
+        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
+      );
+      expect(preRetainedRes.returnClosure).toMatchObject({
+        guaranteeAmount: 800,
+        retainedAmount: 800,
+        refundedAmount: 0,
+        extraToCollect: 0,
+      });
+      expect(preRetainedRes.costs.finalTotal).toBe(0);
+      expect(preRetainedRes.payments.deposit.returnedAmount).toBe(0);
+    });
   });
 });

@@ -6,6 +6,7 @@ import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { isGsUri } from '../../../../common/storage/gcs-url.helper';
+import { normalizeEvidenceZone } from '../../../../common/domain/checklist-evidence';
 
 @Injectable()
 export class ListRentalEvidenceHandler {
@@ -48,6 +49,7 @@ export class ListRentalEvidenceHandler {
         const signed = await this.storage.signReadUrl(item.objectUrl);
         return {
           ...item,
+          zone: normalizeEvidenceZone(item.zone),
           objectUrl: isGsUri(signed) ? '' : signed,
         };
       }),

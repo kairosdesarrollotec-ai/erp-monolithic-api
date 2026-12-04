@@ -66,6 +66,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
         throw new ConflictException({
           code: 'IDEMPOTENCY_KEY_IN_PROGRESS',
           detail: 'Una solicitud con esta Idempotency-Key todavia se esta procesando - reintenta en unos segundos.',
+          retryable: true,
         });
       case 'REPLAY':
         return of(claim.record.responseBody);

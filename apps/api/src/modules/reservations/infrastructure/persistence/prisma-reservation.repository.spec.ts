@@ -337,5 +337,74 @@ describe('PrismaReservationRepository.create', () => {
     expect(JSON.stringify(domainErr.extra)).not.toContain('customer');
     expect(prisma.reservation.create).not.toHaveBeenCalled();
   });
+
+  it('R5: registerPayment elimina reservationVehicleHold y deja holdExpiresAt en null', async () => {
+    const deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+    const updatedRow = {
+      id: 'res-paid-qa',
+      organizationId: 'o',
+      operatingCompanyId: 'c',
+      branchId: 'b',
+      inquiryId: null,
+      customerId: 'cust-qa',
+      vehicleId: 'v1',
+      status: 'DRAFT',
+      channelMode: 'PRESENCIAL',
+      canComeToOffice: true,
+      customerLocation: 'AYACUCHO',
+      startAt: START,
+      endAt: END,
+      requiredPaymentAmount: { toString: () => '300.00' },
+      currency: 'PEN',
+      paymentPolicyVersion: 1,
+      paymentValidatedAt: new Date('2026-12-03T15:00:00Z'),
+      paymentAmount: { toFixed: () => '300.00' },
+      paymentMethod: 'YAPE',
+      paymentOperationNumber: 'OP-QA-1',
+      payerName: 'Cliente QA',
+      paymentVoucherDocumentId: 'doc-v-1',
+      paymentRegisteredBy: 'uid-qa',
+      documentsCompletedAt: null,
+      confirmedAt: null,
+      createdAt: new Date('2026-12-03T14:40:00Z'),
+      createdBy: 'uid-qa',
+      createdByName: 'Operador QA',
+      version: 2,
+      customer: { fullName: 'Cliente QA' },
+      vehicle: { plate: 'QA-111', brand: 'Kia', model: 'Rio', passengerCapacity: 5, depositMinimum: 500, fuelPrice: 18 },
+      documents: [],
+      vehicleHold: null,
+    };
+    const tx = {
+      reservationVehicleHold: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'hold-qa-1' }),
+        deleteMany,
+      },
+      reservation: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findFirstOrThrow: jest.fn().mockResolvedValue(updatedRow),
+      },
+    };
+
+    const repo = new PrismaReservationRepository({} as never);
+    const saved = await repo.registerPayment(
+      'res-paid-qa',
+      { organizationId: 'o', operatingCompanyId: 'c', branchId: 'b' },
+      1,
+      {
+        amount: '300.00',
+        method: 'YAPE',
+        operationNumber: 'OP-QA-1',
+        payerName: 'Cliente QA',
+        voucherDocumentId: 'doc-v-1',
+        registeredBy: 'uid-qa',
+      },
+      tx as never,
+    );
+
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: 'hold-qa-1' } });
+    expect(saved.holdExpiresAt).toBeNull();
+    expect(saved.paymentValidatedAt).toBeInstanceOf(Date);
+  });
 });
 

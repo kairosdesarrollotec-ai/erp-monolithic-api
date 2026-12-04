@@ -1341,7 +1341,7 @@ components:
     KairosErrorResponse:
       description: >
         Formato de error de negocio del ERP KAIROS. Usado por los handlers
-        para errores de dominio con código identificable.
+        para errores de dominio con código identificable y bandera `retryable`.
       type: object
       required: [code]
       properties:
@@ -1350,12 +1350,16 @@ components:
           description: >
             Código de error de negocio. Valores posibles en este módulo:
             VEHICLE_NOT_FOUND, VEHICLE_PLATE_ALREADY_EXISTS, PASSENGER_CAPACITY_REQUIRED,
-            FLEET_WRITE_NOT_ALLOWED, FLEET_READ_NOT_ALLOWED,
-            CROSS_BRANCH_NOT_ALLOWED.
+            FLEET_WRITE_NOT_ALLOWED, FLEET_READ_NOT_ALLOWED, CROSS_BRANCH_NOT_ALLOWED,
+            CHECKLIST_ITEM_OBSERVATION_REQUIRED, FUEL_AND_ODOMETER_PHOTOS_REQUIRED,
+            OPERATIONAL_FORMAT_TRANSIENT_ERROR, IDEMPOTENCY_KEY_IN_PROGRESS.
           example: VEHICLE_NOT_FOUND
         detail:
           type: string
-          description: Descripción legible del error para el usuario o el log.
+          description: Descripción legible del error en español para el usuario o el log.
+        retryable:
+          type: boolean
+          description: 'true cuando el error es transitorio (p. ej. contención temporal de BD o clave de idempotencia en curso) y el cliente puede reintentar.'
 
     RecordVehicleOperationalFormatRequest:
       type: object

@@ -248,8 +248,8 @@ export class InvalidReturnEvidenceError extends DomainError {
   readonly code = 'INVALID_RETURN_EVIDENCE';
   readonly httpStatus = 400;
 
-  constructor(detail: string) {
-    super(detail);
+  constructor(detail: string, extra?: Record<string, unknown>) {
+    super(detail, extra);
   }
 }
 
@@ -257,7 +257,7 @@ export class ReturnStorageUnavailableError extends DomainServiceUnavailableError
   readonly code = 'EVIDENCE_STORAGE_UNAVAILABLE';
 
   constructor() {
-    super('Almacenamiento de evidencia no configurado (variables de entorno GCS faltantes).');
+    super('Almacenamiento de evidencia no configurado (variables de entorno GCS faltantes).', { retryable: true });
   }
 }
 

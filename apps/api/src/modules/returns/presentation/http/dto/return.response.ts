@@ -205,6 +205,11 @@ export interface ReturnResponse {
   inspectedAt: string | null;
   closedAt: string | null;
   finalSettlementAmount: number | null;
+  /** A6 (Hallazgo 16): desglose inequívoco de liquidación (garantía, retenido por la empresa y devuelto al cliente). */
+  guaranteeAmount?: number | null;
+  retainedAmount?: number | null;
+  refundedAmount?: number | null;
+  extraToCollect?: number | null;
   notes: string | null;
   createdAt: string;
   createdBy: string;

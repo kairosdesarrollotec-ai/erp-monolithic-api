@@ -117,6 +117,7 @@ describe('GetRentalContractDocumentHandler (API-1 / T2a - pdf-lib)', () => {
       templateStorage,
       auditRepository,
       clock,
+      [0, 0],
     );
     return { prisma, templateResolver, templateStorage, auditRepository, handler };
   }
@@ -308,7 +309,55 @@ describe('GetRentalContractDocumentHandler (API-1 / T2a - pdf-lib)', () => {
     } catch (err: any) {
       expect(err).toBeInstanceOf(BadGatewayException);
       expect(JSON.stringify(err.getResponse())).not.toContain('kairos-privado-secret');
+      expect(err.getResponse()).toMatchObject({ retryable: true });
     }
     expect(UnsupportedMediaTypeException).toBeDefined();
+  });
+
+  it('A7 (Hallazgo 1): reintenta de forma acotada ante fallo transitorio de GCS y responde PDF válido sin fallar', async () => {
+    const samplePdf = await buildSamplePdf(2, false);
+    const { handler, templateStorage } = buildDeps({ pdfBuffer: samplePdf });
+    templateStorage.downloadObject
+      .mockRejectedValueOnce(new Error('ECONNRESET'))
+      .mockRejectedValueOnce(new Error('ETIMEDOUT'))
+      .mockResolvedValueOnce(samplePdf);
+
+    const res = await handler.execute(new GetRentalContractDocumentQuery(RENTAL_ID, UID, COMP, BRANCH));
+
+    expect(templateStorage.downloadObject).toHaveBeenCalledTimes(3);
+    expect(res.pageCount).toBe(2);
+    expect(res.buffer.subarray(0, 4).toString('ascii')).toBe('%PDF');
+  });
+
+  it('A7 (Hallazgo 1): reutiliza caché por contrato+versión e invalida cuando cambia printCount/versión', async () => {
+    const samplePdf = await buildSamplePdf(1, false);
+    const { handler, prisma, templateStorage, auditRepository } = buildDeps({ pdfBuffer: samplePdf });
+
+    const first = await handler.execute(new GetRentalContractDocumentQuery(RENTAL_ID, UID, COMP, BRANCH));
+    const second = await handler.execute(new GetRentalContractDocumentQuery(RENTAL_ID, UID, COMP, BRANCH));
+
+    expect(templateStorage.downloadObject).toHaveBeenCalledTimes(1);
+    expect(second.buffer.equals(first.buffer)).toBe(true);
+    expect(auditRepository.recordRentalEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'CONTRACT_DOCUMENT_DOWNLOADED',
+        changes: expect.objectContaining({ cacheHit: true }),
+      }),
+    );
+
+    // Al cambiar printCount (reimpresión), se regenera con marca REIMPRESIÓN (reutilizando caché de plantilla)
+    prisma.rental.findFirst.mockResolvedValueOnce({
+      ...baseRental,
+      contract: { ...baseRental.contract, printCount: 1 },
+    });
+    const reprinted = await handler.execute(new GetRentalContractDocumentQuery(RENTAL_ID, UID, COMP, BRANCH));
+    expect(reprinted.isReprint).toBe(true);
+    expect(templateStorage.downloadObject).toHaveBeenCalledTimes(1);
+    expect(auditRepository.recordRentalEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'CONTRACT_DOCUMENT_DOWNLOADED',
+        changes: expect.objectContaining({ cacheHit: false, isReprint: true }),
+      }),
+    );
   });
 });
