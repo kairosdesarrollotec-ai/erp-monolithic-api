@@ -20,7 +20,7 @@ import { buildDepositSettlementPlan } from '../../domain/return-settlement';
 import { resolveDepositedAmount } from '../../../rentals/domain/rental-file-rules';
 import { ReturnFuelReadingsPort } from '../ports/return-fuel-readings.port';
 import { DepositReviewService } from '../services/deposit-review.service';
-import { calculateFuelPenalty, calculateFuelPenaltyByLines } from '../../domain/damage-calculator';
+import { calculateFuelPenaltyByLines } from '../../domain/damage-calculator';
 import { assertCanTransitionReturn } from '../../domain/return-status';
 import { CloseFinancialCommand } from './close-financial.command';
 
@@ -90,26 +90,35 @@ export class CloseFinancialHandler {
         (current.immobilizationCharges ?? []).reduce((acc, c) => acc + c.totalAmount, 0),
       );
       const lateChargeTotal = roundMoney(current.lateChargeAmount ?? 0);
-      // Decisión 28-oct #1: sin multa registrada a mano, se compara el RNC de entrega con el de devolución (líneas faltantes x
-      // precio por línea del vehículo, definido en Flota); sin lecturas o sin precio se usa el cálculo anterior por nivel de recepción.
+      // 2026-12-04 (O-31): la única fuente de verdad para combustible es el RNC (Formato 06).
+      // Si no hay multa manual, se calcula estrictamente con las líneas del RNC (entrega vs. devolución x precio por línea).
+      // Nunca usa fuelLevelAtReturn (deprecado en Recepción).
       let fuelByLines: number | null = null;
-      if (this.fuelReadings && (current.fuelPenaltyAmount === null || current.fuelPenaltyAmount === undefined)) {
-        const readings = await this.fuelReadings.findLines(
+      let rncReadings: {
+        deliveryLines: number | null;
+        returnLines: number | null;
+        deliveryOdometerKm?: number | null;
+        returnOdometerKm?: number | null;
+      } | null = null;
+      if (this.fuelReadings) {
+        rncReadings = await this.fuelReadings.findLines(
           { vehicleId: current.vehicleId, rentalId: current.rentalId, returnId: current.id, scope },
           tx,
         );
-        fuelByLines = calculateFuelPenaltyByLines(readings.deliveryLines, readings.returnLines, current.vehicleFuelPenaltyPerLine);
+        if (current.fuelPenaltyAmount === null || current.fuelPenaltyAmount === undefined) {
+          fuelByLines = calculateFuelPenaltyByLines(
+            rncReadings.deliveryLines,
+            rncReadings.returnLines,
+            current.vehicleFuelPenaltyPerLine,
+          );
+        }
       }
-      // O-31: la única fuente de verdad son las líneas del RNC (checklist).
-      // Si el vehículo no tiene precio por línea o no hay líneas registradas, la multa es 0 (no se inventa fallback por nivel).
       const fuelPenaltyTotal = roundMoney(
         current.fuelPenaltyAmount !== null && current.fuelPenaltyAmount !== undefined
           ? current.fuelPenaltyAmount
           : fuelByLines !== null
             ? fuelByLines
-            : current.fuelLevelAtReturn
-              ? calculateFuelPenalty(current.fuelLevelAtReturn, current.vehicleFuelPenaltyPerLine)
-              : 0,
+            : 0,
       );
       // Decisión 28-oct (opción 1): si la garantía ya se liquidó antes (p. ej. retenida por una falta grave de ampliación, BR-ALQ-013),
       // el cierre financiero continúa sin mover la garantía; no hay nada que devolver (refundAmount > 0 sería un error).
@@ -251,6 +260,14 @@ export class CloseFinancialHandler {
         retainedAmount: effectiveRetainedAmount,
         refundedAmount: effectiveRefundedAmount,
         extraToCollect,
+        ...(rncReadings
+          ? {
+              deliveryOdometerKm: rncReadings.deliveryOdometerKm ?? null,
+              deliveryFuelLines: rncReadings.deliveryLines,
+              returnOdometerKm: rncReadings.returnOdometerKm ?? null,
+              returnFuelLines: rncReadings.returnLines,
+            }
+          : {}),
       };
     });
   }

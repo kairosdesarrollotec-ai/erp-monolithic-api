@@ -17,6 +17,9 @@ describe('RegisterReturnFuelPenaltyHandler (DEC-DEV-FUEL-PENALTY-001, ajuste man
     });
     deps.returns.findById.mockResolvedValue(base);
     deps.returns.update.mockImplementation(async (input) => applyUpdate(base, input));
+    const fuelReadings = {
+      findLines: jest.fn().mockResolvedValue({ deliveryLines: 12, returnLines: 10 }), // 2 líneas faltantes x 50 = 100
+    };
     const handler = new RegisterReturnFuelPenaltyHandler(
       deps.access,
       deps.returns,
@@ -24,6 +27,7 @@ describe('RegisterReturnFuelPenaltyHandler (DEC-DEV-FUEL-PENALTY-001, ajuste man
       deps.clock,
       deps.auditRepository,
       deps.outboxRepository,
+      fuelReadings as any,
     );
     return { deps, handler };
   }

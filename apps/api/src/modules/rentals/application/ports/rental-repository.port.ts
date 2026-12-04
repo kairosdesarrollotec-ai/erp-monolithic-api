@@ -201,6 +201,8 @@ export interface RentalRecord {
   vehiclePassengerCapacity?: number | null;
   /** DEC-ALQ-VEHDATA-001: precio del combustible del vehiculo (null = no registrado). */
   vehicleFuelPrice?: number | null;
+  /** 2026-12-04: máximo de líneas del medidor de combustible del vehículo (null = pendiente de completar en Flota). */
+  vehicleFuelMaxLines?: number | null;
   /** DEC-ALQ-DRIVERRATE-001: tarifa diaria manual del conductor de la empresa ("0.00" formato 2 decimales; null = sin valor manual). */
   companyDriverDailyRate?: string | null;
   /** DEC-ALQ-CANCEL-001: datos de la cancelacion manual (null si no fue cancelado manualmente). */

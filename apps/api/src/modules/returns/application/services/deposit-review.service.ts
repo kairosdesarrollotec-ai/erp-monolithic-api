@@ -112,8 +112,8 @@ export class DepositReviewService {
         );
         const breakdown = buildFuelPenaltyBreakdown({
           manualAmount: ret.fuelPenaltyAmount,
-          fuelLevelAtReturn: ret.fuelLevelAtReturn,
           pricePerLine: ret.vehicleFuelPenaltyPerLine,
+          fuelMaxLines: ret.vehicleFuelMaxLines ?? null,
           deliveryLines: readings.deliveryLines,
           returnLines: readings.returnLines,
         });
@@ -143,10 +143,9 @@ export class DepositReviewService {
     const hasVoucher = !!deposit && (!!deposit.payment?.voucherDocumentId || Number(deposit.reservationCreditAmount ?? 0) > 0);
     const receiptsValidated = !depositRequired || (!!deposit && depositedAmount > 0 && hasVoucher);
     const automatic: AutomaticChecks = {
+      // 2026-12-04 (O-31): Recepción ya no exige kilometraje ni combustible (se registran en el RNC del checklist).
       receptionComplete:
         !!ret.receivedAt &&
-        ret.mileageAtReturn !== null &&
-        !!ret.fuelLevelAtReturn &&
         ret.alcoholTestResult !== null &&
         ret.returnIdentityVerified === true,
       receiptsValidated,
@@ -192,7 +191,7 @@ export class DepositReviewService {
         ...automatic,
         allPassed: allAutomaticChecksPassed(automatic),
         details: {
-          receptionNotes: automatic.receptionComplete ? null : 'Falta kilometraje, combustible, identidad o alcoholímetro de la recepción.',
+          receptionNotes: automatic.receptionComplete ? null : 'Falta recepción física, identidad o alcoholímetro de la recepción.',
           receiptsNotes: !depositRequired
             ? 'No aplica: alquiler con conductor de la empresa (sin garantía).'
             : automatic.receiptsValidated

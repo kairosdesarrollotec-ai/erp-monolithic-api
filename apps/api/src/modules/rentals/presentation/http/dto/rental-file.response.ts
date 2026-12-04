@@ -34,6 +34,7 @@ export interface RentalFileInspectionResponse {
   formatCode: string | null;
   odometerKm: number | null;
   fuelLevelLines: number | null;
+  fuelMaxLines?: number | null;
   photoCount: number;
   videoCount: number;
   checklistPhotoCount?: number;
@@ -96,7 +97,10 @@ export interface RentalFileResponse {
     year: number | null;
     category: string | null;
     status: string | null;
+    fuelMaxLines?: number | null;
   };
+  /** 2026-12-04: máximo de líneas del medidor de combustible del vehículo (1..64; null si falta en Flota). */
+  fuelMaxLines?: number | null;
   plan: {
     type: string;
     name: string;
@@ -106,7 +110,10 @@ export interface RentalFileResponse {
   dates: {
     startAt: string;
     scheduledReturnAt: string;
+    /** Devolución real: fecha y hora de la recepción física del vehículo. */
     actualReturnAt: string | null;
+    /** Fecha de cierre formal de la devolución (aparte de la recepción física). */
+    closedAt?: string | null;
     daysCount: number;
   };
   costs: {

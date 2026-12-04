@@ -749,42 +749,52 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       expect(legacyRes.returnInspection.inspectedBy).toBeNull();
     });
 
-    it('A4 (Hallazgo 6): dates.actualReturnAt usa inspectedAt cuando la devolución se inicia día 1 y se completa día 3', async () => {
+    it('2026-12-04 (DECIDIDO): dates.actualReturnAt usa receivedAt («Devolución real») y dates.closedAt queda aparte («Fecha de cierre»); returnInspection usa RNC y nunca mileageAtReturn de Recepción', async () => {
       const receivedDay1 = new Date('2026-12-01T21:17:00.000Z');
       const inspectedDay3 = new Date('2026-12-03T14:20:00.000Z');
+      const closedDay3 = new Date('2026-12-03T14:35:00.000Z');
       prismaMock.rental.findFirst.mockResolvedValueOnce({
         ...mockRentalBase,
+        vehicle: { ...mockRentalBase.vehicle, fuelMaxLines: 12 },
         rentalReturn: {
           ...mockRentalBase.rentalReturn,
           receivedAt: receivedDay1,
           inspectedAt: inspectedDay3,
-          closedAt: new Date('2026-12-03T14:35:00.000Z'),
+          closedAt: closedDay3,
+          mileageAtReturn: 12500, // dato deprecado de Recepción: NO debe pisar al RNC
         },
       });
+      prismaMock.vehicleOperationalRecord.findMany.mockResolvedValueOnce([
+        {
+          formatType: 'FORMATO_06_RNC',
+          processType: 'RETURN',
+          odometerKm: 45800,
+          fuelLevelLines: 6,
+          performedAt: inspectedDay3,
+          performedBy: 'Inspector QA',
+        },
+        {
+          formatType: 'FORMATO_06_RNC',
+          processType: 'RENTAL',
+          odometerKm: 45000,
+          fuelLevelLines: 12,
+          performedAt: new Date('2026-11-30T10:00:00.000Z'),
+          performedBy: 'Inspector QA',
+        },
+      ]);
 
       const res = await handler.execute(
         new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
       );
 
-      expect(res.dates.actualReturnAt).toBe(inspectedDay3.toISOString());
-      expect(res.dates.actualReturnAt).toBe(res.returnInspection.inspectedAt);
-      expect(res.dates.actualReturnAt).not.toBe(receivedDay1.toISOString());
-
-      // Mientras la inspección no se haya completado (inspectedAt === null), usa receivedAt como respaldo
-      prismaMock.rental.findFirst.mockResolvedValueOnce({
-        ...mockRentalBase,
-        rentalReturn: {
-          ...mockRentalBase.rentalReturn,
-          status: 'INSPECCION',
-          receivedAt: receivedDay1,
-          inspectedAt: null,
-          closedAt: null,
-        },
-      });
-      const inProgressRes = await handler.execute(
-        new GetRentalFileQuery(mockRentalBase.id, 'comp-velox', 'branch-central', 'firebase-uid-1'),
-      );
-      expect(inProgressRes.dates.actualReturnAt).toBe(receivedDay1.toISOString());
+      expect(res.dates.actualReturnAt).toBe(receivedDay1.toISOString());
+      expect(res.dates.closedAt).toBe(closedDay3.toISOString());
+      expect(res.returnClosure?.closedAt).toBe(closedDay3.toISOString());
+      expect(res.returnInspection.odometerKm).toBe(45800);
+      expect(res.returnInspection.fuelLevelLines).toBe(6);
+      expect(res.returnInspection.fuelMaxLines).toBe(12);
+      expect(res.vehicle.fuelMaxLines).toBe(12);
+      expect(res.fuelMaxLines).toBe(12);
     });
 
     it('A5 (Hallazgo 15): returnClosure.closedBy y closedByName devuelven nombre humano y nunca el UID crudo de Firebase', async () => {

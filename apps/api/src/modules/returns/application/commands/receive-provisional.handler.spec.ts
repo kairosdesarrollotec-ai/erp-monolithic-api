@@ -1,5 +1,8 @@
 import { ReceiveProvisionalHandler } from './receive-provisional.handler';
 import { ReceiveProvisionalCommand } from './receive-provisional.command';
+import { ReceiveProvisionalDto } from '../../presentation/http/dto/receive-provisional.dto';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import {
   RentalAlreadyHasActiveReturnError,
   RentalNotReturnableError,
@@ -255,6 +258,49 @@ describe('ReceiveProvisionalHandler (DEV-03 / DR-DEV-003)', () => {
           sourceEventId: expect.stringContaining('return-identity-mismatch:'),
         }),
       ]),
+    );
+  });
+
+  it('2026-12-04 (O-31): permite Recepción provisional sin mileageAtReturn ni fuelLevelAtReturn (DTO válido y handler OK)', async () => {
+    const dto = plainToInstance(ReceiveProvisionalDto, {
+      companyId: '11111111-1111-4111-8111-111111111111',
+      branchId: '22222222-2222-4222-8222-222222222222',
+      rentalId: '33333333-3333-4333-8333-333333333333',
+      identityVerified: true,
+      identityDocumentType: 'DNI',
+      identityDocumentNumber: '44556677',
+      identityMatchesHolder: true,
+      identityResult: 'CONFORME',
+    });
+    const dtoErrors = await validate(dto);
+    expect(dtoErrors).toHaveLength(0);
+
+    const { deps, handler } = build();
+    const res = await handler.execute(
+      new ReceiveProvisionalCommand(
+        'uid-campo',
+        'comp-1',
+        'branch-1',
+        'rent-1',
+        undefined,
+        undefined,
+        true,
+        'Recepción física sin lecturas deprecadas',
+        true,
+        'DNI',
+        '44556677',
+        true,
+        'CONFORME',
+      ),
+    );
+
+    expect(res.status).toBe('RECEPCION_PROVISIONAL');
+    expect(deps.returns.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mileageAtReturn: undefined,
+        fuelLevelAtReturn: undefined,
+      }),
+      fakeTx,
     );
   });
 });

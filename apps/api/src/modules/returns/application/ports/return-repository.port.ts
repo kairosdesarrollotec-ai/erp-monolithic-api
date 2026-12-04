@@ -156,6 +156,16 @@ export interface ReturnRecord {
   fuelPenaltyBreakdown?: FuelPenaltyBreakdown | null;
   /** Tarifa de penalidad por combustible por línea faltante del vehículo */
   vehicleFuelPenaltyPerLine?: number | null;
+  /** 2026-12-04: máximo de líneas del tablero de combustible del vehículo (null si falta en Flota). */
+  vehicleFuelMaxLines?: number | null;
+  /** 2026-12-04: odómetro del RNC de entrega (para validar kilometraje en el checklist de devolución). */
+  deliveryOdometerKm?: number | null;
+  /** 2026-12-04: líneas de combustible del RNC de entrega. */
+  deliveryFuelLines?: number | null;
+  /** 2026-12-04: odómetro del RNC de devolución (única fuente de verdad). */
+  returnOdometerKm?: number | null;
+  /** 2026-12-04: líneas de combustible del RNC de devolución (única fuente de verdad). */
+  returnFuelLines?: number | null;
   mechanicReportAccepted?: boolean | null;
   mechanicReportAcceptedAt?: Date | null;
   mechanicReportAcceptedBy?: string | null;

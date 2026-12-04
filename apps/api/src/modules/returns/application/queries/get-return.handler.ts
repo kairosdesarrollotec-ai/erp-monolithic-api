@@ -34,15 +34,27 @@ export class GetReturnHandler {
     // O-69: desglose de la multa de combustible (líneas del RNC entrega vs devolución x precio por línea). Es informativo
     // y no bloqueante: si falla la lectura del RNC, el detalle se responde sin desglose.
     let fuelPenaltyBreakdown: ReturnRecord['fuelPenaltyBreakdown'];
+    let rncReadings: {
+      deliveryOdometerKm: number | null;
+      deliveryFuelLines: number | null;
+      returnOdometerKm: number | null;
+      returnFuelLines: number | null;
+    } | null = null;
     if (this.fuelReadings) {
       try {
         const readings = await this.fuelReadings.findLines(
           { vehicleId: found.vehicleId, rentalId: found.rentalId, returnId: found.id, scope },
         );
+        rncReadings = {
+          deliveryOdometerKm: readings.deliveryOdometerKm ?? null,
+          deliveryFuelLines: readings.deliveryLines,
+          returnOdometerKm: readings.returnOdometerKm ?? null,
+          returnFuelLines: readings.returnLines,
+        };
         fuelPenaltyBreakdown = buildFuelPenaltyBreakdown({
           manualAmount: found.fuelPenaltyAmount,
-          fuelLevelAtReturn: found.fuelLevelAtReturn,
           pricePerLine: found.vehicleFuelPenaltyPerLine,
+          fuelMaxLines: found.vehicleFuelMaxLines ?? null,
           deliveryLines: readings.deliveryLines,
           returnLines: readings.returnLines,
         });
@@ -50,7 +62,10 @@ export class GetReturnHandler {
         fuelPenaltyBreakdown = undefined;
       }
     }
-    return { ...found, alerts: computeReturnAlerts(found, now),
+    return {
+      ...found,
+      ...(rncReadings ?? {}),
+      alerts: computeReturnAlerts(found, now),
       lateness: computeReturnLateness(found, now),
       latenessCharge: chargeFor(found, now),
       ...(fuelPenaltyBreakdown ? { fuelPenaltyBreakdown } : {}),

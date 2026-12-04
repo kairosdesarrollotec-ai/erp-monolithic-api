@@ -12,7 +12,7 @@ import {
  * 38 archivos por expediente): se consulta aparte con listEvidences.
  */
 export const RETURN_INCLUDE = {
-  vehicle: { select: { plate: true, dailyRate: true, fuelPenaltyPerLine: true } },
+  vehicle: { select: { plate: true, dailyRate: true, fuelPenaltyPerLine: true, fuelMaxLines: true } },
   customer: { select: { fullName: true } },
   damages: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   immobilizationCharges: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
@@ -181,6 +181,7 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
     immobilizationCharges: row.immobilizationCharges.map(toImmobilizationChargeRecord),
     reminder: row.reminder ? toReturnReminderRecord(row.reminder) : null,
     vehicleFuelPenaltyPerLine: decimalToNumber(row.vehicle.fuelPenaltyPerLine),
+    vehicleFuelMaxLines: (row.vehicle as { fuelMaxLines?: number | null }).fuelMaxLines ?? null,
     mechanicReportAccepted: row.mechanicReportAccepted,
     mechanicReportAcceptedAt: row.mechanicReportAcceptedAt,
     mechanicReportAcceptedBy: row.mechanicReportAcceptedBy,

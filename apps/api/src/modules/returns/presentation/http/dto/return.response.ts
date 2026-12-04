@@ -182,10 +182,24 @@ export interface ReturnResponse {
   status: ReturnStatus;
   custodyHolder: CustodyHolder;
   customerPresent: boolean;
+  /** @deprecated 2026-12-04 (O-31): usar returnInspection.odometerKm (proveniente del RNC). */
   mileageAtReturn: number | null;
+  /** @deprecated 2026-12-04 (O-31): usar returnInspection.fuelLevelLines (proveniente del RNC). */
   fuelLevelAtReturn: ReturnFuelLevel | null;
   /** Precio por línea de combustible fijado en Flota para el vehículo (decisión 28-oct #1); null si aún no se definió. */
   vehicleFuelPenaltyPerLine?: number | null;
+  /** 2026-12-04: máximo de líneas del medidor de combustible del vehículo (1..64; null si falta completar en Flota). */
+  fuelMaxLines?: number | null;
+  /** 2026-12-04: kilometraje del RNC de la entrega (para validar odómetro en el checklist de devolución). */
+  deliveryOdometerKm?: number | null;
+  /** 2026-12-04: líneas de combustible del RNC de la entrega. */
+  deliveryFuelLines?: number | null;
+  /** 2026-12-04 (O-31): lecturas oficiales de devolución tomadas únicamente del RNC (Formato 06). */
+  returnInspection?: {
+    odometerKm: number | null;
+    fuelLevelLines: number | null;
+    fuelMaxLines: number | null;
+  };
   alcoholTestResult: AlcoholTestResult | null;
   alcoholTestNotes: string | null;
   alcoholEscalation: AlcoholEscalationResponse | null;
@@ -202,7 +216,10 @@ export interface ReturnResponse {
   latenessCharge?: ReturnLatenessChargeResponse | null;
   scheduledAt: string;
   receivedAt: string | null;
+  /** 2026-12-04 (DECIDIDO): «Devolución real» = fecha y hora de la recepción física del vehículo. */
+  actualReturnAt?: string | null;
   inspectedAt: string | null;
+  /** «Fecha de cierre» formal de la devolución (aparte de la recepción física). */
   closedAt: string | null;
   finalSettlementAmount: number | null;
   /** A6 (Hallazgo 16): desglose inequívoco de liquidación (garantía, retenido por la empresa y devuelto al cliente). */
@@ -241,6 +258,7 @@ export interface FuelPenaltyBreakdownResponse {
   returnLines: number | null;
   missingLines: number | null;
   pricePerLine: number | null;
+  fuelMaxLines?: number | null;
   totalAmount: number | null;
 }
 

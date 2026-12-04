@@ -204,6 +204,7 @@ export class GetRentalFileHandler {
             rateNormal: true,
             ratePlus: true,
             rateLibre: true,
+            fuelMaxLines: true,
           },
         },
         contract: {
@@ -349,8 +350,8 @@ export class GetRentalFileHandler {
           ...scopeWhere,
           vehicleId: rental.vehicle.id,
           OR: [
-            { processType: 'RENTAL', processId: rental.id },
-            ...(returnId ? [{ processType: 'RETURN', processId: returnId }] : []),
+            { processType: { in: ['RENTAL', 'ENTREGA'] }, processId: rental.id },
+            ...(returnId ? [{ processType: { in: ['RETURN', 'DEVOLUCION'] }, processId: returnId }] : []),
           ],
         },
         select: { formatType: true, processType: true, odometerKm: true, fuelLevelLines: true, performedAt: true, performedBy: true },
@@ -424,10 +425,13 @@ export class GetRentalFileHandler {
     const otherReturnCounts = countByZone(otherReturnEvidence);
 
     // --- Formatos operativos del proceso (odometro, combustible e inspector de respaldo) -----------------------------
-    const deliveryRecords = operationalRecords.filter((r) => r.processType === 'RENTAL');
-    const returnRecords = operationalRecords.filter((r) => r.processType === 'RETURN');
+    const deliveryRecords = operationalRecords.filter((r) => r.processType === 'RENTAL' || r.processType === 'ENTREGA');
+    const returnRecords = operationalRecords.filter((r) => r.processType === 'RETURN' || r.processType === 'DEVOLUCION');
+    const deliveryRncRecords = deliveryRecords.filter((r) => r.formatType === 'FORMATO_06_RNC');
+    const returnRncRecords = returnRecords.filter((r) => r.formatType === 'FORMATO_06_RNC');
     const firstNumber = (rows: Array<{ odometerKm: number | null; fuelLevelLines: number | null }>, field: 'odometerKm' | 'fuelLevelLines') =>
       rows.find((r) => r[field] !== null)?.[field] ?? null;
+    const vehicleFuelMaxLines = (rental.vehicle as { fuelMaxLines?: number | null }).fuelMaxLines ?? null;
     const ret = rental.rentalReturn;
 
     // --- Eventos de auditoría y resolución de nombres por empresa (API-1 / A3 + Hallazgo 5) --------------------------
@@ -860,7 +864,9 @@ export class GetRentalFileHandler {
         year: rental.vehicle.year,
         category: rental.vehicle.category,
         status: rental.vehicle.status,
+        fuelMaxLines: vehicleFuelMaxLines,
       },
+      fuelMaxLines: vehicleFuelMaxLines,
       plan: {
         type: rental.planCode,
         name: rentalPlanName(rental.planCode),
@@ -870,9 +876,10 @@ export class GetRentalFileHandler {
       dates: {
         startAt: startAt.toISOString(),
         scheduledReturnAt: scheduledReturnAt.toISOString(),
-        // A4 (Hallazgo 6): fuente de verdad = fecha/hora al completar la inspección de devolución (inspectedAt);
-        // usa receivedAt solo mientras la inspección aún esté en curso y no exista inspectedAt.
-        actualReturnAt: iso(ret?.inspectedAt ?? ret?.receivedAt),
+        // 2026-12-04 (DECIDIDO): «Devolución real» = fecha y hora de la recepción física del vehículo (receivedAt);
+        // usa inspectedAt solo si un registro legado carece de receivedAt. «Fecha de cierre» queda aparte en closedAt.
+        actualReturnAt: iso(ret?.receivedAt ?? ret?.inspectedAt),
+        closedAt: iso(ret?.closedAt),
         daysCount: costs.daysCount,
       },
       costs: {
@@ -985,8 +992,9 @@ export class GetRentalFileHandler {
         inspectedById: deliveryInspectorId,
         inspectedByName: deliveryInspectorName,
         formatCode: shortFormatCode(deliveryRecords[0]?.formatType),
-        odometerKm: firstNumber(deliveryRecords, 'odometerKm'),
-        fuelLevelLines: firstNumber(deliveryRecords, 'fuelLevelLines'),
+        odometerKm: firstNumber(deliveryRncRecords, 'odometerKm') ?? firstNumber(deliveryRecords, 'odometerKm'),
+        fuelLevelLines: firstNumber(deliveryRncRecords, 'fuelLevelLines') ?? firstNumber(deliveryRecords, 'fuelLevelLines'),
+        fuelMaxLines: vehicleFuelMaxLines,
         photoCount: rental.evidence.filter((e) => e.type === 'PHOTO').length,
         videoCount: rental.evidence.filter((e) => e.type === 'VIDEO').length,
         checklistPhotoCount: deliveryCounts.photos,
@@ -1005,8 +1013,11 @@ export class GetRentalFileHandler {
         inspectedById: ret && (ret.inspectedAt !== null || returnChecklist.length > 0 || returnRecords.length > 0) ? returnInspectorId : null,
         inspectedByName: ret && (ret.inspectedAt !== null || returnChecklist.length > 0 || returnRecords.length > 0) ? returnInspectorName : null,
         formatCode: shortFormatCode(returnRecords[0]?.formatType),
-        odometerKm: ret?.mileageAtReturn ?? firstNumber(returnRecords, 'odometerKm'),
-        fuelLevelLines: firstNumber(returnRecords, 'fuelLevelLines'),
+        // 2026-12-04 (O-31): única fuente de verdad para combustible y odómetro en devolución = RNC (Formato 06),
+        // nunca el dato deprecado de Recepción (mileageAtReturn / fuelLevelAtReturn).
+        odometerKm: firstNumber(returnRncRecords, 'odometerKm') ?? firstNumber(returnRecords, 'odometerKm'),
+        fuelLevelLines: firstNumber(returnRncRecords, 'fuelLevelLines') ?? firstNumber(returnRecords, 'fuelLevelLines'),
+        fuelMaxLines: vehicleFuelMaxLines,
         photoCount: returnCounts.photos,
         videoCount: returnCounts.videos,
         checklistPhotoCount: returnCounts.photos,
