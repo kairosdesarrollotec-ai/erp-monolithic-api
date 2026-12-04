@@ -117,6 +117,7 @@ export class FleetController {
         dto.ratePlus,
         dto.rateLibre,
         dto.fuelPenaltyPerLine,
+        dto.fuelMaxLines,
       ),
     );
 
@@ -213,6 +214,7 @@ export class FleetController {
         dto.ratePlus,
         dto.rateLibre,
         dto.fuelPenaltyPerLine,
+        dto.fuelMaxLines,
       ),
     );
 

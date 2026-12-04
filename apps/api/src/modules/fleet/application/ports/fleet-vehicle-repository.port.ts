@@ -21,6 +21,7 @@ export interface CreateVehicleInput {
   ratePlus?: number | null;
   rateLibre?: number | null;
   fuelPenaltyPerLine?: number | null;
+  fuelMaxLines?: number | null;
 }
 
 export interface UpdateVehicleInput {
@@ -41,6 +42,7 @@ export interface UpdateVehicleInput {
   ratePlus?: number | null;
   rateLibre?: number | null;
   fuelPenaltyPerLine?: number | null;
+  fuelMaxLines?: number | null;
 }
 
 export interface ListVehiclesFilters {
@@ -90,4 +92,8 @@ export abstract class FleetVehicleRepositoryPort {
     scope: { organizationId: string; operatingCompanyId: string },
     input: UpdateVehicleInput,
   ): Promise<FleetVehicle>;
+  abstract findMaxRecordedRncFuelLines?(
+    vehicleId: string,
+    scope: { organizationId: string; operatingCompanyId: string },
+  ): Promise<number | null>;
 }

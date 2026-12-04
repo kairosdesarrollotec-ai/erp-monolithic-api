@@ -5,7 +5,10 @@ import { FleetAccessService } from '../services/fleet-access.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { FleetVehicle, sanitizeStorageUrl } from '../../domain/vehicle';
 import {
+  FuelMaxLinesConflictError,
+  FuelMaxLinesRequiredError,
   FuelPenaltyPerLineRequiredError,
+  isValidFuelMaxLines,
   isValidPassengerCapacity,
   VehiclePassengerCapacityRequiredError,
 } from '../../domain/fleet-errors';
@@ -53,6 +56,10 @@ export class UpdateVehicleHandler {
       throw new FuelPenaltyPerLineRequiredError();
     }
 
+    if (command.fuelMaxLines !== undefined && !isValidFuelMaxLines(command.fuelMaxLines)) {
+      throw new FuelMaxLinesRequiredError();
+    }
+
     const scope = {
       organizationId: context.organizationId,
       operatingCompanyId: context.companyId,
@@ -77,6 +84,18 @@ export class UpdateVehicleHandler {
       );
     }
 
+    // 2026-12-04: si se modifica fuelMaxLines, ninguna lectura RNC ya registrada puede quedar fuera de rango (409).
+    if (
+      command.fuelMaxLines !== undefined &&
+      command.fuelMaxLines !== existing.fuelMaxLines &&
+      this.vehicles.findMaxRecordedRncFuelLines
+    ) {
+      const maxRecorded = await this.vehicles.findMaxRecordedRncFuelLines(command.vehicleId, scope);
+      if (maxRecorded !== null && command.fuelMaxLines < maxRecorded) {
+        throw new FuelMaxLinesConflictError(command.fuelMaxLines, maxRecorded);
+      }
+    }
+
     const updated = await this.vehicles.update(command.vehicleId, scope, {
       branchId: command.assignedBranchId?.trim() || existing.branchId,
       brand: command.brand != null ? command.brand.trim() : existing.brand,
@@ -95,13 +114,14 @@ export class UpdateVehicleHandler {
       ratePlus: command.ratePlus,
       rateLibre: command.rateLibre,
       fuelPenaltyPerLine: command.fuelPenaltyPerLine,
+      fuelMaxLines: command.fuelMaxLines,
     });
 
     // B7: auditoria de quien/cuando edito el vehiculo, con el diff antes/despues de los campos que cambiaron.
     const tracked = [
       'branchId', 'brand', 'model', 'year', 'color', 'category',
       'dailyRate', 'depositMinimum', 'passengerCapacity', 'fuelPrice', 'photoUrl', 'thirdPathEligible',
-      'suitableForTrocha', 'rateNormal', 'ratePlus', 'rateLibre', 'fuelPenaltyPerLine',
+      'suitableForTrocha', 'rateNormal', 'ratePlus', 'rateLibre', 'fuelPenaltyPerLine', 'fuelMaxLines',
     ] as const;
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const key of tracked) {
