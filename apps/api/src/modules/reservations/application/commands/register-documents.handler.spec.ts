@@ -49,21 +49,31 @@ function buildDeps(existing: ReservationRecord | null, forbidden = false, role =
     record: jest.fn(), findById: jest.fn(),
     list: jest.fn().mockResolvedValue(docs(uploadedTypes)),
   } as unknown as jest.Mocked<ReservationDocumentRepositoryPort>;
-  return { reservations, documents, workContext, matrixAuth };
+  const transactions = { run: jest.fn().mockImplementation(async (work: (t: unknown) => Promise<unknown>) => work('TX')) } as any;
+  const audit = { recordReservationEvent: jest.fn().mockResolvedValue(undefined) } as any;
+  return { reservations, documents, workContext, matrixAuth, transactions, audit };
 }
 
 describe('RegisterDocumentsHandler', () => {
   it('marca documents_completed_at sin tocar disponibilidad', async () => {
-    const { reservations, documents, workContext, matrixAuth } = buildDeps(buildRecord());
-    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth);
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(buildRecord());
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
     const result = await handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1));
-    expect(reservations.registerDocuments).toHaveBeenCalledWith('res-1', SCOPE, 1);
+    expect(reservations.registerDocuments).toHaveBeenCalledWith('res-1', SCOPE, 1, 'TX');
+    expect(audit.recordReservationEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reservationId: 'res-1',
+        action: 'RESERVATION_DOCUMENTS_REGISTERED',
+        changes: { documentTypes: ['ID_DOCUMENT', 'LICENSE', 'PROOF_OF_ADDRESS'] },
+      }),
+      'TX',
+    );
     expect(result.documentsCompletedAt).not.toBeNull();
   });
 
   it('F6: con un solo documento (falta licencia y recibo) -> 422 DOCUMENTS_NOT_UPLOADED con lo que falta y NO marca', async () => {
-    const { reservations, documents, workContext, matrixAuth } = buildDeps(buildRecord(), false, 'FRONT_OFFICE', ['ID_DOCUMENT']);
-    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth);
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(buildRecord(), false, 'FRONT_OFFICE', ['ID_DOCUMENT']);
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
 
     const error = await handler
       .execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1))
@@ -76,32 +86,32 @@ describe('RegisterDocumentsHandler', () => {
   });
 
   it('F6: el comprobante de pago no cuenta como documento del cliente', async () => {
-    const { reservations, documents, workContext, matrixAuth } = buildDeps(buildRecord(), false, 'FRONT_OFFICE', ['PAYMENT_VOUCHER']);
-    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth);
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(buildRecord(), false, 'FRONT_OFFICE', ['PAYMENT_VOUCHER']);
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
     await expect(
       handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
     ).rejects.toBeInstanceOf(DocumentsNotUploadedError);
   });
 
   it('F6: cliente extranjero pide constancia de hospedaje en lugar de recibo', async () => {
-    const { reservations, documents, workContext, matrixAuth } = buildDeps(buildRecord(), false, 'FRONT_OFFICE', ['ID_DOCUMENT', 'LICENSE'], 'EXTRANJERO');
-    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth);
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(buildRecord(), false, 'FRONT_OFFICE', ['ID_DOCUMENT', 'LICENSE'], 'EXTRANJERO');
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
     await expect(
       handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
     ).rejects.toThrow('constancia de hospedaje');
   });
 
   it('rechaza si la reserva no existe', async () => {
-    const { reservations, documents, workContext, matrixAuth } = buildDeps(null);
-    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth);
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(null);
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
     await expect(
       handler.execute(new RegisterDocumentsCommand('res-x', 'uid-1', 'company-1', 'branch-1', 1)),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('rechaza si la reserva ya no esta en DRAFT (maquina de estados)', async () => {
-    const { reservations, documents, workContext, matrixAuth } = buildDeps(buildRecord({ status: 'CANCELLED' }));
-    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth);
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(buildRecord({ status: 'CANCELLED' }));
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
     await expect(
       handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
     ).rejects.toBeInstanceOf(ReservationStateConflictError);
@@ -109,8 +119,8 @@ describe('RegisterDocumentsHandler', () => {
 
   // Hallazgo ALTO PR#6 ("falta autorizacion granular por rol/accion").
   it('rechaza registrar documentos si el rol autorizado no esta en la matriz de Reserva', async () => {
-    const { reservations, documents, workContext, matrixAuth } = buildDeps(buildRecord(), false, 'CAMPO');
-    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth);
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(buildRecord(), false, 'CAMPO');
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
     await expect(
       handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -118,7 +128,7 @@ describe('RegisterDocumentsHandler', () => {
   });
 
   it('rechaza registrar documentos si la matriz personalizada versionada revoca REGISTER_DOCUMENTS', async () => {
-    const { reservations, documents, workContext } = buildDeps(buildRecord(), false, 'FRONT_OFFICE');
+    const { reservations, documents, workContext, transactions, audit } = buildDeps(buildRecord(), false, 'FRONT_OFFICE');
     const matrixAuth = {
       assertAllowed: jest.fn().mockRejectedValue(
         new ForbiddenException({
@@ -129,7 +139,7 @@ describe('RegisterDocumentsHandler', () => {
       isAllowed: jest.fn().mockResolvedValue(false),
     } as unknown as MatrixAuthorizationService;
 
-    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth);
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
     await expect(
       handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
     ).rejects.toMatchObject({
