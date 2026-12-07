@@ -475,6 +475,15 @@ export class GuaranteePaymentProofRequiredError extends DomainUnprocessableError
   }
 }
 
+/** Pago de alquiler: el sistema solo guarda el pago y exige el voucher subido (la cuenta destino la decide el negocio). */
+export class RentPaymentProofRequiredError extends DomainUnprocessableError {
+  readonly code = 'PAYMENT_PROOF_REQUIRED';
+
+  constructor(missing: string[]) {
+    super(`Falta el comprobante del pago del alquiler: ${missing.join(', ')}.`, { missing });
+  }
+}
+
 /** BR-ALQ-011: pagos hechos por un agente externo requieren verificacion adicional. */
 export class ExternalAgentVerificationRequiredError extends DomainUnprocessableError {
   readonly code = 'EXTERNAL_AGENT_VERIFICATION_REQUIRED';

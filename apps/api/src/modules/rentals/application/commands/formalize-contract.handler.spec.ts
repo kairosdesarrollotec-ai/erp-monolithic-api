@@ -15,6 +15,7 @@ import {
   GuaranteeBelowRequiredError,
   GuaranteePaymentProofRequiredError,
   GuaranteeVoucherNotFoundError,
+  RentPaymentProofRequiredError,
   RentalStateConflictError,
   ReservationCreditExceedsGuaranteeError,
 } from '../../domain/rental-errors';
@@ -122,7 +123,7 @@ describe('FormalizeContractHandler', () => {
       }),
       findReservationCreditSource: jest.fn().mockResolvedValue(options.reservation ?? null),
       countRentalDocumentsByType: jest.fn().mockResolvedValue(options.responsibilityDocs ?? 0),
-      findRentalDocumentById: jest.fn().mockResolvedValue(options.voucher ?? null),
+      findRentalDocumentById: jest.fn().mockResolvedValue(options.voucher === undefined ? { id: 'doc-rent-voucher', documentType: 'PAYMENT_VOUCHER' } : options.voucher),
       formalizeContract: jest.fn().mockResolvedValue({ ...rental, status: 'PENDING_DELIVERY', version: 5 }),
     } as unknown as jest.Mocked<RentalRepositoryPort>;
 
@@ -204,6 +205,7 @@ describe('FormalizeContractHandler', () => {
         : (overrides.rentPayment ?? {
             method: 'EFECTIVO',
             amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
           }),
     );
   }
@@ -692,6 +694,7 @@ describe('FormalizeContractHandler', () => {
           {
             method: 'EFECTIVO',
             amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
           },
         ),
       );
@@ -749,6 +752,7 @@ describe('FormalizeContractHandler', () => {
           {
             method: 'EFECTIVO',
             amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
           },
         ),
       );
@@ -800,6 +804,7 @@ describe('FormalizeContractHandler', () => {
           {
             method: 'EFECTIVO',
             amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
           },
         ),
       );
@@ -850,7 +855,7 @@ describe('FormalizeContractHandler', () => {
                 voucherDocumentId: 'doc-voucher-1',
               },
               true,
-              { method: 'EFECTIVO', amount: '450.00', operationNumber: 'REC-001' },
+              { method: 'EFECTIVO', amount: '450.00', operationNumber: 'REC-001', voucherDocumentId: 'doc-voucher-1' },
             ),
         );
         expect(deps.rentals.formalizeContract).toHaveBeenCalled();
@@ -884,6 +889,7 @@ describe('FormalizeContractHandler', () => {
               method: 'EFECTIVO',
               amount: '450.00',
               operationNumber: 'REC-001',
+              voucherDocumentId: 'doc-voucher-1',
             },
           ),
         );
@@ -925,7 +931,7 @@ describe('FormalizeContractHandler', () => {
             deps.handler.execute(
               command({
                 depositAmount: '800.00',
-                rentPayment: { method: 'EFECTIVO', amount: '200.00' },
+                rentPayment: { method: 'EFECTIVO', amount: '200.00', voucherDocumentId: 'doc-rent-voucher' },
               }),
             ),
           ).rejects.toMatchObject({ code: 'INVALID_RENT_AMOUNT', httpStatus: 422 });
@@ -933,7 +939,7 @@ describe('FormalizeContractHandler', () => {
           await deps.handler.execute(
             command({
               depositAmount: '800.00',
-              rentPayment: { method: 'EFECTIVO', amount: '300.00', operationNumber: 'REC-ALQ-300' },
+              rentPayment: { method: 'EFECTIVO', amount: '300.00', operationNumber: 'REC-ALQ-300', voucherDocumentId: 'doc-voucher-1' },
             }),
           );
 
@@ -972,7 +978,7 @@ describe('FormalizeContractHandler', () => {
           await deps.handler.execute(
             command({
               depositAmount: '800.00',
-              rentPayment: { method: 'EFECTIVO', amount: '300.00' },
+              rentPayment: { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
             }),
           );
 
@@ -1033,7 +1039,7 @@ describe('FormalizeContractHandler', () => {
                 externalAgentVerified: false,
               },
               true,
-              { method: 'EFECTIVO', amount: '300.00' },
+              { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
             ),
           );
 
@@ -1080,7 +1086,7 @@ describe('FormalizeContractHandler', () => {
             command({
               depositAmount: '300.00',
               payment: null,
-              rentPayment: { method: 'EFECTIVO', amount: '300.00' },
+              rentPayment: { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
             }),
           );
 
@@ -1117,7 +1123,7 @@ describe('FormalizeContractHandler', () => {
               command({
                 contractVariant: { holderType: 'NATURAL', withCompanyDriver: true },
                 payment: null,
-                rentPayment: { method: 'EFECTIVO', amount: '150.00' },
+                rentPayment: { method: 'EFECTIVO', amount: '150.00', voucherDocumentId: 'doc-rent-voucher' },
               }),
             ),
           ).rejects.toMatchObject({ code: 'INVALID_RENT_AMOUNT', httpStatus: 422 });
@@ -1126,7 +1132,7 @@ describe('FormalizeContractHandler', () => {
             command({
               contractVariant: { holderType: 'NATURAL', withCompanyDriver: true },
               payment: null,
-              rentPayment: { method: 'EFECTIVO', amount: '200.00' },
+              rentPayment: { method: 'EFECTIVO', amount: '200.00', voucherDocumentId: 'doc-rent-voucher' },
             }),
           );
 
@@ -1208,7 +1214,7 @@ describe('FormalizeContractHandler', () => {
             fingerprintTaken: true,
             depositAmount: '800.00',
             depositCurrency: 'PEN',
-            rentPayment: { method: 'EFECTIVO', amount: '300.00' },
+            rentPayment: { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
             reservationCreditTarget: 'RENT',
           };
 
@@ -1228,6 +1234,24 @@ describe('FormalizeContractHandler', () => {
         });
       });
 
+      it('pago de alquiler sin voucher (cualquier medio) -> 422 PAYMENT_PROOF_REQUIRED y no formaliza', async () => {
+        const deps = buildDeps();
+        const error = await deps.handler
+          .execute(command({ rentPayment: { method: 'EFECTIVO', amount: '500.00', operationNumber: 'REC-1' } }))
+          .catch((e) => e);
+        expect(error).toBeInstanceOf(RentPaymentProofRequiredError);
+        expect(error.extra).toEqual({ missing: ['voucherDocumentId'] });
+        expect(deps.rentals.formalizeContract).not.toHaveBeenCalled();
+      });
+
+      it('pago de alquiler por TRANSFERENCIA sin nº de operacion ni voucher -> lista ambos faltantes', async () => {
+        const deps = buildDeps();
+        const error = await deps.handler
+          .execute(command({ rentPayment: { method: 'TRANSFERENCIA', amount: '500.00' } }))
+          .catch((e) => e);
+        expect(error.extra).toEqual({ missing: ['operationNumber', 'voucherDocumentId'] });
+      });
+
       it('rentPayment obligatorio: formalizar sin rentPayment lanza 422 RENT_PAYMENT_REQUIRED', async () => {
         const deps = buildDeps();
         await expect(
@@ -1240,7 +1264,7 @@ describe('FormalizeContractHandler', () => {
       it('monto menor al exigido: rentPayment menor a la tarifa diaria calculada lanza 422 INVALID_RENT_AMOUNT', async () => {
         const deps = buildDeps();
         await expect(
-          deps.handler.execute(command({ rentPayment: { method: 'EFECTIVO', amount: '10.00' } })),
+          deps.handler.execute(command({ rentPayment: { method: 'EFECTIVO', amount: '10.00', voucherDocumentId: 'doc-rent-voucher' } })),
         ).rejects.toMatchObject({
           code: 'INVALID_RENT_AMOUNT',
         });
@@ -1253,6 +1277,8 @@ describe('FormalizeContractHandler', () => {
             rentPayment: {
               method: 'TRANSFERENCIA',
               amount: '500.00',
+              operationNumber: 'OP-ALQ-1',
+              voucherDocumentId: 'doc-rent-voucher',
               destinationBankAccountId: 'acc-not-found',
             },
           }),
@@ -1270,6 +1296,7 @@ describe('FormalizeContractHandler', () => {
           rentPayment: {
             method: 'EFECTIVO',
             amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
           },
         });
 

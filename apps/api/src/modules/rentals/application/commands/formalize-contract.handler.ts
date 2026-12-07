@@ -12,6 +12,7 @@ import {
   ExternalAgentVerificationRequiredError,
   GuaranteeBelowRequiredError,
   GuaranteePaymentProofRequiredError,
+  RentPaymentProofRequiredError,
   GuaranteeVoucherNotFoundError,
   InvalidRentAmountError,
   RentPaymentRequiredError,
@@ -429,11 +430,16 @@ export class FormalizeContractHandler {
         detail: 'El monto de pago de alquiler debe ser mayor a cero.',
       });
     }
-    if (input.voucherDocumentId) {
-      const voucher = await this.rentals.findRentalDocumentById(input.voucherDocumentId, command.id, tx);
-      if (!voucher || voucher.documentType !== 'PAYMENT_VOUCHER') {
-        throw new GuaranteeVoucherNotFoundError();
-      }
+    // Voucher obligatorio en todo pago de alquiler (cualquier medio); lo demas lo verifica el negocio a mano.
+    const missingProof: string[] = [];
+    if (input.method !== 'EFECTIVO' && !input.operationNumber?.trim()) missingProof.push('operationNumber');
+    if (!input.voucherDocumentId) missingProof.push('voucherDocumentId');
+    if (missingProof.length > 0) {
+      throw new RentPaymentProofRequiredError(missingProof);
+    }
+    const voucher = await this.rentals.findRentalDocumentById(input.voucherDocumentId as string, command.id, tx);
+    if (!voucher || voucher.documentType !== 'PAYMENT_VOUCHER') {
+      throw new GuaranteeVoucherNotFoundError();
     }
     return {
       amount: input.amount,
