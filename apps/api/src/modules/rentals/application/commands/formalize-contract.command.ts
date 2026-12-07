@@ -54,10 +54,8 @@ export class FormalizeContractCommand {
     public readonly payment?: GuaranteePaymentCommandInput,
     /** C5: Huella física tomada en el contrato en papel (no biometría). */
     public readonly fingerprintTaken: boolean = false,
-    /** TAREA 4 (Ola 2): Pago independiente de alquiler (puede quedar pendiente). */
+    /** TAREA 4 (Ola 2): Pago independiente de alquiler (obligatorio cuando requiredRentCents > 0). */
     public readonly rentPayment?: RentPaymentCommandInput,
-    /** TAREA 4 (Ola 2): Imputación del crédito de reserva ('GUARANTEE' | 'RENT'). */
-    public readonly reservationCreditTarget?: 'GUARANTEE' | 'RENT',
     /** TAREA 4 (Ola 2): Alias explícito para el pago de garantía. */
     public readonly guaranteePayment?: GuaranteePaymentCommandInput,
   ) {}

@@ -54,6 +54,17 @@ import {
 } from '../../src/modules/rentals/domain/rental-errors';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { PrismaReturnRepository } from '../../src/modules/returns/infrastructure/persistence/prisma-return.repository';
+import { PrismaReturnDamagePersistence } from '../../src/modules/returns/infrastructure/persistence/prisma-return-damage.persistence';
+import { PrismaImmobilizationChargePersistence } from '../../src/modules/returns/infrastructure/persistence/prisma-immobilization-charge.persistence';
+import { PrismaReturnEvidencePersistence } from '../../src/modules/returns/infrastructure/persistence/prisma-return-evidence.persistence';
+import { PrismaReturnDepositSettlementPersistence } from '../../src/modules/returns/infrastructure/persistence/prisma-return-deposit-settlement.persistence';
+import { PrismaReturnOpenIncidentsPersistence } from '../../src/modules/returns/infrastructure/persistence/prisma-return-open-incidents.persistence';
+import { ReturnAccessService } from '../../src/modules/returns/application/services/return-access.service';
+import { DepositReviewService } from '../../src/modules/returns/application/services/deposit-review.service';
+import { CloseFinancialHandler } from '../../src/modules/returns/application/commands/close-financial.handler';
+import { CloseFinancialCommand } from '../../src/modules/returns/application/commands/close-financial.command';
+import { MANUAL_CHECK_KEYS } from '../../src/modules/returns/domain/deposit-review';
 
 describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Postgres real)', () => {
   let db: TestDatabase;
@@ -1015,6 +1026,264 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
           ),
         ),
       ).rejects.toThrow(EvidenceVideoLimitReachedError);
+    });
+  });
+
+  describe('6. DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026): reserva como anticipo de garantía y liquidación en devolución', () => {
+    it('puntos 9 y 10: formaliza con reserva 300 / garantía 800 / alquiler 300 en registros separados y en devolución deposit-review + close-financial calculan depositedAmount = 800', async () => {
+      const ps = buildPrismaService();
+      const rentalRepo = buildRentalRepository();
+      const templateRepo = new PrismaTemplateRepository(ps);
+      const templateResolver = new ContractTemplateResolver(templateRepo);
+      const txManager = new PrismaTransactionManager(ps);
+      const outbox = new PrismaOutboxEventRepository(ps);
+
+      // Vehículo QA con garantía S/ 800 y tarifa Normal S/ 100/día
+      const vehResId = randomUUID();
+      await prisma.vehicle.create({
+        data: {
+          id: vehResId,
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          plate: `QAG-${vehResId.slice(0, 4).toUpperCase()}`,
+          brand: 'Toyota',
+          model: 'Yaris',
+          year: 2024,
+          status: 'AVAILABLE',
+          dailyRate: 100,
+          rateNormal: 100,
+          depositMinimum: 800,
+          passengerCapacity: 5,
+          fuelPenaltyPerLine: 35,
+          fuelMaxLines: 12,
+        },
+      });
+
+      const startAt = new Date('2026-12-07T10:00:00.000Z');
+      const endAt = new Date('2026-12-10T10:00:00.000Z'); // 3 días x 100 = 300
+
+      // Reserva confirmada por S/ 300.00 (anticipo de garantía)
+      const resId = randomUUID();
+      await prisma.reservation.create({
+        data: {
+          id: resId,
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          customerId: customer,
+          vehicleId: vehResId,
+          status: 'CONVERTED',
+          channelMode: 'PRESENCIAL',
+          startAt,
+          endAt,
+          requiredPaymentAmount: 300,
+          currency: 'PEN',
+          paymentPolicyVersion: 1,
+          paymentValidatedAt: new Date('2026-12-06T12:00:00.000Z'),
+          documentsCompletedAt: new Date('2026-12-06T12:00:00.000Z'),
+          confirmedAt: new Date('2026-12-06T12:05:00.000Z'),
+          createdBy: UID,
+        },
+      });
+
+      // Alquiler en CONTRACTING vinculado a la reserva
+      const rentalId = randomUUID();
+      await prisma.rental.create({
+        data: {
+          id: rentalId,
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          reservationId: resId,
+          customerId: customer,
+          vehicleId: vehResId,
+          planCode: 'NORMAL',
+          status: 'CONTRACTING',
+          startAt,
+          expectedEndAt: endAt,
+          createdBy: UID,
+          updatedBy: UID,
+        },
+      });
+
+      // Punto 9: Formalizar contrato con reserva 300 -> diferencia garantía 500 + alquiler completo 300
+      const formalizeHandler = new FormalizeContractHandler(
+        rentalRepo,
+        templateResolver,
+        buildWorkContext('FRONT_OFFICE'),
+        buildMatrixAuth(),
+        txManager,
+        buildAudit(),
+        outbox,
+      );
+
+      const formalized = await formalizeHandler.execute(
+        new FormalizeContractCommand(
+          rentalId,
+          UID,
+          company,
+          branch,
+          1,
+          'doc-qa-reserva-anticipo',
+          '800.00',
+          'PEN',
+          undefined,
+          undefined,
+          {
+            method: 'EFECTIVO',
+            operationNumber: 'REC-GAR-500',
+            payerName: 'Cliente QA Reserva',
+            payerIsExternalAgent: false,
+            externalAgentVerified: false,
+          },
+          true,
+          {
+            method: 'EFECTIVO',
+            amount: '300.00',
+            operationNumber: 'REC-ALQ-300',
+          },
+        ),
+      );
+
+      expect(formalized.status).toBe('PENDING_DELIVERY');
+
+      // Verificar separación en BD: rental_deposits vs rental_payments
+      const depositRow = await prisma.rentalDeposit.findUnique({ where: { rentalId } });
+      const rentPaymentRows = await prisma.rentalPayment.findMany({ where: { rentalId } });
+
+      expect(depositRow).not.toBeNull();
+      expect(Number(depositRow!.originalAmount)).toBe(800);
+      expect(Number(depositRow!.reservationCreditAmount)).toBe(300);
+      expect(Number(depositRow!.paymentAmount)).toBe(500);
+      expect(depositRow!.status).toBe('HELD');
+
+      expect(rentPaymentRows).toHaveLength(1);
+      expect(Number(rentPaymentRows[0].amount)).toBe(300);
+      expect(rentPaymentRows[0].status).toBe('PAID');
+
+      // Punto 10: Devolución posterior -> deposit-review y close-financial calculan depositedAmount = 800 (no 500)
+      await prisma.rental.update({
+        where: { id: rentalId },
+        data: { status: 'RETURN_IN_PROGRESS' },
+      });
+
+      const returnId = randomUUID();
+      const receivedAt = new Date('2026-12-10T10:00:00.000Z');
+      await prisma.rentalReturn.create({
+        data: {
+          id: returnId,
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          rentalId,
+          vehicleId: vehResId,
+          customerId: customer,
+          status: 'SIN_DANOS',
+          custodyHolder: 'VELOXRENT',
+          scheduledAt: endAt,
+          receivedAt,
+          inspectedAt: receivedAt,
+          alcoholTestResult: 'FAVORABLE',
+          returnIdentityVerified: true,
+          returnIdentityDocumentType: 'DNI',
+          returnIdentityDocumentNumber: '44556677',
+          returnIdentityMatchesHolder: true,
+          returnIdentityResult: 'CONFORME',
+          createdBy: UID,
+          updatedBy: UID,
+        },
+      });
+
+      // Evidencia mínima del checklist de devolución (35 fotos + 3 videos) para habilitar canRelease
+      await prisma.returnEvidence.createMany({
+        data: [
+          ...Array.from({ length: 35 }, (_, idx) => ({
+            organizationId: org,
+            operatingCompanyId: company,
+            returnId,
+            type: 'PHOTO' as const,
+            zone: `ZONA_QA_${idx + 1}`,
+            objectUrl: `https://storage.googleapis.com/test-bucket/returns/${returnId}/photo-${idx + 1}.jpg`,
+            uploadedBy: UID,
+          })),
+          ...Array.from({ length: 3 }, (_, idx) => ({
+            organizationId: org,
+            operatingCompanyId: company,
+            returnId,
+            type: 'VIDEO' as const,
+            zone: `VIDEO_QA_${idx + 1}`,
+            objectUrl: `https://storage.googleapis.com/test-bucket/returns/${returnId}/video-${idx + 1}.mp4`,
+            uploadedBy: UID,
+          })),
+        ],
+      });
+
+      // Revisión previa de garantía completada y conforme
+      await prisma.depositReview.create({
+        data: {
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          returnId,
+          reviewed: true,
+          canRelease: true,
+          reviewedAt: receivedAt,
+          reviewedBy: UID,
+          reviewerName: 'Operador QA',
+          manualAnswers: MANUAL_CHECK_KEYS.map((checkKey) => ({ checkKey, applies: false })),
+          createdBy: UID,
+          updatedBy: UID,
+        },
+      });
+
+      const returnRepo = new PrismaReturnRepository(
+        ps,
+        new PrismaReturnDamagePersistence(ps),
+        new PrismaImmobilizationChargePersistence(ps),
+        new PrismaReturnEvidencePersistence(ps),
+      );
+      const openIncidents = new PrismaReturnOpenIncidentsPersistence(ps);
+      const depositReviewService = new DepositReviewService(ps, returnRepo, rentalRepo, openIncidents);
+      const scope = { organizationId: org, operatingCompanyId: company, branchId: branch };
+
+      const review = await depositReviewService.compute({
+        returnId,
+        scope,
+        now: receivedAt,
+      });
+
+      expect(review.depositedAmount).toBe(800);
+      expect(review.response.depositedAmount).toBe(800);
+      expect(review.response.contractDepositAmount).toBe(800);
+      expect(review.response.suggestedRefundAmount).toBe(800);
+      expect(review.response.canRelease).toBe(true);
+
+      const closeFinancial = new CloseFinancialHandler(
+        new ReturnAccessService(buildWorkContext('GERENCIA'), buildMatrixAuth()),
+        returnRepo,
+        rentalRepo,
+        new PrismaReturnDepositSettlementPersistence(ps),
+        txManager,
+        buildAudit(),
+        outbox,
+        openIncidents,
+        undefined,
+        depositReviewService,
+      );
+
+      const closedFin = await closeFinancial.execute(
+        new CloseFinancialCommand(returnId, UID, company, branch, 1, 800, 0, 'Devolución íntegra garantía QA'),
+      );
+
+      expect(closedFin.status).toBe('CIERRE_FINANCIERO');
+      expect(closedFin.guaranteeAmount).toBe(800);
+      expect(closedFin.refundedAmount).toBe(800);
+      expect(closedFin.retainedAmount).toBe(0);
+      expect(closedFin.extraToCollect).toBe(0);
+
+      const settledDeposit = await prisma.rentalDeposit.findUnique({ where: { rentalId } });
+      expect(settledDeposit?.status).toBe('RETURNED');
     });
   });
 });

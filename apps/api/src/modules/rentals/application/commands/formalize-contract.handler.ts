@@ -152,15 +152,13 @@ export class FormalizeContractHandler {
         });
       }
 
-      // P0-03 opcion (a) + decision 2: el monto de la reserva se traslada a la garantia (default) o al alquiler segun configuracion.
-      const reservationCreditTarget = command.reservationCreditTarget ?? 'GUARANTEE';
+      // DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026, Russbel con Fiorella) + G-01:
+      // La reserva es siempre anticipo íntegro de la garantía; nunca se descuenta del alquiler salvo con
+      // conductor de la empresa (!depositRequired). No hay saldo a favor.
       const creditSource = current.reservationId
         ? await this.rentals.findReservationCreditSource(current.reservationId, tx)
         : null;
-      const rawCredit = resolveReservationCredit(creditSource);
-      const credit: ReservationCreditResolution = reservationCreditTarget === 'RENT'
-        ? { applicable: false, reason: 'RESERVATION_NOT_ACTIVE', reservationId: rawCredit.reservationId, amount: '0.00', currency: rawCredit.currency }
-        : rawCredit;
+      const credit: ReservationCreditResolution = resolveReservationCredit(creditSource);
       const noDeposit = depositRequired ? null : computeNoDepositBreakdown(credit);
       const breakdown = depositRequired
         ? computeDepositBreakdown(depositAmount as string, depositCurrency, credit)
@@ -210,31 +208,43 @@ export class FormalizeContractHandler {
         }
       }
 
-      // Crédito de reserva aplicado al alquiler
-      const creditAppliedToRentCents =
-        (reservationCreditTarget === 'RENT' || !depositRequired) && rawCredit.applicable
-          ? toCents(rawCredit.amount)
-          : 0;
-
       // Pagos de alquiler ya registrados previamente (en caso de re-formalización tras reapertura)
       const existingRentPaidCents = (current.payments ?? [])
         .filter((p) => p.status !== 'VOIDED')
         .reduce((acc, p) => acc + toCents(p.amount), 0);
 
-      const requiredRentCents = Math.max(0, totalRentCents - creditAppliedToRentCents - existingRentPaidCents);
+      // DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026, Russbel con Fiorella): único caso en que la reserva
+      // se descuenta del alquiler = alquiler con conductor de la empresa (!depositRequired, sin garantía).
+      // Si el crédito supera el alquiler, el alquiler exigido es 0 y el sobrante NO se devuelve ni se guarda
+      // como saldo a favor: solo queda registrado en auditoría (`reservationCreditUnapplied`).
+      const rentPendingBeforeCreditCents = Math.max(0, totalRentCents - existingRentPaidCents);
+      const companyDriverCreditCents = !depositRequired && credit.applicable ? toCents(credit.amount) : 0;
+      const creditAppliedToRentCents = Math.min(companyDriverCreditCents, rentPendingBeforeCreditCents);
+      const reservationCreditUnappliedCents = Math.max(0, companyDriverCreditCents - rentPendingBeforeCreditCents);
 
-      if (!command.rentPayment) {
-        throw new RentPaymentRequiredError();
-      }
+      const requiredRentCents = Math.max(0, rentPendingBeforeCreditCents - creditAppliedToRentCents);
 
-      if (toCents(command.rentPayment.amount) < requiredRentCents) {
+      if (requiredRentCents > 0) {
+        if (!command.rentPayment) {
+          throw new RentPaymentRequiredError();
+        }
+        if (toCents(command.rentPayment.amount) < requiredRentCents) {
+          throw new InvalidRentAmountError(
+            command.rentPayment.amount,
+            fromCents(requiredRentCents),
+          );
+        }
+      } else if (command.rentPayment && toCents(command.rentPayment.amount) < 0) {
         throw new InvalidRentAmountError(
           command.rentPayment.amount,
           fromCents(requiredRentCents),
         );
       }
 
-      const rentPayment = await this.resolveRentPayment(command, tx);
+      const rentPayment =
+        command.rentPayment && (requiredRentCents > 0 || toCents(command.rentPayment.amount) > 0)
+          ? await this.resolveRentPayment(command, tx)
+          : undefined;
 
       const updated = await this.rentals.formalizeContract(
         {
@@ -254,7 +264,6 @@ export class FormalizeContractHandler {
           fingerprintTaken: command.fingerprintTaken === true,
           fingerprintMarkedBy: command.firebaseUid,
           fingerprintMarkedAt: new Date(),
-          reservationCreditTarget,
           payment,
           rentPayment,
         },
@@ -284,7 +293,10 @@ export class FormalizeContractHandler {
             reservationCreditApplied: credit.applicable && depositRequired,
             reservationCreditReason: credit.reason,
             reservationCreditAmount: breakdown.reservationCreditAmount,
-            // Decision 2: nunca hay excedente; con conductor de la empresa el pago de la reserva queda sin aplicar (Finanzas).
+            // DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026): con conductor de empresa el crédito reduce el alquiler;
+            // si el crédito supera el alquiler, el sobrante no se devuelve ni queda como saldo a favor y se audita aquí.
+            reservationCreditAppliedToRent: fromCents(creditAppliedToRentCents),
+            reservationCreditUnapplied: fromCents(reservationCreditUnappliedCents),
             unappliedReservationAmount: noDeposit?.unappliedReservationAmount ?? '0.00',
             amountCollected: breakdown.amountToCollect,
             payment: payment

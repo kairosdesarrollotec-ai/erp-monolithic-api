@@ -520,4 +520,9 @@ describe('Contrato OpenAPI rentals.yaml vs backend', () => {
     expect(formalize.required).not.toContain('signatureData');
     expect(formalize.properties.signatureData.deprecated).toBe(true);
   });
+
+  it('DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026): reservationCreditTarget fue retirado de FormalizeContractRequest', () => {
+    const formalize = flatten(spec.components.schemas.FormalizeContractRequest);
+    expect(formalize.properties).not.toHaveProperty('reservationCreditTarget');
+  });
 });

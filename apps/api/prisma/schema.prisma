@@ -1151,6 +1151,9 @@ model Rental {
   reservation      Reservation? @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   inquiry          Inquiry?     @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
 
+  /// DEPRECADO (DEC-ALQ-RESERVA-ANTICIPO-001, 7-dic-2026): columna introducida en 4f9d721 y retirada
+  /// de la lógica/API; la reserva es siempre anticipo de la garantía (salvo conductor de empresa).
+  /// No se lee ni se escribe; se conserva en BD sin migración destructiva hasta limpieza programada.
   reservationCreditTarget String? @default("GUARANTEE") @map("reservation_credit_target") @db.VarChar(20)
 
   /// T9 (Ola 2): Banderas de revalidación cuando se re-guardan pasos anteriores con cambios críticos.

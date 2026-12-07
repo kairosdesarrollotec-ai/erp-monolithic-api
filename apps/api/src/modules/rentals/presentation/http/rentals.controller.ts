@@ -575,7 +575,6 @@ export class RentalsController {
               voucherDocumentId: rentInput.voucherDocumentId,
             }
           : undefined,
-        dto.reservationCreditTarget,
       ),
     );
     return toRentalResponse(updated);
