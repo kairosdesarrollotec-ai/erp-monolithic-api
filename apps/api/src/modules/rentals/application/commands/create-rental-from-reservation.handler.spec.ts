@@ -329,4 +329,27 @@ describe('CreateRentalFromReservationHandler (RES-05)', () => {
       }),
     });
   });
+
+  it('DEC-ALQ-RESERVA-ANTICIPO-001 (caso 7): reserva mayor que la garantía del vehículo -> 422 RESERVATION_EXCEEDS_GUARANTEE al convertir', async () => {
+    const deps = buildDeps();
+    (deps.rentals.findReservationCreditSource as jest.Mock).mockResolvedValueOnce({
+      reservationId: 'res-1',
+      status: 'CONFIRMED',
+      amount: '600.00',
+      currency: 'PEN',
+      paymentValidatedAt: new Date('2026-09-30T10:00:00Z'),
+    });
+    (deps.rentals.findVehicleById as jest.Mock).mockResolvedValueOnce({
+      id: 'veh-1',
+      depositMinimum: 500,
+    });
+
+    await expect(
+      buildHandler(deps).execute(new CreateRentalFromReservationCommand('uid-1', 'comp-1', 'branch-1', 'res-1')),
+    ).rejects.toMatchObject({
+      code: 'RESERVATION_EXCEEDS_GUARANTEE',
+      httpStatus: 422,
+    });
+    expect(deps.rentals.create).not.toHaveBeenCalled();
+  });
 });

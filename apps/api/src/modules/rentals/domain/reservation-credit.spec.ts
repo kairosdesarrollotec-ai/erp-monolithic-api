@@ -73,6 +73,24 @@ describe('P0-03 opcion (a) - traslado del monto de la reserva a la garantia', ()
       });
     });
 
+    it('DEC-ALQ-RESERVA-ANTICIPO-001: reserva S/300 con garantia S/800 cobra S/500 y con doble deposito S/1800 cobra S/1500', () => {
+      const credit = resolveReservationCredit(source({ amount: '300.00' }));
+      expect(computeDepositBreakdown('800.00', 'PEN', credit)).toEqual({
+        totalAmount: '800.00',
+        reservationCreditAmount: '300.00',
+        reservationCreditExcess: '0.00',
+        amountToCollect: '500.00',
+        currency: 'PEN',
+      });
+      expect(computeDepositBreakdown('1800.00', 'PEN', credit)).toEqual({
+        totalAmount: '1800.00',
+        reservationCreditAmount: '300.00',
+        reservationCreditExcess: '0.00',
+        amountToCollect: '1500.00',
+        currency: 'PEN',
+      });
+    });
+
     it('alquiler directo: se cobra la garantia completa', () => {
       const credit = resolveReservationCredit(null);
       expect(computeDepositBreakdown('500', 'PEN', credit)).toEqual({
