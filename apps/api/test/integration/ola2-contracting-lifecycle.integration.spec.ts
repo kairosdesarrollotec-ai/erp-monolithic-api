@@ -159,6 +159,15 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
     return inquiry.id;
   }
 
+  /** Voucher del pago del alquiler (el API lo exige en todo pago de alquiler). */
+  async function rentVoucher(rentalId: string): Promise<string> {
+    const id = randomUUID();
+    await prisma.rentalDocument.create({
+      data: { id, rentalId, documentType: 'PAYMENT_VOUCHER', objectUrl: `https://storage.googleapis.com/kairos-test/vouchers/${rentalId}/rent.jpg` },
+    });
+    return id;
+  }
+
   /** Crea un alquiler y lo avanza hasta CONTRACTING */
   async function createRentalUpToContracting(options: { inquiryId?: string } = {}) {
     const ps = buildPrismaService();
@@ -443,6 +452,7 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
           {
             method: 'TRANSFERENCIA',
             amount: '500.00',
+            voucherDocumentId: await rentVoucher(rental.id),
             operationNumber: 'OP-123456',
           },
         ),
@@ -482,10 +492,10 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
       );
 
       await formalizeHandler.execute(
-        new FormalizeContractCommand(r1.id, UID, company, branch, r1.version, 'doc-r1', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-001', payerName: 'C1', payerIsExternalAgent: false, externalAgentVerified: false }, false, { method: 'EFECTIVO', amount: '500.00' }),
+        new FormalizeContractCommand(r1.id, UID, company, branch, r1.version, 'doc-r1', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-001', payerName: 'C1', payerIsExternalAgent: false, externalAgentVerified: false }, false, { method: 'EFECTIVO', amount: '500.00', voucherDocumentId: await rentVoucher(r1.id) }),
       );
       await formalizeHandler.execute(
-        new FormalizeContractCommand(r2.id, UID, company, branch, r2.version, 'doc-r2', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-002', payerName: 'C2', payerIsExternalAgent: false, externalAgentVerified: false }, false, { method: 'EFECTIVO', amount: '500.00' }),
+        new FormalizeContractCommand(r2.id, UID, company, branch, r2.version, 'doc-r2', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-002', payerName: 'C2', payerIsExternalAgent: false, externalAgentVerified: false }, false, { method: 'EFECTIVO', amount: '500.00', voucherDocumentId: await rentVoucher(r2.id) }),
       );
 
       // Imprimir r1 y r2
@@ -522,7 +532,7 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
         new PrismaOutboxEventRepository(ps),
       );
       await formalizeHandler.execute(
-        new FormalizeContractCommand(r.id, UID, company, branch, r.version, 'doc-void', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-VOID', payerName: 'C', payerIsExternalAgent: false, externalAgentVerified: false }, false, { method: 'EFECTIVO', amount: '500.00' }),
+        new FormalizeContractCommand(r.id, UID, company, branch, r.version, 'doc-void', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-VOID', payerName: 'C', payerIsExternalAgent: false, externalAgentVerified: false }, false, { method: 'EFECTIVO', amount: '500.00', voucherDocumentId: await rentVoucher(r.id) }),
       );
 
       const printHandler = new PrintRentalContractHandler(ps, buildWorkContext('FRONT_OFFICE'), buildMatrixAuth(), buildAudit(), clock);
@@ -585,7 +595,7 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
         new PrismaOutboxEventRepository(ps),
       );
       const formalized = await formalizeHandler.execute(
-        new FormalizeContractCommand(rental.id, UID, company, branch, rental.version, 'doc-pd', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-PD', payerName: 'C', payerIsExternalAgent: false, externalAgentVerified: false }, false, { method: 'EFECTIVO', amount: '500.00' }),
+        new FormalizeContractCommand(rental.id, UID, company, branch, rental.version, 'doc-pd', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-PD', payerName: 'C', payerIsExternalAgent: false, externalAgentVerified: false }, false, { method: 'EFECTIVO', amount: '500.00', voucherDocumentId: await rentVoucher(rental.id) }),
       );
       expect(formalized.status).toBe('PENDING_DELIVERY');
 
@@ -626,7 +636,7 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
         outbox,
       );
       const formalized = await formalizeHandler.execute(
-        new FormalizeContractCommand(rental.id, UID, company, branch, rental.version, 'doc-reopen', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-REOPEN', payerName: 'C', payerIsExternalAgent: false, externalAgentVerified: false }, true, { method: 'EFECTIVO', amount: '500.00' }),
+        new FormalizeContractCommand(rental.id, UID, company, branch, rental.version, 'doc-reopen', '500.00', 'PEN', undefined, undefined, { method: 'EFECTIVO', operationNumber: 'REC-REOPEN', payerName: 'C', payerIsExternalAgent: false, externalAgentVerified: false }, true, { method: 'EFECTIVO', amount: '500.00', voucherDocumentId: await rentVoucher(rental.id) }),
       );
 
       // Asignar número de contrato imprimiendo
@@ -1080,6 +1090,7 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
           {
             method: 'EFECTIVO',
             amount: '300.00',
+            voucherDocumentId: await rentVoucher(rentalId),
             operationNumber: 'REC-ALQ-300',
           },
         ),

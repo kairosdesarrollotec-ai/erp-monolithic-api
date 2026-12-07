@@ -318,6 +318,11 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
       audit,
       outbox,
     );
+    // El pago del alquiler exige voucher (PAYMENT_VOUCHER del mismo alquiler).
+    const rentVoucherId = randomUUID();
+    await prisma.rentalDocument.create({
+      data: { id: rentVoucherId, rentalId, documentType: 'PAYMENT_VOUCHER', objectUrl: `https://storage.googleapis.com/kairos-test/vouchers/${rentalId}/rent.jpg` },
+    });
     const formalized = await formalizeHandler.execute(
       new FormalizeContractCommand(
         rentalId,
@@ -341,6 +346,7 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
         {
           method: 'EFECTIVO',
           amount: '500.00',
+          voucherDocumentId: rentVoucherId,
         },
       ),
     );
