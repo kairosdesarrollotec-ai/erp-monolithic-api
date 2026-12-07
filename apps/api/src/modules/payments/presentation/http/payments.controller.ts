@@ -20,6 +20,9 @@ import { GetDepositHandler } from '../../application/queries/get-deposit.handler
 import { GetDepositQuery } from '../../application/queries/get-deposit.query';
 import { GetDepositsSummaryHandler } from '../../application/queries/get-deposits-summary.handler';
 import { GetDepositsSummaryQuery } from '../../application/queries/get-deposits-summary.query';
+import { ListPaymentMovementsHandler } from '../../application/queries/list-payment-movements.handler';
+import { ListPaymentMovementsQuery } from '../../application/queries/list-payment-movements.query';
+import { ListPaymentMovementsQueryDto } from './dto/list-payment-movements-query.dto';
 import { RegisterAdjustmentHandler } from '../../application/commands/register-adjustment.handler';
 import { RegisterAdjustmentCommand } from '../../application/commands/register-adjustment.command';
 import { ApproveRefundHandler } from '../../application/commands/approve-refund.handler';
@@ -49,6 +52,7 @@ export class PaymentsController {
     private readonly listDeposits: ListDepositsHandler,
     private readonly getDeposit: GetDepositHandler,
     private readonly getDepositsSummary: GetDepositsSummaryHandler,
+    private readonly listPaymentMovements: ListPaymentMovementsHandler,
     private readonly registerAdjustment: RegisterAdjustmentHandler,
     private readonly approveRefund: ApproveRefundHandler,
     private readonly closeFinancial: CloseFinancialHandler,
@@ -85,6 +89,21 @@ export class PaymentsController {
         nextCursorCreatedAt: hasMore && lastItem ? lastItem.createdAt.toISOString() : null,
         nextCursorId: hasMore && lastItem ? lastItem.id : null,
       },
+    };
+  }
+
+  /**
+   * Pagos recibidos (reserva, garantia y alquiler) con medio, nº de operacion, pagador y voucher (PAYMENT.READ_LIST).
+   * No hay cuenta destino: el sistema solo guarda los datos y el voucher, la cuenta la decide el negocio.
+   */
+  @Get('movements')
+  async movements(@Req() req: AuthenticatedRequest, @Query() query: ListPaymentMovementsQueryDto) {
+    const { data, total } = await this.listPaymentMovements.execute(
+      new ListPaymentMovementsQuery(req.firebaseUid!, query.companyId, query.branchId, query.source, query.limit ?? 20, query.offset ?? 0),
+    );
+    return {
+      data: data.map((m) => ({ ...m, registeredAt: m.registeredAt.toISOString() })),
+      meta: { total, limit: query.limit ?? 20, offset: query.offset ?? 0 },
     };
   }
 

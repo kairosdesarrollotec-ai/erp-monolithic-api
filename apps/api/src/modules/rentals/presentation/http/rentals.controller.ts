@@ -555,9 +555,6 @@ export class RentalsController {
               payerIsExternalAgent: guaranteeInput.payerIsExternalAgent,
               externalAgentVerified: guaranteeInput.externalAgentVerified === true,
               voucherDocumentId: guaranteeInput.voucherDocumentId,
-              destinationBankAccountId: guaranteeInput.destinationBankAccountId,
-              destinationBankName: guaranteeInput.destinationBankName,
-              destinationAccountNumber: guaranteeInput.destinationAccountNumber,
             }
           : undefined,
         dto.fingerprintTaken === true,
@@ -569,9 +566,6 @@ export class RentalsController {
               operationNumber: rentInput.operationNumber,
               payerName: rentInput.payerName,
               payerDocumentNumber: rentInput.payerDocumentNumber,
-              destinationBankAccountId: rentInput.destinationBankAccountId,
-              destinationBankName: rentInput.destinationBankName,
-              destinationAccountNumber: rentInput.destinationAccountNumber,
               voucherDocumentId: rentInput.voucherDocumentId,
             }
           : undefined,

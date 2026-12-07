@@ -192,7 +192,8 @@ paths:
   /rentals/catalogs/company-bank-accounts:
     get:
       operationId: listCompanyBankAccounts
-      summary: Listar cuentas bancarias activas de la empresa para cobros
+      deprecated: true
+      summary: (Obsoleto 7-dic-2026) Listar cuentas bancarias activas de la empresa. El sistema ya no elige cuenta destino; no lo use.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
@@ -805,13 +806,13 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/RentalResponse' }
         '400':
-          description: INVALID_DEPOSIT_AMOUNT, INVALID_DEPOSIT_CURRENCY, NO_ACTIVE_CONTRACT_TEMPLATE, INVALID_PAYMENT_METHOD, INVALID_PAYMENT_AMOUNT, DESTINATION_BANK_ACCOUNT_REQUIRED
+          description: INVALID_DEPOSIT_AMOUNT, INVALID_DEPOSIT_CURRENCY, NO_ACTIVE_CONTRACT_TEMPLATE, INVALID_PAYMENT_METHOD, INVALID_PAYMENT_AMOUNT
         '401':
           description: Token de autenticación ausente o inválido
         '403':
           description: No autorizado para el contexto o rol insuficiente
         '404':
-          description: DESTINATION_ACCOUNT_NOT_FOUND (cuenta bancaria destino no encontrada o no pertenece a la empresa)
+          description: Alquiler no encontrado
         '409':
           description: RENTAL_STATE_CONFLICT (debe estar en CONTRACTING)
         '412':
@@ -1504,9 +1505,9 @@ components:
         payerIsExternalAgent: { type: boolean }
         externalAgentVerified: { type: boolean, description: 'Debe ser true si payerIsExternalAgent (BR-ALQ-011)' }
         voucherDocumentId: { type: string, format: uuid, description: 'Documento PAYMENT_VOUCHER de este alquiler' }
-        destinationBankAccountId: { type: string, format: uuid }
-        destinationBankName: { type: string, maxLength: 60 }
-        destinationAccountNumber: { type: string, maxLength: 40 }
+        destinationBankAccountId: { type: string, format: uuid, deprecated: true, description: 'Obsoleto 7-dic-2026: el sistema no registra cuentas; se ignora.' }
+        destinationBankName: { type: string, maxLength: 60, deprecated: true, description: 'Obsoleto 7-dic-2026: el sistema no registra cuentas; se ignora.' }
+        destinationAccountNumber: { type: string, maxLength: 40, deprecated: true, description: 'Obsoleto 7-dic-2026: el sistema no registra cuentas; se ignora.' }
 
     RentPaymentRequest:
       type: object
@@ -1518,9 +1519,9 @@ components:
         operationNumber: { type: string, maxLength: 60 }
         payerName: { type: string, maxLength: 120 }
         payerDocumentNumber: { type: string, maxLength: 30 }
-        destinationBankAccountId: { type: string, format: uuid }
-        destinationBankName: { type: string, maxLength: 60 }
-        destinationAccountNumber: { type: string, maxLength: 40 }
+        destinationBankAccountId: { type: string, format: uuid, deprecated: true, description: 'Obsoleto 7-dic-2026: el sistema no registra cuentas; se ignora.' }
+        destinationBankName: { type: string, maxLength: 60, deprecated: true, description: 'Obsoleto 7-dic-2026: el sistema no registra cuentas; se ignora.' }
+        destinationAccountNumber: { type: string, maxLength: 40, deprecated: true, description: 'Obsoleto 7-dic-2026: el sistema no registra cuentas; se ignora.' }
         voucherDocumentId: { type: string, format: uuid }
 
     GuaranteePayment:
@@ -2631,6 +2632,16 @@ components:
                   format: float
                   nullable: true
                   description: Monto efectivamente depositado y validado (reservationCreditAmount + paymentAmount).
+                reservationCreditAmount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Parte de la garantía cubierta por el monto de la reserva (0 en alquiler directo).
+                amountCollected:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Lo cobrado al formalizar por la garantía (la diferencia); 0 si la reserva la cubrió toda.
                 guaranteeAmount:
                   type: number
                   format: float

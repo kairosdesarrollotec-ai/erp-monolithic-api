@@ -221,7 +221,7 @@ paths:
         '404': { description: Reserva no encontrada en el scope del usuario }
         '409': { description: 'RESERVATION_STATE_CONFLICT - la reserva ya no esta en DRAFT' }
         '412': { description: RESERVATION_VERSION_CONFLICT }
-        '422': { description: 'DOCUMENTS_NOT_UPLOADED - hay que subir al menos un documento del cliente (distinto de PAYMENT_VOUCHER)' }
+        '422': { description: 'DOCUMENTS_NOT_UPLOADED - faltan documentos obligatorios del cliente segun su nacionalidad (ID_DOCUMENT, LICENSE y PROOF_OF_ADDRESS); el detalle lista los que faltan en missingDocuments' }
         '428': { description: IF_MATCH_REQUIRED }
   /reservations/{id}/commands/confirm:
     post:
@@ -919,7 +919,7 @@ components:
 
     ReservationDocumentType:
       type: string
-      enum: [PAYMENT_VOUCHER, ID_DOCUMENT, VIDEO_360, SIGNED_ACCEPTANCE, OTHER]
+      enum: [PAYMENT_VOUCHER, ID_DOCUMENT, LICENSE, PROOF_OF_ADDRESS, DRIVER_LICENSE, UTILITY_BILL, LODGING_PROOF, PASSPORT, FOREIGNER_CARD, VIDEO_360, SIGNED_ACCEPTANCE, OTHER]
       description: Tipo de documento adjunto a una reserva.
 
     RequestReservationDocumentUploadSessionRequest:

@@ -11,6 +11,9 @@ import { GetDepositsSummaryHandler } from './application/queries/get-deposits-su
 import { RegisterAdjustmentHandler } from './application/commands/register-adjustment.handler';
 import { ApproveRefundHandler } from './application/commands/approve-refund.handler';
 import { CloseFinancialHandler } from './application/commands/close-financial.handler';
+import { ListPaymentMovementsHandler } from './application/queries/list-payment-movements.handler';
+import { PaymentMovementRepositoryPort } from './application/ports/payment-movement-repository.port';
+import { PrismaPaymentMovementRepository } from './infrastructure/persistence/prisma-payment-movement.repository';
 import { DepositRepositoryPort } from './application/ports/deposit-repository.port';
 import { PrismaDepositRepository } from './infrastructure/persistence/prisma-deposit.repository';
 
@@ -28,10 +31,12 @@ import { PrismaDepositRepository } from './infrastructure/persistence/prisma-dep
     ListDepositsHandler,
     GetDepositHandler,
     GetDepositsSummaryHandler,
+    ListPaymentMovementsHandler,
     RegisterAdjustmentHandler,
     ApproveRefundHandler,
     CloseFinancialHandler,
     { provide: DepositRepositoryPort, useClass: PrismaDepositRepository },
+    { provide: PaymentMovementRepositoryPort, useClass: PrismaPaymentMovementRepository },
   ],
 })
 export class PaymentsModule {}

@@ -1,0 +1,41 @@
+import type { DepositScope } from './deposit-repository.port';
+
+/** Origen del dinero recibido: monto de la reserva, cobro de la garantia o pago del alquiler. */
+export type PaymentMovementSource = 'RESERVATION' | 'GUARANTEE' | 'RENT';
+
+/**
+ * Pago recibido tal como lo registro el personal: el sistema solo guarda los datos y el voucher; la cuenta a la que
+ * entro el dinero la decide el negocio (por eso no hay cuenta destino).
+ */
+export interface PaymentMovement {
+  /** Id del registro de origen (reserva, garantia o pago de alquiler). */
+  id: string;
+  source: PaymentMovementSource;
+  amount: number;
+  currency: string;
+  method: string | null;
+  operationNumber: string | null;
+  payerName: string | null;
+  payerDocumentNumber: string | null;
+  /** URL del voucher subido (null si el registro es anterior a que se exigiera). */
+  voucherUrl: string | null;
+  registeredAt: Date;
+  registeredBy: string | null;
+  reservationId: string | null;
+  rentalId: string | null;
+  clientName: string;
+  vehiclePlate: string | null;
+}
+
+export interface ListPaymentMovementsFilters {
+  source?: PaymentMovementSource;
+  limit: number;
+  offset: number;
+}
+
+export abstract class PaymentMovementRepositoryPort {
+  abstract list(
+    scope: DepositScope,
+    filters: ListPaymentMovementsFilters,
+  ): Promise<{ data: PaymentMovement[]; total: number }>;
+}

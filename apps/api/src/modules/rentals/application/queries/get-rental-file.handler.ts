@@ -972,6 +972,8 @@ export class GetRentalFileHandler {
         deposit: {
           amount: deposit ? roundMoney(Number(deposit.originalAmount)) : null,
           depositedAmount,
+          reservationCreditAmount: deposit ? roundMoney(Number(deposit.reservationCreditAmount ?? 0)) : null,
+          amountCollected: deposit ? roundMoney(Number(deposit.paymentAmount ?? 0)) : null,
           guaranteeAmount,
           status: deposit?.status ?? null,
           paymentMethod: deposit?.paymentMethod ?? null,

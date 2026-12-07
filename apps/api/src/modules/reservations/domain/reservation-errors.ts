@@ -211,8 +211,13 @@ export class PaymentVoucherNotFoundError extends DomainUnprocessableError {
 export class DocumentsNotUploadedError extends DomainUnprocessableError {
   readonly code = 'DOCUMENTS_NOT_UPLOADED';
 
-  constructor() {
-    super('No hay documentos del cliente subidos a la reserva: suba al menos un documento (ID_DOCUMENT u OTHER) antes de marcarlos como completos.');
+  constructor(missing: { type: string; label: string }[] = []) {
+    super(
+      missing.length > 0
+        ? `Faltan documentos del cliente: ${missing.map((m) => m.label).join(', ')}.`
+        : 'Faltan documentos del cliente por subir a la reserva.',
+      { missingDocuments: missing.map((m) => m.type) },
+    );
   }
 }
 

@@ -8,6 +8,8 @@ import {
   InvalidEstimatedDaysError,
 } from '../../domain/inquiry-errors';
 import { UpdateInquiryCommand } from './update-inquiry.command';
+import { QuoteCommand } from './quote.command';
+import { QuoteHandler } from './quote.handler';
 
 /**
  * T11 (Adenda 27-nov): Edición de una consulta existente.
@@ -15,6 +17,12 @@ import { UpdateInquiryCommand } from './update-inquiry.command';
  * datos de contacto y cliente formal en consultas activas (SOLO_PRECIO, REGISTRADA, COTIZADA).
  * Rechaza edición en estados terminales (CONVERTIDA, CERRADA_SIN_CONVERSION, CANCELADA).
  * Valida semáforo de cliente (rechaza ROJO con 422 CUSTOMER_BLOCKED).
+ *
+ * F4 (pruebas Chrome 07-dic): si la consulta ya está COTIZADA y cambian los días, la
+ * cotización vigente queda desfasada (la conversión a reserva/alquiler lee la última
+ * `Quotation`). Se recotiza con el mismo vehículo y plan y las tarifas vigentes de Flota,
+ * generando un nuevo snapshot; si Flota rechaza (no elegible/no disponible) el error se
+ * propaga y la consulta conserva los datos editados.
  */
 @Injectable()
 export class UpdateInquiryHandler {
@@ -22,6 +30,7 @@ export class UpdateInquiryHandler {
     private readonly inquiries: InquiryRepositoryPort,
     private readonly workContext: WorkContextAuthorizationService,
     private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly quoteHandler: QuoteHandler,
   ) {}
 
   async execute(command: UpdateInquiryCommand): Promise<InquiryRecord> {
@@ -98,7 +107,7 @@ export class UpdateInquiryHandler {
       }
     }
 
-    return this.inquiries.update({
+    const updated = await this.inquiries.update({
       id: command.inquiryId,
       expectedVersion: command.expectedVersion,
       organizationId: context.organizationId,
@@ -116,5 +125,30 @@ export class UpdateInquiryHandler {
       contactPhone: command.contactPhone,
       inquiryDetails: command.inquiryDetails,
     });
+
+    return this.requoteIfStale(command, existing.status, updated);
+  }
+
+  private async requoteIfStale(
+    command: UpdateInquiryCommand,
+    previousStatus: InquiryRecord['status'],
+    updated: InquiryRecord,
+  ): Promise<InquiryRecord> {
+    if (previousStatus !== 'COTIZADA' || command.snapshot?.estimatedDays === undefined) return updated;
+    const latest = updated.quotations?.[0];
+    if (!latest || latest.estimatedDays === updated.estimatedDays) return updated;
+    return this.quoteHandler.execute(
+      new QuoteCommand(
+        updated.id,
+        command.firebaseUid,
+        command.companyId,
+        command.branchId,
+        updated.version,
+        latest.vehicleId,
+        updated.destination ?? latest.destination,
+        updated.estimatedDays as number,
+        (latest.plan ?? 'NORMAL') as 'NORMAL' | 'PLUS' | 'LIBRE',
+      ),
+    );
   }
 }

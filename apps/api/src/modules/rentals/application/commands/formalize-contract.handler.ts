@@ -8,11 +8,11 @@ import { TransactionManagerPort } from '../../../../common/application/ports/tra
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import {
-  DestinationAccountNotFoundError,
   DepositNotApplicableWithCompanyDriverError,
   ExternalAgentVerificationRequiredError,
   GuaranteeBelowRequiredError,
   GuaranteePaymentProofRequiredError,
+  RentPaymentProofRequiredError,
   GuaranteeVoucherNotFoundError,
   InvalidRentAmountError,
   RentPaymentRequiredError,
@@ -387,20 +387,6 @@ export class FormalizeContractHandler {
     if (missing.length > 0) {
       throw new GuaranteePaymentProofRequiredError(missing);
     }
-    if (input.method === 'TRANSFERENCIA' || input.method === 'DEPOSITO') {
-      if (!input.destinationBankAccountId) {
-        throw new BadRequestException({
-          code: 'DESTINATION_BANK_ACCOUNT_REQUIRED',
-          detail: 'Para transferencias o depósitos debe indicar la cuenta bancaria destino de la empresa.',
-        });
-      }
-      const account = await this.rentals.findCompanyBankAccountById(input.destinationBankAccountId, command.companyId, tx);
-      if (!account || !account.active) {
-        throw new DestinationAccountNotFoundError();
-      }
-      input.destinationBankName = account.bankName;
-      input.destinationAccountNumber = account.accountNumber;
-    }
     if (input.payerIsExternalAgent && (!input.externalAgentVerified || !input.payerDocumentNumber?.trim())) {
       throw new ExternalAgentVerificationRequiredError();
     }
@@ -419,9 +405,6 @@ export class FormalizeContractHandler {
       payerIsExternalAgent: input.payerIsExternalAgent,
       externalAgentVerifiedBy: input.payerIsExternalAgent ? command.firebaseUid : undefined,
       voucherDocumentId: input.voucherDocumentId,
-      destinationBankAccountId: input.destinationBankAccountId,
-      destinationBankName: input.destinationBankName,
-      destinationAccountNumber: input.destinationAccountNumber,
       registeredBy: command.firebaseUid,
     };
   }
@@ -447,25 +430,16 @@ export class FormalizeContractHandler {
         detail: 'El monto de pago de alquiler debe ser mayor a cero.',
       });
     }
-    if (input.method === 'TRANSFERENCIA' || input.method === 'DEPOSITO') {
-      if (!input.destinationBankAccountId) {
-        throw new BadRequestException({
-          code: 'DESTINATION_BANK_ACCOUNT_REQUIRED',
-          detail: 'Para transferencias o depósitos de alquiler debe indicar la cuenta bancaria destino de la empresa.',
-        });
-      }
-      const account = await this.rentals.findCompanyBankAccountById(input.destinationBankAccountId, command.companyId, tx);
-      if (!account || !account.active) {
-        throw new DestinationAccountNotFoundError();
-      }
-      input.destinationBankName = account.bankName;
-      input.destinationAccountNumber = account.accountNumber;
+    // Voucher obligatorio en todo pago de alquiler (cualquier medio); lo demas lo verifica el negocio a mano.
+    const missingProof: string[] = [];
+    if (input.method !== 'EFECTIVO' && !input.operationNumber?.trim()) missingProof.push('operationNumber');
+    if (!input.voucherDocumentId) missingProof.push('voucherDocumentId');
+    if (missingProof.length > 0) {
+      throw new RentPaymentProofRequiredError(missingProof);
     }
-    if (input.voucherDocumentId) {
-      const voucher = await this.rentals.findRentalDocumentById(input.voucherDocumentId, command.id, tx);
-      if (!voucher || voucher.documentType !== 'PAYMENT_VOUCHER') {
-        throw new GuaranteeVoucherNotFoundError();
-      }
+    const voucher = await this.rentals.findRentalDocumentById(input.voucherDocumentId as string, command.id, tx);
+    if (!voucher || voucher.documentType !== 'PAYMENT_VOUCHER') {
+      throw new GuaranteeVoucherNotFoundError();
     }
     return {
       amount: input.amount,
@@ -474,9 +448,6 @@ export class FormalizeContractHandler {
       operationNumber: input.operationNumber,
       payerName: input.payerName,
       payerDocumentNumber: input.payerDocumentNumber,
-      destinationBankAccountId: input.destinationBankAccountId,
-      destinationBankName: input.destinationBankName,
-      destinationAccountNumber: input.destinationAccountNumber,
       voucherDocumentId: input.voucherDocumentId,
       registeredBy: command.firebaseUid,
     };

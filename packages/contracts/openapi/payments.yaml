@@ -202,6 +202,46 @@ paths:
         '403': { description: Permiso PAYMENT.READ_LIST requerido }
         '500': { description: Error interno del servidor }
 
+  /payments/movements:
+    get:
+      operationId: listPaymentMovements
+      summary: Pagos recibidos de reserva, garantía y alquiler (Finanzas)
+      description: >
+        Requiere permiso PAYMENT.READ_LIST. Lista de más reciente a más antiguo los pagos que el personal registró en
+        la reserva (monto de reserva), en la formalización del contrato (cobro de la garantía y pago del alquiler),
+        con medio, nº de operación, pagador y URL del voucher. El sistema solo guarda estos datos y el voucher: no hay
+        cuenta destino, la cuenta a la que entró el dinero la decide el negocio.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: source, in: query, required: false, schema: { type: string, enum: [RESERVATION, GUARANTEE, RENT] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: Pagos recibidos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PaymentMovement' }
+                  meta:
+                    type: object
+                    required: [total, limit, offset]
+                    properties:
+                      total: { type: integer }
+                      limit: { type: integer }
+                      offset: { type: integer }
+        '400': { description: Parámetros inválidos }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso PAYMENT.READ_LIST requerido }
+        '500': { description: Error interno del servidor }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -210,6 +250,26 @@ components:
       bearerFormat: Firebase ID Token
 
   schemas:
+    PaymentMovement:
+      type: object
+      required: [id, source, amount, currency, registeredAt, clientName]
+      properties:
+        id: { type: string, format: uuid, description: Id del registro de origen (reserva, garantía o pago de alquiler) }
+        source: { type: string, enum: [RESERVATION, GUARANTEE, RENT] }
+        amount: { type: number }
+        currency: { type: string, example: PEN }
+        method: { type: string, nullable: true }
+        operationNumber: { type: string, nullable: true }
+        payerName: { type: string, nullable: true }
+        payerDocumentNumber: { type: string, nullable: true }
+        voucherUrl: { type: string, nullable: true, description: URL del voucher subido }
+        registeredAt: { type: string, format: date-time }
+        registeredBy: { type: string, nullable: true }
+        reservationId: { type: string, format: uuid, nullable: true }
+        rentalId: { type: string, format: uuid, nullable: true }
+        clientName: { type: string }
+        vehiclePlate: { type: string, nullable: true }
+
     DepositStatus:
       type: string
       enum: [HELD, RETURNED, RETAINED, PARTIALLY_RETAINED]

@@ -475,6 +475,15 @@ export class GuaranteePaymentProofRequiredError extends DomainUnprocessableError
   }
 }
 
+/** Pago de alquiler: el sistema solo guarda el pago y exige el voucher subido (la cuenta destino la decide el negocio). */
+export class RentPaymentProofRequiredError extends DomainUnprocessableError {
+  readonly code = 'PAYMENT_PROOF_REQUIRED';
+
+  constructor(missing: string[]) {
+    super(`Falta el comprobante del pago del alquiler: ${missing.join(', ')}.`, { missing });
+  }
+}
+
 /** BR-ALQ-011: pagos hechos por un agente externo requieren verificacion adicional. */
 export class ExternalAgentVerificationRequiredError extends DomainUnprocessableError {
   readonly code = 'EXTERNAL_AGENT_VERIFICATION_REQUIRED';
@@ -615,14 +624,6 @@ export class EvidenceVideoTooShortError extends DomainUnprocessableError {
       `El video del checklist debe durar al menos ${minSeconds} segundos (5 minutos); se recibió ${durationSeconds} s.`,
       { durationSeconds, minSeconds },
     );
-  }
-}
-
-export class DestinationAccountNotFoundError extends DomainNotFoundError {
-  readonly code = 'DESTINATION_ACCOUNT_NOT_FOUND';
-
-  constructor() {
-    super('La cuenta bancaria destino no existe o no pertenece a la empresa operativa.');
   }
 }
 
