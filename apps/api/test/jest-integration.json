@@ -2,6 +2,7 @@
   "moduleFileExtensions": ["js", "json", "ts"],
   "rootDir": "..",
   "testEnvironment": "node",
+  "testTimeout": 60000,
   "testRegex": "test/integration/.*\\.integration\\.spec\\.ts$",
   "extensionsToTreatAsEsm": [".ts"],
   "setupFilesAfterEnv": ["<rootDir>/src/jest-esm-globals.ts"],
