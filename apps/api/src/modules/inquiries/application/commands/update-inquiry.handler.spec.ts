@@ -27,6 +27,8 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
     assertAllowed: jest.fn().mockResolvedValue(undefined),
   } as any;
 
+  const quoteHandler = { execute: jest.fn() } as any;
+
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -55,7 +57,7 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
       update: jest.fn().mockResolvedValue(updatedRecord),
     } as any;
 
-    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth);
+    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
     const command = new UpdateInquiryCommand(
       'inq-1',
       UID,
@@ -99,7 +101,7 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
       update: jest.fn().mockResolvedValue({ ...existingInquiry, contactName: 'Carlos Gomez', version: 2 }),
     } as any;
 
-    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth);
+    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
     const command = new UpdateInquiryCommand(
       'inq-quick-1',
       UID,
@@ -124,7 +126,7 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
       }),
     } as any;
 
-    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth);
+    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
     const command = new UpdateInquiryCommand('inq-converted-1', UID, COMPANY, BRANCH);
 
     await expect(handler.execute(command)).rejects.toBeInstanceOf(InquiryNotTransitionableError);
@@ -135,7 +137,7 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
       findById: jest.fn().mockResolvedValue(null),
     } as any;
 
-    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth);
+    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
     const command = new UpdateInquiryCommand('inq-non-existent', UID, COMPANY, BRANCH);
 
     await expect(handler.execute(command)).rejects.toMatchObject({
@@ -145,7 +147,7 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
 
   it('rechaza si se pasa estimatedDays inválido (menor o igual a cero o no entero)', async () => {
     const inquiries = { findById: jest.fn() } as any;
-    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth);
+    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
 
     const command = new UpdateInquiryCommand(
       'inq-1',
@@ -161,7 +163,7 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
 
   it('rechaza si se pasa destination vacío', async () => {
     const inquiries = { findById: jest.fn() } as any;
-    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth);
+    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
 
     const command = new UpdateInquiryCommand(
       'inq-1',
@@ -197,7 +199,7 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
       }),
     } as any;
 
-    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth);
+    const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
     const command = new UpdateInquiryCommand(
       'inq-1',
       UID,
@@ -243,7 +245,7 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
         }),
       } as any;
 
-      const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth);
+      const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
       await handler.execute(
         new UpdateInquiryCommand(
           'inq-1',
@@ -275,7 +277,7 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
 
     it('rechaza destination=null (400 DESTINATION_REQUIRED) y estimatedDays=null (InvalidEstimatedDaysError) en handler', async () => {
       const inquiries = { findById: jest.fn() } as any;
-      const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth);
+      const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
 
       await expect(
         handler.execute(
@@ -311,6 +313,61 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
       const errors = await validate(invalidNulls);
       const props = errors.map((e) => e.property).sort();
       expect(props).toEqual(['destination', 'estimatedDays']);
+    });
+  });
+  describe('F4 - recotizacion al cambiar dias', () => {
+    const base = {
+      id: 'inq-q',
+      organizationId: ORG,
+      operatingCompanyId: COMPANY,
+      branchId: BRANCH,
+      destination: 'Ica',
+      version: 3,
+    };
+    const quotation = { id: 'q1', vehicleId: 'veh-1', destination: 'Ica', estimatedDays: 2, plan: 'PLUS' };
+
+    it('COTIZADA con dias nuevos -> recotiza con el mismo vehiculo y plan sobre la version nueva', async () => {
+      const existing = { ...base, status: 'COTIZADA', estimatedDays: 2, quotations: [quotation] };
+      const updated = { ...base, status: 'COTIZADA', estimatedDays: 5, version: 4, quotations: [quotation] };
+      const requoted = { ...updated, version: 5, quotations: [{ ...quotation, id: 'q2', estimatedDays: 5 }] };
+      const inquiries = {
+        findById: jest.fn().mockResolvedValue(existing),
+        update: jest.fn().mockResolvedValue(updated),
+      } as any;
+      quoteHandler.execute.mockResolvedValue(requoted);
+
+      const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
+      const result = await handler.execute(
+        new UpdateInquiryCommand('inq-q', UID, COMPANY, BRANCH, 3, { estimatedDays: 5 }, 'WHATSAPP'),
+      );
+
+      expect(result).toBe(requoted);
+      const cmd = quoteHandler.execute.mock.calls[0][0];
+      expect(cmd).toMatchObject({
+        id: 'inq-q',
+        expectedVersion: 4,
+        vehicleId: 'veh-1',
+        destination: 'Ica',
+        estimatedDays: 5,
+        plan: 'PLUS',
+      });
+    });
+
+    it('REGISTRADA (sin cotizacion) o sin cambio de dias -> no recotiza', async () => {
+      const existing = { ...base, status: 'REGISTRADA', estimatedDays: 2, quotations: [] };
+      const inquiries = {
+        findById: jest.fn().mockResolvedValue(existing),
+        update: jest.fn().mockResolvedValue({ ...existing, estimatedDays: 4, version: 4 }),
+      } as any;
+      const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
+      await handler.execute(new UpdateInquiryCommand('inq-q', UID, COMPANY, BRANCH, 3, { estimatedDays: 4 }, 'WHATSAPP'));
+
+      const cotizada = { ...existing, status: 'COTIZADA', quotations: [quotation] };
+      inquiries.findById.mockResolvedValue(cotizada);
+      inquiries.update.mockResolvedValue({ ...cotizada, version: 4 });
+      await handler.execute(new UpdateInquiryCommand('inq-q', UID, COMPANY, BRANCH, 3, { destination: 'Nazca' }, 'WHATSAPP'));
+
+      expect(quoteHandler.execute).not.toHaveBeenCalled();
     });
   });
 });
