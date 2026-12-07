@@ -9,6 +9,8 @@ export type ReservationDocumentContentType =
 export type ReservationDocumentType =
   | 'PAYMENT_VOUCHER'
   | 'ID_DOCUMENT'
+  | 'LICENSE'
+  | 'PROOF_OF_ADDRESS'
   | 'VIDEO_360'
   | 'SIGNED_ACCEPTANCE'
   | 'OTHER';

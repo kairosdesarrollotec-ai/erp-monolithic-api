@@ -112,6 +112,8 @@ export interface ReservationCustomerRecord {
   operatingCompanyId: string;
   /** Semaforo de riesgo del cliente (NORMAL | AMBAR | ROJO). ROJO bloquea (CUSTOMER_BLOCKED). */
   status?: string;
+  /** PERUANO | EXTRANJERO; define el set de documentos obligatorios (F6). */
+  nationality?: string | null;
 }
 
 export interface ReservationVehicleRecord {

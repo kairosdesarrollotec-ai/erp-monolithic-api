@@ -4,10 +4,11 @@ import { WorkContextAuthorizationService } from '../../../users/application/serv
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { ReservationDocumentRepositoryPort } from '../ports/reservation-document-repository.port';
 import { DocumentsNotUploadedError, ReservationStateConflictError } from '../../domain/reservation-errors';
+import { missingReservationDocuments } from '../../domain/reservation-required-documents';
 import { RegisterDocumentsCommand } from './register-documents.command';
 
 /**
- * RES-P10 - solo marca documents_completed_at (exige >= 1 documento subido, 422 DOCUMENTS_NOT_UPLOADED). Nunca crea un
+ * RES-P10 - solo marca documents_completed_at (exige los documentos obligatorios del cliente segun su nacionalidad, 422 DOCUMENTS_NOT_UPLOADED con la lista de faltantes). Nunca crea un
  * vehicle_commitment por si solo (BR-RES-009, DR-RES-002).
  *
  * Ver RegisterPaymentHandler para el detalle de los hallazgos de PR#6
@@ -45,10 +46,15 @@ export class RegisterDocumentsHandler {
       throw new ReservationStateConflictError('registrar los documentos de', existing.status);
     }
 
-    // Russbel 22-oct-2026 (P2): marcar documentos completos exige documentos REALMENTE subidos (distintos del
-    // comprobante de pago). Antes la marca se aceptaba sin ningun archivo.
-    if ((await this.documents.countCustomerDocuments(command.id)) === 0) {
-      throw new DocumentsNotUploadedError();
+    // Russbel 22-oct-2026 (P2) + F6 (07-dic): marcar documentos completos exige los documentos obligatorios del
+    // tipo de cliente REALMENTE subidos (distintos del comprobante de pago); con uno solo no alcanza.
+    const [customer, uploaded] = await Promise.all([
+      this.reservations.findCustomerById(existing.customerId),
+      this.documents.list(command.id, context.organizationId),
+    ]);
+    const missing = missingReservationDocuments(customer?.nationality, uploaded.map((d) => d.documentType));
+    if (missing.length > 0) {
+      throw new DocumentsNotUploadedError(missing);
     }
 
     return this.reservations.registerDocuments(command.id, scope, command.expectedVersion);

@@ -4,6 +4,8 @@ import { ReservationDocumentType } from '../../../application/ports/reservation-
 const DOCUMENT_TYPES: ReservationDocumentType[] = [
   'PAYMENT_VOUCHER',
   'ID_DOCUMENT',
+  'LICENSE',
+  'PROOF_OF_ADDRESS',
   'VIDEO_360',
   'SIGNED_ACCEPTANCE',
   'OTHER',
