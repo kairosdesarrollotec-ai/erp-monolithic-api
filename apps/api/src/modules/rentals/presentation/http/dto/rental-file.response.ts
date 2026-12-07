@@ -206,6 +206,10 @@ export interface RentalFileResponse {
     deposit: {
       amount: number | null;
       depositedAmount: number | null;
+      /** Parte de la garantia cubierta por el monto de la reserva (0 en alquiler directo). */
+      reservationCreditAmount: number | null;
+      /** Lo cobrado al formalizar por la garantia (la diferencia); 0 si la reserva la cubrio toda. */
+      amountCollected: number | null;
       guaranteeAmount?: number | null;
       status: string | null;
       paymentMethod: string | null;

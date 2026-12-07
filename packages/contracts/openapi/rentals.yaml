@@ -2632,6 +2632,16 @@ components:
                   format: float
                   nullable: true
                   description: Monto efectivamente depositado y validado (reservationCreditAmount + paymentAmount).
+                reservationCreditAmount:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Parte de la garantía cubierta por el monto de la reserva (0 en alquiler directo).
+                amountCollected:
+                  type: number
+                  format: float
+                  nullable: true
+                  description: Lo cobrado al formalizar por la garantía (la diferencia); 0 si la reserva la cubrió toda.
                 guaranteeAmount:
                   type: number
                   format: float

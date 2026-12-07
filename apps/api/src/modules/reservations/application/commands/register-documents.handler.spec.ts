@@ -93,6 +93,13 @@ describe('RegisterDocumentsHandler', () => {
     ).rejects.toBeInstanceOf(DocumentsNotUploadedError);
   });
 
+  it('F6: acepta los tipos granulares del front (DRIVER_LICENSE, UTILITY_BILL, PASSPORT) como cumplimiento de cada requisito', async () => {
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(buildRecord(), false, 'FRONT_OFFICE', ['PASSPORT', 'DRIVER_LICENSE', 'LODGING_PROOF'], 'EXTRANJERO');
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
+    await handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1));
+    expect(reservations.registerDocuments).toHaveBeenCalled();
+  });
+
   it('F6: cliente extranjero pide constancia de hospedaje en lugar de recibo', async () => {
     const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(buildRecord(), false, 'FRONT_OFFICE', ['ID_DOCUMENT', 'LICENSE'], 'EXTRANJERO');
     const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);

@@ -23,10 +23,30 @@ export function requiredReservationDocuments(nationality: string | null | undefi
   ];
 }
 
+/**
+ * El front sube tipos granulares (BR-RES-009: pasaporte, carne de extranjeria, recibo, constancia de hospedaje...);
+ * cada uno cuenta para su requisito. Los tipos del expediente de alquiler (ID_DOCUMENT, LICENSE, PROOF_OF_ADDRESS)
+ * siguen siendo validos.
+ */
+const REQUIREMENT_BY_UPLOADED_TYPE: Readonly<Record<string, ReservationCustomerDocumentType>> = {
+  ID_DOCUMENT: 'ID_DOCUMENT',
+  PASSPORT: 'ID_DOCUMENT',
+  FOREIGNER_CARD: 'ID_DOCUMENT',
+  LICENSE: 'LICENSE',
+  DRIVER_LICENSE: 'LICENSE',
+  PROOF_OF_ADDRESS: 'PROOF_OF_ADDRESS',
+  UTILITY_BILL: 'PROOF_OF_ADDRESS',
+  LODGING_PROOF: 'PROOF_OF_ADDRESS',
+};
+
 export function missingReservationDocuments(
   nationality: string | null | undefined,
   uploadedTypes: Iterable<string>,
 ): RequiredReservationDocument[] {
-  const uploaded = new Set(uploadedTypes);
+  const uploaded = new Set<string>();
+  for (const t of uploadedTypes) {
+    const requirement = REQUIREMENT_BY_UPLOADED_TYPE[t];
+    if (requirement) uploaded.add(requirement);
+  }
   return requiredReservationDocuments(nationality).filter((doc) => !uploaded.has(doc.type));
 }
