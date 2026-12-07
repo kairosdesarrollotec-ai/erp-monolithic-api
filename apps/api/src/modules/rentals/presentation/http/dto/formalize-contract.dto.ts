@@ -99,11 +99,6 @@ export class FormalizeContractDto {
   @Type(() => RentPaymentDto)
   rentPayment!: RentPaymentDto;
 
-  /** TAREA 4 (Ola 2): Destino del crédito de reserva ('GUARANTEE' | 'RENT'). */
-  @IsOptional()
-  @IsIn(['GUARANTEE', 'RENT'])
-  reservationCreditTarget?: 'GUARANTEE' | 'RENT';
-
   /**
    * BR-DOC-003: titular natural/juridica. Junto con `withCompanyDriver` elige la
    * plantilla de contrato; si se omiten, se usa la plantilla generica.

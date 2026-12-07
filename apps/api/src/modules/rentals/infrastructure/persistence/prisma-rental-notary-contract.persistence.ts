@@ -180,12 +180,5 @@ export class PrismaRentalNotaryContractPersistence {
         },
       });
     }
-
-    if (input.reservationCreditTarget) {
-      await client.rental.update({
-        where: { id: input.rentalId },
-        data: { reservationCreditTarget: input.reservationCreditTarget },
-      });
-    }
   }
 }

@@ -179,7 +179,6 @@ export interface RentalRecord {
   deposit?: RentalDepositRecord | null;
   /** TAREA 4 (Ola 2): Pagos de alquiler independientes de la garantía. */
   payments?: RentalPaymentRecord[];
-  reservationCreditTarget?: 'GUARANTEE' | 'RENT' | null;
   /** T9 (Ola 2): Banderas de revalidación cuando se re-guardan pasos previos con cambios críticos. */
   validationRequiresRecheck?: boolean;
   notaryRequiresRecheck?: boolean;
@@ -318,7 +317,6 @@ export interface FormalizeContractInput {
   payment?: FormalizeContractPaymentInput;
   /** TAREA 4 (Ola 2): Pago independiente del alquiler. */
   rentPayment?: FormalizeContractRentPaymentInput;
-  reservationCreditTarget?: 'GUARANTEE' | 'RENT';
 }
 
 export interface FormalizeContractPaymentInput {

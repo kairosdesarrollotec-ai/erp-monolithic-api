@@ -1619,7 +1619,9 @@ components:
       type: object
       required: [companyId, branchId, documentRef, fingerprintTaken, rentPayment]
       description: >
-        Con conductor de la empresa (`withCompanyDriver=true`) no hay garantía (DEC-ALQ-COMPANY-DRIVER-004). En el resto,
+        DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026): la reserva es siempre anticipo íntegro de la garantía y solo se cobra
+        la diferencia (`depositAmount` menos el crédito de reserva); nunca se descuenta del alquiler salvo con conductor de
+        la empresa (`withCompanyDriver=true`, sin garantía, DEC-ALQ-COMPANY-DRIVER-004). En el resto,
         `depositAmount`/`depositCurrency` son opcionales si Flota define la garantía del vehículo (el servidor usa la exigida,
         x2 con DOUBLE_DEPOSIT); si se envían no pueden ser menores; si Flota no la define son obligatorios (400). Si hay
         diferencia a cobrar, `payment` es obligatorio (DEC-ALQ-PAYPROOF-001).
@@ -1639,7 +1641,6 @@ components:
         payment: { $ref: '#/components/schemas/GuaranteePaymentRequest' }
         guaranteePayment: { $ref: '#/components/schemas/GuaranteePaymentRequest' }
         rentPayment: { $ref: '#/components/schemas/RentPaymentRequest' }
-        reservationCreditTarget: { type: string, enum: [GUARANTEE, RENT], default: GUARANTEE }
         holderType: { $ref: '#/components/schemas/ContractHolderType' }
         withCompanyDriver:
           type: boolean
