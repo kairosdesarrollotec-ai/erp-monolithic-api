@@ -27,7 +27,7 @@ export class GuaranteePaymentDto {
   /** Id del documento PAYMENT_VOUCHER ya subido al alquiler (POST /rentals/{id}/documents). */
   @IsOptional() @IsUUID() voucherDocumentId?: string;
 
-  /** TAREA 4 (Ola 2): Cuenta bancaria destino de la empresa para transferencias/depósitos. */
+  /** @deprecated 7-dic-2026: el sistema no registra ni elige cuentas; se acepta por compatibilidad y se ignora. */
   @IsOptional() @IsUUID() destinationBankAccountId?: string;
   @IsOptional() @IsString() @MaxLength(60) destinationBankName?: string;
   @IsOptional() @IsString() @MaxLength(40) destinationAccountNumber?: string;
@@ -47,6 +47,7 @@ export class RentPaymentDto {
 
   @IsOptional() @IsString() @MaxLength(30) payerDocumentNumber?: string;
 
+  /** @deprecated 7-dic-2026: el sistema no registra ni elige cuentas; se acepta por compatibilidad y se ignora. */
   @IsOptional() @IsUUID() destinationBankAccountId?: string;
   @IsOptional() @IsString() @MaxLength(60) destinationBankName?: string;
   @IsOptional() @IsString() @MaxLength(40) destinationAccountNumber?: string;

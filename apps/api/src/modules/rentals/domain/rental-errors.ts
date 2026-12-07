@@ -618,14 +618,6 @@ export class EvidenceVideoTooShortError extends DomainUnprocessableError {
   }
 }
 
-export class DestinationAccountNotFoundError extends DomainNotFoundError {
-  readonly code = 'DESTINATION_ACCOUNT_NOT_FOUND';
-
-  constructor() {
-    super('La cuenta bancaria destino no existe o no pertenece a la empresa operativa.');
-  }
-}
-
 export class InvalidRentAmountError extends DomainUnprocessableError {
   readonly code = 'INVALID_RENT_AMOUNT';
 

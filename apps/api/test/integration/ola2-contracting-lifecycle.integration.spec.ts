@@ -46,8 +46,7 @@ import { ContractTemplateResolver } from '../../src/modules/rentals/application/
 import {
   InvalidRentAmountError,
   RentPaymentRequiredError,
-  DestinationAccountNotFoundError,
-  RentalAlreadyActiveError,
+    RentalAlreadyActiveError,
   EvidenceVideoLimitReachedError,
   ReservationStartDatePassedError,
   RentalStateConflictError,
@@ -75,7 +74,6 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
   const branch = randomUUID();
   const customer = randomUUID();
   const vehicle = randomUUID();
-  let validBankAccountId: string;
 
   const UID = 'uid-it-ola2';
 
@@ -313,18 +311,6 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
         updatedBy: 'seed-ola2',
       },
     });
-
-    const bankAccount = await prisma.companyBankAccount.create({
-      data: {
-        organizationId: org,
-        operatingCompanyId: company,
-        bankName: 'BCP',
-        accountNumber: '191-12345678-0-01',
-        currency: 'PEN',
-        active: true,
-      },
-    });
-    validBankAccountId = bankAccount.id;
   }, 60000);
 
   afterAll(async () => {
@@ -419,52 +405,6 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
       ).rejects.toThrow(InvalidRentAmountError);
     });
 
-    it('valida cuenta bancaria destino en transferencia y rechaza si no existe (404 DESTINATION_ACCOUNT_NOT_FOUND)', async () => {
-      const ps = buildPrismaService();
-      const rentalRepo = buildRentalRepository();
-      const rental = await createRentalUpToContracting();
-
-      const formalizeHandler = new FormalizeContractHandler(
-        rentalRepo,
-        new ContractTemplateResolver(new PrismaTemplateRepository(ps)),
-        buildWorkContext('FRONT_OFFICE'),
-        buildMatrixAuth(),
-        new PrismaTransactionManager(ps),
-        buildAudit(),
-        new PrismaOutboxEventRepository(ps),
-      );
-
-      await expect(
-        formalizeHandler.execute(
-          new FormalizeContractCommand(
-            rental.id,
-            UID,
-            company,
-            branch,
-            rental.version,
-            'doc-ref-3',
-            '500.00',
-            'PEN',
-            undefined,
-            undefined,
-            {
-              method: 'EFECTIVO',
-              operationNumber: 'REC-IT-003',
-              payerName: 'Cliente IT',
-              payerIsExternalAgent: false,
-              externalAgentVerified: false,
-            },
-            false,
-            {
-              method: 'TRANSFERENCIA',
-              amount: '500.00',
-              destinationBankAccountId: randomUUID(), // cuenta inexistente
-            },
-          ),
-        ),
-      ).rejects.toThrow(DestinationAccountNotFoundError);
-    });
-
     it('formaliza exitosamente con garantía y alquiler completos pasando a PENDING_DELIVERY', async () => {
       const ps = buildPrismaService();
       const rentalRepo = buildRentalRepository();
@@ -503,7 +443,6 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
           {
             method: 'TRANSFERENCIA',
             amount: '500.00',
-            destinationBankAccountId: validBankAccountId,
             operationNumber: 'OP-123456',
           },
         ),
