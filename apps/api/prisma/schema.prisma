@@ -582,7 +582,9 @@ model Vehicle {
   rateLibre          Decimal? @map("rate_libre") @db.Decimal(10, 2)
   /// Monto de penalidad por linea faltante de combustible (PEN) segun tarifario VR.01 (editable en Flota).
   fuelPenaltyPerLine Decimal? @map("fuel_penalty_per_line") @db.Decimal(10, 2)
-  /// P1 (27-nov-2026): Capacidad de líneas de combustible del tablero (nullable mientras se cargan las 9 fotos).
+  /// 2026-12-04: Máximo de líneas del medidor de combustible del vehículo (entero 1..64). Obligatorio al crear; NULL en legados sin lecturas RNC.
+  fuelMaxLines       Int?     @map("fuel_max_lines")
+  /// P1 (27-nov-2026, deprecado en favor de fuel_max_lines): Capacidad de líneas de combustible del tablero.
   fuelLevelLinesCapacity Int? @map("fuel_level_lines_capacity")
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @default(now()) @updatedAt @map("updated_at")
@@ -850,6 +852,8 @@ model Reservation {
   paymentVoucherDocumentId  String?   @map("payment_voucher_document_id") @db.Uuid
   paymentRegisteredBy       String?   @map("payment_registered_by")
   confirmedAt           DateTime?         @map("confirmed_at")
+  /// 2026-12-04: Fecha/hora en que venció el bloqueo temporal (hold) de la reserva en borrador.
+  holdExpiredAt         DateTime?         @map("hold_expired_at")
   createdAt             DateTime          @default(now()) @map("created_at")
   createdBy             String            @map("created_by")
   createdByName         String?           @map("created_by_name") @db.VarChar(200)

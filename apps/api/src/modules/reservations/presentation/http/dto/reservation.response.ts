@@ -94,6 +94,8 @@ export interface ReservationResponse {
   holdChannel: ReservationHoldChannel | null;
   /** R5: motivo por el cual el bloqueo temporal ya no está vigente (PAYMENT_REGISTERED | EXPIRED | CONFIRMED; null si sigue activo o fue cancelada). */
   holdReleasedReason?: ReservationHoldReleasedReason | null;
+  /** 2026-12-04: fecha/hora ISO UTC en que venció el bloqueo temporal (null si sigue vigente o no venció). */
+  holdExpiredAt?: string | null;
   /** R5: tope máximo absoluto (ISO UTC) hasta el cual se puede ampliar el bloqueo vigente (null si no hay bloqueo vigente). */
   holdMaxExpiresAt?: string | null;
   /** R5: cantidad de ampliaciones usadas en el bloqueo vigente (null si no hay bloqueo vigente). */

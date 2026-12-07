@@ -250,6 +250,7 @@ export function toRentalRecord(row: RentalWithRelations): RentalRecord {
     customerCountryEntryDate: row.customer.countryEntryDate ?? null,
     vehiclePassengerCapacity: row.vehicle.passengerCapacity ?? null,
     vehicleFuelPrice: row.vehicle.fuelPrice != null ? Number(row.vehicle.fuelPrice) : null,
+    vehicleFuelMaxLines: (row.vehicle as { fuelMaxLines?: number | null }).fuelMaxLines ?? null,
     planCode: row.planCode,
     status: row.status as RentalStatus,
     startAt: row.startAt,

@@ -54,6 +54,67 @@ export function isVehicleCommitmentExclusionViolation(error: unknown): boolean {
   );
 }
 
+interface ExpiredHoldRow {
+  id: string;
+  organizationId?: string;
+  reservationId?: string;
+  vehicleId?: string;
+  channel?: string;
+  expiresAt?: Date;
+}
+
+/**
+ * 2026-12-04: elimina bloqueos vencidos, persiste `hold_expired_at` en cada reserva afectada
+ * y registra `RESERVATION_HOLD_EXPIRED` en `audit_events` de forma idempotente (sin duplicados).
+ */
+async function finalizeExpiredHolds(
+  client: Prisma.TransactionClient | PrismaService,
+  expiredHolds: ExpiredHoldRow[],
+  now: Date,
+): Promise<number> {
+  if (expiredHolds.length === 0) return 0;
+  const ids = expiredHolds.map((row) => row.id);
+  const deleted = await client.reservationVehicleHold.deleteMany({
+    where: { id: { in: ids } },
+  });
+
+  for (const hold of expiredHolds) {
+    if (!hold.reservationId || !hold.expiresAt) continue;
+    let shouldAudit = true;
+    if (typeof client.reservation?.updateMany === 'function') {
+      const updated = await client.reservation.updateMany({
+        where: {
+          id: hold.reservationId,
+          status: 'DRAFT',
+          paymentValidatedAt: null,
+          holdExpiredAt: null,
+        },
+        data: { holdExpiredAt: hold.expiresAt },
+      });
+      shouldAudit = updated.count > 0;
+    }
+    if (shouldAudit && hold.organizationId && typeof client.auditEvent?.create === 'function') {
+      await client.auditEvent.create({
+        data: {
+          organizationId: hold.organizationId,
+          actorUserId: null,
+          entityType: 'reservation',
+          entityId: hold.reservationId,
+          action: 'RESERVATION_HOLD_EXPIRED',
+          changes: {
+            vehicleId: hold.vehicleId ?? null,
+            holdChannel: hold.channel ?? null,
+            holdExpiredAt: hold.expiresAt.toISOString(),
+            detectedAt: now.toISOString(),
+            reason: 'HOLD_EXPIRED',
+          },
+        },
+      });
+    }
+  }
+  return deleted.count;
+}
+
 @Injectable()
 export class PrismaReservationRepository implements ReservationRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
@@ -183,12 +244,17 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
             endsAt: { gt: input.startAt },
             expiresAt: { lte: now },
           },
-          select: { id: true },
+          select: {
+            id: true,
+            organizationId: true,
+            reservationId: true,
+            vehicleId: true,
+            channel: true,
+            expiresAt: true,
+          },
         });
         if (expired.length > 0) {
-          await client.reservationVehicleHold.deleteMany({
-            where: { id: { in: expired.map((row) => row.id) } },
-          });
+          await finalizeExpiredHolds(client, expired, now);
         }
       }
       const hold = await client.reservationVehicleHold.create({
@@ -372,19 +438,24 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
             },
           ],
         },
-        select: { id: true, reservationId: true, expiresAt: true },
+        select: {
+          id: true,
+          organizationId: true,
+          reservationId: true,
+          vehicleId: true,
+          channel: true,
+          expiresAt: true,
+        },
       });
-      const expiredIdsToDelete = candidateHolds
-        .filter((h) => h.reservationId !== reservation.id && h.expiresAt.getTime() <= now.getTime())
-        .map((h) => h.id);
+      const expiredHoldsToFinalize = candidateHolds.filter(
+        (h) => h.reservationId !== reservation.id && h.expiresAt.getTime() <= now.getTime(),
+      );
       ownHoldIdsToDelete = candidateHolds
         .filter((h) => h.reservationId === reservation.id)
         .map((h) => h.id);
 
-      if (expiredIdsToDelete.length > 0) {
-        await tx.reservationVehicleHold.deleteMany({
-          where: { id: { in: expiredIdsToDelete } },
-        });
+      if (expiredHoldsToFinalize.length > 0) {
+        await finalizeExpiredHolds(tx, expiredHoldsToFinalize, now);
       }
     }
 
@@ -601,9 +672,61 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
   }
 
   async purgeExpiredHolds(now: Date = new Date()): Promise<number> {
-    const result = await this.prisma.reservationVehicleHold.deleteMany({
-      where: { expiresAt: { lte: now } },
+    if (typeof this.prisma.reservationVehicleHold?.findMany !== 'function') {
+      const result = await this.prisma.reservationVehicleHold.deleteMany({
+        where: { expiresAt: { lte: now } },
+      });
+      return result.count;
+    }
+    const run = async (client: Prisma.TransactionClient | PrismaService): Promise<number> => {
+      const expired = await client.reservationVehicleHold.findMany({
+        where: { expiresAt: { lte: now } },
+        select: {
+          id: true,
+          organizationId: true,
+          reservationId: true,
+          vehicleId: true,
+          channel: true,
+          expiresAt: true,
+        },
+      });
+      return finalizeExpiredHolds(client, expired, now);
+    };
+    if (typeof this.prisma.$transaction === 'function') {
+      return this.prisma.$transaction((tx) => run(tx));
+    }
+    return run(this.prisma);
+  }
+
+  async expireHoldIfDue(id: string, scope: ReservationScope, now: Date = new Date()): Promise<Date | null> {
+    if (typeof this.prisma.reservationVehicleHold?.findUnique !== 'function') {
+      return null;
+    }
+    const hold = await this.prisma.reservationVehicleHold.findUnique({
+      where: { reservationId: id },
+      select: {
+        id: true,
+        organizationId: true,
+        operatingCompanyId: true,
+        reservationId: true,
+        vehicleId: true,
+        channel: true,
+        expiresAt: true,
+      },
     });
-    return result.count;
+    if (
+      !hold ||
+      hold.organizationId !== scope.organizationId ||
+      hold.operatingCompanyId !== scope.operatingCompanyId ||
+      hold.expiresAt.getTime() > now.getTime()
+    ) {
+      return null;
+    }
+    if (typeof this.prisma.$transaction === 'function') {
+      await this.prisma.$transaction((tx) => finalizeExpiredHolds(tx, [hold], now));
+    } else {
+      await finalizeExpiredHolds(this.prisma, [hold], now);
+    }
+    return hold.expiresAt;
   }
 }

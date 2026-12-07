@@ -142,7 +142,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     };
     const prisma = {
       vehicle: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', fuelMaxLines: 16 }),
       },
       $transaction: jest.fn((callback) => callback(txMock)),
     } as any;
@@ -217,7 +217,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     };
     const prisma = {
       vehicle: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', fuelMaxLines: 16 }),
       },
       rentalEvidence: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -261,7 +261,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     };
     const prisma = {
       vehicle: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', fuelMaxLines: 16 }),
       },
       returnEvidence: {
         findMany: jest.fn().mockResolvedValue([{ zone: 'FUEL_LEVEL' }]),
@@ -310,6 +310,137 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     });
     expect(saved.formatType).toBe('FORMATO_06_RNC');
     expect(saved.processType).toBe('RETURN');
+  });
+
+  it('2026-12-04: rechaza RNC con 422 FUEL_MAX_LINES_REQUIRED si el vehículo legado tiene fuelMaxLines = null (no asume 16)', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-legacy', plate: 'QAL-001', fuelMaxLines: null }),
+      },
+    } as any;
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+
+    await expect(
+      handler.execute({
+        firebaseUid: 'uid-1',
+        companyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-legacy',
+        formatType: 'FORMATO_06_RNC',
+        processType: 'RENTAL',
+        processId: 'rent-1',
+        odometerKm: 10000,
+        fuelLevelLines: 8,
+        data: {
+          fuelPhotoUrl: 'https://storage.googleapis.com/b/f.jpg',
+          odometerPhotoUrl: 'https://storage.googleapis.com/b/o.jpg',
+        },
+        performedBy: 'Inspector QA',
+      }),
+    ).rejects.toMatchObject({
+      code: 'FUEL_MAX_LINES_REQUIRED',
+      httpStatus: 422,
+      detail: expect.stringContaining('Flota'),
+    });
+  });
+
+  it('2026-12-04: vehículo con máximo 8 y RNC de 9 líneas (entrega o devolución / data.rnc_nivel_combustible_lineas) -> 422 FUEL_LINES_OUT_OF_RANGE con el máximo en detail', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-8', plate: 'QAB-008', fuelMaxLines: 8 }),
+      },
+    } as any;
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+
+    await expect(
+      handler.execute({
+        firebaseUid: 'uid-1',
+        companyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-8',
+        formatType: 'FORMATO_06_RNC',
+        processType: 'RENTAL',
+        processId: 'rent-1',
+        odometerKm: 20000,
+        fuelLevelLines: 9,
+        data: {
+          rnc_nivel_combustible_lineas: 9,
+          fuelPhotoUrl: 'https://storage.googleapis.com/b/f.jpg',
+          odometerPhotoUrl: 'https://storage.googleapis.com/b/o.jpg',
+        },
+        performedBy: 'Inspector QA',
+      }),
+    ).rejects.toMatchObject({
+      code: 'FUEL_LINES_OUT_OF_RANGE',
+      httpStatus: 422,
+      detail: expect.stringContaining('8'),
+      extra: expect.objectContaining({ fuelMaxLines: 8, fuelLevelLines: 9, retryable: false }),
+    });
+
+    await expect(
+      handler.execute({
+        firebaseUid: 'uid-1',
+        companyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-8',
+        formatType: 'FORMATO_06_RNC',
+        processType: 'RETURN',
+        processId: 'ret-1',
+        odometerKm: 20500,
+        data: {
+          rnc_nivel_combustible_lineas: 9,
+          fuelPhotoUrl: 'https://storage.googleapis.com/b/f.jpg',
+          odometerPhotoUrl: 'https://storage.googleapis.com/b/o.jpg',
+        },
+        performedBy: 'Inspector QA',
+      }),
+    ).rejects.toMatchObject({
+      code: 'FUEL_LINES_OUT_OF_RANGE',
+      httpStatus: 422,
+      detail: expect.stringContaining('8'),
+    });
+  });
+
+  it('2026-12-04 (DECIDIDO): RNC de devolución con kilometraje menor al de entrega -> 422 RETURN_ODOMETER_BELOW_DELIVERY con ambos valores en detail', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const prisma = {
+      vehicle: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'veh-12', plate: 'QAC-012', fuelMaxLines: 12 }),
+      },
+      rentalReturn: {
+        findFirst: jest.fn().mockResolvedValue({ rentalId: 'rent-50' }),
+      },
+      vehicleOperationalRecord: {
+        findFirst: jest.fn().mockResolvedValue({ odometerKm: 45800 }),
+      },
+    } as any;
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+
+    await expect(
+      handler.execute({
+        firebaseUid: 'uid-1',
+        companyId: COMPANY,
+        branchId: BRANCH,
+        vehicleId: 'veh-12',
+        formatType: 'FORMATO_06_RNC',
+        processType: 'RETURN',
+        processId: 'ret-50',
+        odometerKm: 45200,
+        fuelLevelLines: 6,
+        data: {
+          fuelPhotoUrl: 'https://storage.googleapis.com/b/f.jpg',
+          odometerPhotoUrl: 'https://storage.googleapis.com/b/o.jpg',
+        },
+        performedBy: 'Inspector QA',
+      }),
+    ).rejects.toMatchObject({
+      code: 'RETURN_ODOMETER_BELOW_DELIVERY',
+      httpStatus: 422,
+      detail: expect.stringMatching(/45200.*45800/),
+      extra: expect.objectContaining({ returnOdometerKm: 45200, deliveryOdometerKm: 45800, retryable: false }),
+    });
   });
 
   it('records FORMATO_02_FIV with zone observations and FORMATO_08_FCKE with item observations (T5)', async () => {

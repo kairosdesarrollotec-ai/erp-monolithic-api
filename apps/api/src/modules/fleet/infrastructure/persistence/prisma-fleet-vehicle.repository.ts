@@ -28,6 +28,8 @@ function toDomain(row: {
   fuelPrice: Prisma.Decimal | null;
   photoUrl: string | null;
   thirdPathEligible: boolean;
+  fuelMaxLines?: number | null;
+  fuelLevelLinesCapacity?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }): FleetVehicle {
@@ -54,6 +56,8 @@ function toDomain(row: {
     ratePlus: (row as any).ratePlus !== null && (row as any).ratePlus !== undefined ? Number((row as any).ratePlus) : null,
     rateLibre: (row as any).rateLibre !== null && (row as any).rateLibre !== undefined ? Number((row as any).rateLibre) : null,
     fuelPenaltyPerLine: (row as any).fuelPenaltyPerLine !== null && (row as any).fuelPenaltyPerLine !== undefined ? Number((row as any).fuelPenaltyPerLine) : null,
+    fuelMaxLines: row.fuelMaxLines ?? null,
+    fuelLevelLinesCapacity: row.fuelMaxLines ?? row.fuelLevelLinesCapacity ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -92,6 +96,8 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
         ratePlus: input.ratePlus !== undefined && input.ratePlus !== null ? new Prisma.Decimal(input.ratePlus) : undefined,
         rateLibre: input.rateLibre !== undefined && input.rateLibre !== null ? new Prisma.Decimal(input.rateLibre) : undefined,
         fuelPenaltyPerLine: input.fuelPenaltyPerLine !== undefined && input.fuelPenaltyPerLine !== null ? new Prisma.Decimal(input.fuelPenaltyPerLine) : undefined,
+        fuelMaxLines: input.fuelMaxLines !== undefined ? input.fuelMaxLines : undefined,
+        fuelLevelLinesCapacity: input.fuelMaxLines !== undefined ? input.fuelMaxLines : undefined,
       },
     });
 
@@ -244,9 +250,28 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
           input.fuelPenaltyPerLine !== undefined && input.fuelPenaltyPerLine !== null
             ? new Prisma.Decimal(input.fuelPenaltyPerLine)
             : undefined,
+        fuelMaxLines: input.fuelMaxLines !== undefined ? input.fuelMaxLines : undefined,
+        fuelLevelLinesCapacity: input.fuelMaxLines !== undefined ? input.fuelMaxLines : undefined,
       },
     });
 
     return toDomain(row);
+  }
+
+  async findMaxRecordedRncFuelLines(
+    vehicleId: string,
+    scope: { organizationId: string; operatingCompanyId: string },
+  ): Promise<number | null> {
+    const agg = await this.prisma.vehicleOperationalRecord.aggregate({
+      where: {
+        vehicleId,
+        organizationId: scope.organizationId,
+        operatingCompanyId: scope.operatingCompanyId,
+        formatType: 'FORMATO_06_RNC',
+        fuelLevelLines: { not: null },
+      },
+      _max: { fuelLevelLines: true },
+    });
+    return agg._max.fuelLevelLines ?? null;
   }
 }

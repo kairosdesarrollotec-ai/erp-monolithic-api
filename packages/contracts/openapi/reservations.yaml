@@ -882,6 +882,11 @@ components:
           enum: [PAYMENT_REGISTERED, EXPIRED, CONFIRMED]
           nullable: true
           description: 'R5: motivo por el que el bloqueo temporal ya no está vigente (null si el hold sigue activo o si la reserva fue cancelada).'
+        holdExpiredAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: '2026-12-04: fecha/hora ISO UTC en que venció el bloqueo temporal del borrador (null si sigue vigente o no venció). Al vencer también se registra el evento RESERVATION_HOLD_EXPIRED en la línea de tiempo.'
         holdMaxExpiresAt:
           type: string
           format: date-time

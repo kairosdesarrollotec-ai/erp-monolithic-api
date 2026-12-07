@@ -319,6 +319,70 @@ describe('UpdateVehicleHandler', () => {
     });
   });
 
+  describe('2026-12-04: edición de fuelMaxLines con validación de lecturas RNC y auditoría', () => {
+    it('rechaza con 409 FUEL_MAX_LINES_CONFLICT si existen lecturas RNC mayores al nuevo máximo', async () => {
+      const vehicle = buildFleetVehicle({ fuelMaxLines: 16 });
+      const repository = buildFleetVehicleRepository(vehicle);
+      repository.findMaxRecordedRncFuelLines!.mockResolvedValue(14);
+      const { access } = buildFleetAccessService('CAMPO');
+      const handler = new UpdateVehicleHandler(repository, access, buildAudit());
+
+      await expect(
+        handler.execute(
+          new UpdateVehicleCommand(
+            'uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+            undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35, 12,
+          ),
+        ),
+      ).rejects.toMatchObject({
+        code: 'FUEL_MAX_LINES_CONFLICT',
+        httpStatus: 409,
+        detail: expect.stringContaining('14'),
+      });
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('permite editar fuelMaxLines si ninguna lectura RNC queda fuera de rango y audita el diff', async () => {
+      const vehicle = buildFleetVehicle({ fuelMaxLines: 16 });
+      const repository = buildFleetVehicleRepository(vehicle);
+      repository.findMaxRecordedRncFuelLines!.mockResolvedValue(10);
+      const { access } = buildFleetAccessService('CAMPO');
+      const audit = buildAudit();
+      const handler = new UpdateVehicleHandler(repository, access, audit);
+
+      const updated = await handler.execute(
+        new UpdateVehicleCommand(
+          'uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35, 12,
+        ),
+      );
+
+      expect(updated.fuelMaxLines).toBe(12);
+      expect(audit.recordFleetEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'VEHICLE_UPDATED',
+          changes: expect.objectContaining({ fuelMaxLines: { from: 16, to: 12 } }),
+        }),
+      );
+    });
+
+    it.each([[null], [0], [-1], [65], [8.5]])('rechaza con 422 FUEL_MAX_LINES_REQUIRED si fuelMaxLines enviado es %s', async (val) => {
+      const vehicle = buildFleetVehicle({ fuelMaxLines: 16 });
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService('CAMPO');
+      const handler = new UpdateVehicleHandler(repository, access, buildAudit());
+
+      await expect(
+        handler.execute(
+          new UpdateVehicleCommand(
+            'uid-1', 'veh-1', COMPANY, BRANCH, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+            undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35, val as any,
+          ),
+        ),
+      ).rejects.toMatchObject({ code: 'FUEL_MAX_LINES_REQUIRED', httpStatus: 422 });
+    });
+  });
+
   describe('O-35: URL de foto en auditoría VEHICLE_UPDATED limpia sin query params de firma', () => {
     it('elimina tokens y query params firmados de photoUrl en el diff de cambios', async () => {
       const vehicle = buildFleetVehicle({

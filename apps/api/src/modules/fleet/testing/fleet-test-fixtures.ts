@@ -41,6 +41,7 @@ export function buildFleetVehicle(overrides: Partial<FleetVehicle> = {}): FleetV
     ratePlus: 280,
     rateLibre: 400,
     fuelPenaltyPerLine: 50,
+    fuelMaxLines: 16,
     photoUrl: 'https://storage.googleapis.com/test-bucket/vehicle-photos/hilux.jpg',
     createdAt: new Date('2026-09-28T10:00:00Z'),
     updatedAt: new Date('2026-09-28T10:00:00Z'),
@@ -75,6 +76,7 @@ export function buildFleetVehicleRepository(
         ratePlus: input.ratePlus ?? null,
         rateLibre: input.rateLibre ?? null,
         fuelPenaltyPerLine: input.fuelPenaltyPerLine ?? null,
+        fuelMaxLines: input.fuelMaxLines ?? null,
       }),
     ),
     findById: jest.fn().mockImplementation(async (id: string) => (existing && existing.id === id ? existing : null)),
@@ -88,8 +90,13 @@ export function buildFleetVehicleRepository(
       buildFleetVehicle({ ...existing, status }),
     ),
     update: jest.fn().mockImplementation(async (_id: string, _scope: unknown, input) =>
-      buildFleetVehicle({ ...existing, ...input }),
+      buildFleetVehicle({
+        ...existing,
+        ...input,
+        fuelMaxLines: input.fuelMaxLines !== undefined ? input.fuelMaxLines : existing?.fuelMaxLines ?? null,
+      }),
     ),
+    findMaxRecordedRncFuelLines: jest.fn().mockResolvedValue(null),
   };
 }
 

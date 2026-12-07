@@ -60,6 +60,7 @@ export function toRentalResponse(
       : null,
     vehiclePassengerCapacity: record.vehiclePassengerCapacity ?? null,
     vehicleFuelPrice: record.vehicleFuelPrice ?? null,
+    fuelMaxLines: record.vehicleFuelMaxLines ?? null,
     vehicleWarnings: buildVehicleDataWarnings({
       passengerCapacity: record.vehiclePassengerCapacity,
       depositMinimum: record.vehicleDepositMinimum,

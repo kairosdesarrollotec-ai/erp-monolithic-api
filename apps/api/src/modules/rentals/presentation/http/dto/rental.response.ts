@@ -191,6 +191,8 @@ export interface RentalResponse {
   vehiclePassengerCapacity: number | null;
   /** DEC-ALQ-VEHDATA-001: precio del combustible del vehiculo (null = no registrado). */
   vehicleFuelPrice: number | null;
+  /** 2026-12-04: máximo de líneas de combustible del vehículo (1..64; null si falta completar en Flota). */
+  fuelMaxLines: number | null;
   /** DEC-ALQ-VEHDATA-001: un aviso por cada dato del vehiculo que falta (capacidad, garantia, combustible). No bloquea. */
   vehicleWarnings: VehicleDataWarning[];
   /** DEC-ALQ-CAPWARN-002: acompanantes registrados (parties RESPONSIBLE). */

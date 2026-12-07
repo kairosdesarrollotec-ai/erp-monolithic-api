@@ -9,6 +9,7 @@ import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/out
 import { ReturnRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
 import { ReturnOpenIncidentsPort } from '../ports/return-open-incidents.port';
 import { ReturnDashboardAlertPort } from '../ports/return-dashboard-alert.port';
+import { ReturnFuelReadingsPort } from '../ports/return-fuel-readings.port';
 import { ReturnVehicleCommitmentPort } from '../ports/return-vehicle-commitment.port';
 import { ReturnAccessService } from '../services/return-access.service';
 import {
@@ -47,6 +48,7 @@ export class CloseReturnHandler {
     private readonly openIncidentsPort: ReturnOpenIncidentsPort,
     private readonly vehicleCommitments: ReturnVehicleCommitmentPort,
     @Optional() private readonly dashboardAlerts?: ReturnDashboardAlertPort,
+    @Optional() private readonly fuelReadings?: ReturnFuelReadingsPort,
   ) {}
 
   async execute(command: CloseReturnCommand): Promise<ReturnRecord> {
@@ -190,6 +192,25 @@ export class CloseReturnHandler {
         await this.dashboardAlerts.dismissByReturn(closed.id, RETURN_CLOSE_DISMISS_KEY_PREFIXES, now);
       } catch {
         // el cierre ya quedó registrado.
+      }
+    }
+    if (this.fuelReadings) {
+      try {
+        const readings = await this.fuelReadings.findLines({
+          vehicleId: closed.vehicleId,
+          rentalId: closed.rentalId,
+          returnId: closed.id,
+          scope,
+        });
+        return {
+          ...closed,
+          deliveryOdometerKm: readings.deliveryOdometerKm ?? null,
+          deliveryFuelLines: readings.deliveryLines,
+          returnOdometerKm: readings.returnOdometerKm ?? null,
+          returnFuelLines: readings.returnLines,
+        };
+      } catch {
+        // no bloqueante: el cierre ya quedó persistido.
       }
     }
     return closed;

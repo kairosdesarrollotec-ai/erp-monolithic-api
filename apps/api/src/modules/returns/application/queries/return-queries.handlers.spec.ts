@@ -19,10 +19,19 @@ describe('Consultas de Devolución', () => {
     expect(deps.returns.findById).toHaveBeenCalledWith('ret-1', TEST_SCOPE);
   });
 
-  it('get: O-69 incluye el desglose de la multa de combustible (8 lineas x S/ 25 = S/ 200)', async () => {
+  it('get: O-69 + 2026-12-04 incluye desglose RNC, fuelMaxLines, deliveryOdometerKm, deliveryFuelLines y lecturas RNC', async () => {
     const deps = buildDeps({ role: 'AUDITORIA' });
-    deps.returns.findById.mockResolvedValue(buildReturnRecord({ vehicleFuelPenaltyPerLine: 25 }));
-    const fuelReadings = { findLines: jest.fn().mockResolvedValue({ deliveryLines: 16, returnLines: 8 }) };
+    deps.returns.findById.mockResolvedValue(
+      buildReturnRecord({ vehicleFuelPenaltyPerLine: 25, vehicleFuelMaxLines: 16 }),
+    );
+    const fuelReadings = {
+      findLines: jest.fn().mockResolvedValue({
+        deliveryLines: 16,
+        returnLines: 8,
+        deliveryOdometerKm: 45000,
+        returnOdometerKm: 45800,
+      }),
+    };
     const found = await new GetReturnHandler(deps.access, deps.returns, undefined, fuelReadings as any).execute(
       new GetReturnQuery('ret-1', 'uid-1', 'comp-1', 'branch-1'),
     );
@@ -32,8 +41,13 @@ describe('Consultas de Devolución', () => {
       returnLines: 8,
       missingLines: 8,
       pricePerLine: 25,
+      fuelMaxLines: 16,
       totalAmount: 200,
     });
+    expect(found.deliveryOdometerKm).toBe(45000);
+    expect(found.deliveryFuelLines).toBe(16);
+    expect(found.returnOdometerKm).toBe(45800);
+    expect(found.returnFuelLines).toBe(8);
   });
 
   it('get: O-69 si falla la lectura del RNC responde sin desglose (no bloqueante)', async () => {

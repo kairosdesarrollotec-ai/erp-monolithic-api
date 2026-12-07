@@ -46,6 +46,8 @@ describe('toVehicleResponse', () => {
       ratePlus: null,
       rateLibre: null,
       fuelPenaltyPerLine: null,
+      fuelMaxLines: null,
+      fuelMaxLinesMissing: true,
       fuelLevelLinesCapacity: null,
       operationalAvailable: undefined,
       operationalBlockReason: undefined,
@@ -53,6 +55,23 @@ describe('toVehicleResponse', () => {
       createdAt: '2026-09-28T10:00:00.000Z',
       updatedAt: '2026-09-28T10:00:00.000Z',
     });
+  });
+
+  it('marca fuelMaxLinesMissing en false cuando fuelMaxLines está definido', () => {
+    const res = toVehicleResponse({
+      id: 'v-2',
+      organizationId: 'org-1',
+      operatingCompanyId: 'comp-1',
+      plate: 'QAB-200',
+      brand: 'Kia',
+      model: 'Rio',
+      status: 'AVAILABLE',
+      fuelMaxLines: 12,
+      createdAt: new Date('2026-09-28T10:00:00.000Z'),
+      updatedAt: new Date('2026-09-28T10:00:00.000Z'),
+    });
+    expect(res.fuelMaxLines).toBe(12);
+    expect(res.fuelMaxLinesMissing).toBe(false);
   });
 });
 

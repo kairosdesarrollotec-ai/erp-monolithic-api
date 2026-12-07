@@ -36,11 +36,30 @@ describe('buildFuelPenaltyBreakdown (O-69)', () => {
     });
   });
 
-  it('sin lecturas usa el nivel de recepcion, y sin nada es NONE con 0', () => {
+  it('2026-12-04: máximo 12, entrega 12, devolución 6, S/ 35/línea -> multa S/ 210 sin referencia a 16', () => {
+    expect(
+      buildFuelPenaltyBreakdown({
+        deliveryLines: 12,
+        returnLines: 6,
+        pricePerLine: 35,
+        fuelMaxLines: 12,
+      }),
+    ).toEqual({
+      source: 'RNC_LINES',
+      deliveryLines: 12,
+      returnLines: 6,
+      missingLines: 6,
+      pricePerLine: 35,
+      fuelMaxLines: 12,
+      totalAmount: 210,
+    });
+  });
+
+  it('2026-12-04 (O-31): sin lecturas RNC nunca usa fuelLevelAtReturn (devuelve NONE con 0)', () => {
     expect(buildFuelPenaltyBreakdown({ deliveryLines: null, returnLines: null, fuelLevelAtReturn: 'HALF', pricePerLine: 25 })).toMatchObject({
-      source: 'RECEPTION_LEVEL',
+      source: 'NONE',
       missingLines: null,
-      totalAmount: 50,
+      totalAmount: 0,
     });
     expect(buildFuelPenaltyBreakdown({ deliveryLines: null, returnLines: null })).toMatchObject({ source: 'NONE', totalAmount: 0 });
   });

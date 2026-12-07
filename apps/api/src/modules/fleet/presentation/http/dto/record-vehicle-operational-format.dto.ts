@@ -28,7 +28,6 @@ export class RecordVehicleOperationalFormatDto {
   odometerKm?: number;
 
   @IsNumber()
-  @Min(0)
   @IsOptional()
   fuelLevelLines?: number;
 

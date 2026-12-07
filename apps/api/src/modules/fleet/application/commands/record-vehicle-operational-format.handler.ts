@@ -17,6 +17,11 @@ import {
 } from '../../../../common/persistence/prisma-transient-retry';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { FORMAT_REMINDER_CADENCE_DAYS, isValidOperationalFormat, VehicleOperationalFormatType } from '../../domain/vehicle-operational-format';
+import {
+  FuelLinesOutOfRangeError,
+  FuelMaxLinesRequiredError,
+  ReturnOdometerBelowDeliveryError,
+} from '../../domain/fleet-errors';
 import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
 import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
 import { RecordVehicleOperationalFormatCommand } from './record-vehicle-operational-format.command';
@@ -279,7 +284,62 @@ export class RecordVehicleOperationalFormatHandler {
     const rioDesc = (typeof rawData.descripcion === 'string' && rawData.descripcion.trim()) || null;
     const finalObservations = command.observations?.trim() || rioDesc || null;
 
+    const parseOptionalFiniteNumber = (val: unknown): number | null | 'INVALID' => {
+      if (val === undefined || val === null || val === '') return null;
+      if (typeof val === 'number') return Number.isFinite(val) ? val : 'INVALID';
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (!trimmed) return null;
+        const num = Number(trimmed);
+        return Number.isFinite(num) ? num : 'INVALID';
+      }
+      return 'INVALID';
+    };
+
+    const parsedDataFuelLines = parseOptionalFiniteNumber(rawData.rnc_nivel_combustible_lineas);
+    const parsedDataOdometer = parseOptionalFiniteNumber(rawData.rnc_odometro_km ?? rawData.odometerKm);
+    let effectiveFuelLevelLines: number | null =
+      command.fuelLevelLines !== undefined && command.fuelLevelLines !== null
+        ? command.fuelLevelLines
+        : typeof parsedDataFuelLines === 'number'
+          ? parsedDataFuelLines
+          : null;
+    const effectiveOdometerKm: number | null =
+      command.odometerKm !== undefined && command.odometerKm !== null
+        ? command.odometerKm
+        : typeof parsedDataOdometer === 'number'
+          ? parsedDataOdometer
+          : null;
+
     if (isRnc) {
+      // 2026-12-04: el máximo de líneas por vehículo es obligatorio para registrar RNC (no asumir 16).
+      const vehicleFuelMaxLines = (vehicle as { fuelMaxLines?: number | null }).fuelMaxLines ?? null;
+      if (vehicleFuelMaxLines === null || vehicleFuelMaxLines === undefined) {
+        throw new FuelMaxLinesRequiredError(
+          'Este vehículo no tiene configurado el máximo de líneas de combustible. Completa el dato en Flota antes de registrar el RNC.',
+        );
+      }
+
+      // Validar rango [0, vehicle.fuelMaxLines] tanto para fuelLevelLines como para data.rnc_nivel_combustible_lineas.
+      if (parsedDataFuelLines === 'INVALID') {
+        throw new FuelLinesOutOfRangeError(rawData.rnc_nivel_combustible_lineas, vehicleFuelMaxLines);
+      }
+      const candidatesToValidate: number[] = [];
+      if (command.fuelLevelLines !== undefined && command.fuelLevelLines !== null) {
+        candidatesToValidate.push(command.fuelLevelLines);
+      }
+      if (typeof parsedDataFuelLines === 'number') {
+        candidatesToValidate.push(parsedDataFuelLines);
+      }
+      for (const candidate of candidatesToValidate) {
+        if (!Number.isInteger(candidate) || candidate < 0 || candidate > vehicleFuelMaxLines) {
+          throw new FuelLinesOutOfRangeError(candidate, vehicleFuelMaxLines);
+        }
+      }
+      if (effectiveFuelLevelLines === null && typeof parsedDataFuelLines === 'number') {
+        effectiveFuelLevelLines = parsedDataFuelLines;
+      }
+
       let hasFuelPhoto = Boolean(
         rawData.fuelPhotoUrl ||
           rawData.fuelLevelPhotoUrl ||
@@ -353,6 +413,40 @@ export class RecordVehicleOperationalFormatHandler {
           retryable: false,
         });
       }
+
+      // 2026-12-04 (DECIDIDO): si el kilometraje del RNC de devolución es menor al de la entrega -> 422 RETURN_ODOMETER_BELOW_DELIVERY.
+      if (
+        (normalizedProcessType === 'RETURN' || normalizedProcessType === 'DEVOLUCION') &&
+        command.processId &&
+        effectiveOdometerKm !== null &&
+        typeof this.prisma.rentalReturn?.findFirst === 'function' &&
+        typeof this.prisma.vehicleOperationalRecord?.findFirst === 'function'
+      ) {
+        const retRow = await this.prisma.rentalReturn.findFirst({
+          where: {
+            id: command.processId,
+            operatingCompanyId: scope.operatingCompanyId,
+          },
+          select: { rentalId: true },
+        });
+        if (retRow?.rentalId) {
+          const deliveryRnc = await this.prisma.vehicleOperationalRecord.findFirst({
+            where: {
+              vehicleId: command.vehicleId,
+              operatingCompanyId: scope.operatingCompanyId,
+              formatType: 'FORMATO_06_RNC',
+              processType: { in: ['RENTAL', 'ENTREGA'] },
+              processId: retRow.rentalId,
+              odometerKm: { not: null },
+            },
+            orderBy: { performedAt: 'desc' },
+            select: { odometerKm: true },
+          });
+          if (deliveryRnc?.odometerKm != null && effectiveOdometerKm < deliveryRnc.odometerKm) {
+            throw new ReturnOdometerBelowDeliveryError(effectiveOdometerKm, deliveryRnc.odometerKm);
+          }
+        }
+      }
     }
 
     // API-1 / A5: todo ítem en 'M' de FIV/FIVI/FCKE exige observación de al menos 5 caracteres (422 CHECKLIST_ITEM_OBSERVATION_REQUIRED).
@@ -391,8 +485,8 @@ export class RecordVehicleOperationalFormatHandler {
                 formatType: command.formatType,
                 processType: command.processType ?? null,
                 processId: command.processId ?? null,
-                odometerKm: command.odometerKm ?? null,
-                fuelLevelLines: command.fuelLevelLines ?? null,
+                odometerKm: effectiveOdometerKm,
+                fuelLevelLines: effectiveFuelLevelLines,
                 data: normalizedData as Prisma.InputJsonValue,
                 observations: finalObservations,
                 observationStatus,

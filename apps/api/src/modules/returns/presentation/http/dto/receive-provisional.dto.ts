@@ -6,12 +6,16 @@ export class ReceiveProvisionalDto {
   @IsUUID() branchId!: string;
   @IsUUID() rentalId!: string;
 
+  /** @deprecated 2026-12-04 (O-31): la lectura oficial de odómetro se registra en el RNC (Formato 06). */
+  @IsOptional()
   @IsInt()
   @Min(0)
-  mileageAtReturn!: number;
+  mileageAtReturn?: number;
 
+  /** @deprecated 2026-12-04 (O-31): la lectura oficial de combustible se registra en el RNC (Formato 06). */
+  @IsOptional()
   @IsIn(RETURN_FUEL_LEVELS)
-  fuelLevelAtReturn!: ReturnFuelLevel;
+  fuelLevelAtReturn?: ReturnFuelLevel;
 
   @IsOptional()
   @IsBoolean()

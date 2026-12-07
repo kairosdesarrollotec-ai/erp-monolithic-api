@@ -256,6 +256,18 @@ export function toReturnResponse(
     mileageAtReturn: record.mileageAtReturn,
     fuelLevelAtReturn: record.fuelLevelAtReturn,
     vehicleFuelPenaltyPerLine: record.vehicleFuelPenaltyPerLine ?? null,
+    fuelMaxLines: record.vehicleFuelMaxLines ?? null,
+    ...(record.deliveryOdometerKm !== undefined ? { deliveryOdometerKm: record.deliveryOdometerKm } : {}),
+    ...(record.deliveryFuelLines !== undefined ? { deliveryFuelLines: record.deliveryFuelLines } : {}),
+    ...(record.returnOdometerKm !== undefined || record.returnFuelLines !== undefined
+      ? {
+          returnInspection: {
+            odometerKm: record.returnOdometerKm ?? null,
+            fuelLevelLines: record.returnFuelLines ?? null,
+            fuelMaxLines: record.vehicleFuelMaxLines ?? null,
+          },
+        }
+      : {}),
     alcoholTestResult: record.alcoholTestResult,
     alcoholTestNotes: record.alcoholTestNotes,
     alcoholEscalation: toAlcoholEscalationResponse(record),
@@ -267,6 +279,7 @@ export function toReturnResponse(
     ...(record.latenessCharge !== undefined ? { latenessCharge: record.latenessCharge as ReturnLatenessChargeResponse | null } : {}),
     scheduledAt: record.scheduledAt.toISOString(),
     receivedAt: record.receivedAt ? record.receivedAt.toISOString() : null,
+    actualReturnAt: record.receivedAt ? record.receivedAt.toISOString() : null,
     inspectedAt: record.inspectedAt ? record.inspectedAt.toISOString() : null,
     closedAt: record.closedAt ? record.closedAt.toISOString() : null,
     finalSettlementAmount: record.finalSettlementAmount,

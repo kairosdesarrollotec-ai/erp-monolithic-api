@@ -55,6 +55,7 @@ const ACTION_DESCRIPTIONS: Record<string, string> = {
   RESERVATION_SALE_RESOLVED: 'Venta resuelta',
   RESERVATION_REMINDER_REGISTERED: 'Recordatorio de reserva enviado',
   RESERVATION_HOLD_EXTENDED: 'Bloqueo temporal ampliado',
+  RESERVATION_HOLD_EXPIRED: 'Bloqueo temporal vencido (vehículo liberado)',
 
   // Alquileres
   RENTAL_CREATED: 'Alquiler creado',
@@ -184,6 +185,64 @@ export class GetEntityTimelineHandler {
       }
       startedAt = res.createdAt;
       completedAt = res.confirmedAt;
+      // 2026-12-04: si el bloqueo temporal de este borrador venció y aún no corrió el barrido,
+      // registrar RESERVATION_HOLD_EXPIRED de forma idempotente para que figure en la línea de tiempo.
+      if (typeof this.prisma.reservationVehicleHold?.findUnique === 'function') {
+        try {
+          const now = new Date();
+          const hold = await this.prisma.reservationVehicleHold.findUnique({
+            where: { reservationId: query.entityId },
+            select: {
+              id: true,
+              organizationId: true,
+              operatingCompanyId: true,
+              vehicleId: true,
+              channel: true,
+              expiresAt: true,
+            },
+          });
+          if (
+            hold &&
+            hold.organizationId === query.organizationId &&
+            hold.operatingCompanyId === query.companyId &&
+            hold.expiresAt.getTime() <= now.getTime()
+          ) {
+            await this.prisma.reservationVehicleHold.deleteMany({ where: { id: hold.id } });
+            const updated =
+              typeof this.prisma.reservation?.updateMany === 'function'
+                ? await this.prisma.reservation.updateMany({
+                    where: {
+                      id: query.entityId,
+                      status: 'DRAFT',
+                      paymentValidatedAt: null,
+                      holdExpiredAt: null,
+                    },
+                    data: { holdExpiredAt: hold.expiresAt },
+                  })
+                : { count: 1 };
+            if (updated.count > 0 && typeof this.prisma.auditEvent?.create === 'function') {
+              await this.prisma.auditEvent.create({
+                data: {
+                  organizationId: query.organizationId,
+                  actorUserId: null,
+                  entityType: 'reservation',
+                  entityId: query.entityId,
+                  action: 'RESERVATION_HOLD_EXPIRED',
+                  changes: {
+                    vehicleId: hold.vehicleId,
+                    holdChannel: hold.channel,
+                    holdExpiredAt: hold.expiresAt.toISOString(),
+                    detectedAt: now.toISOString(),
+                    reason: 'HOLD_EXPIRED',
+                  },
+                },
+              });
+            }
+          }
+        } catch {
+          // no bloqueante al leer la línea de tiempo
+        }
+      }
     }
 
     // 2. Obtener eventos de auditoría paginados con take/skip y count en base de datos (Punto 3)

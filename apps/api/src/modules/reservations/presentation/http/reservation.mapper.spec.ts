@@ -107,7 +107,7 @@ describe('toReservationResponse', () => {
     expect(activeDraft.holdExpiresAt).toBe(activeExpiry.toISOString());
     expect(activeDraft.holdChannel).toBe('PRESENCIAL');
 
-    // Bloqueo vencido pero aún sin barrer -> null en respuesta
+    // Bloqueo vencido pero aún sin barrer -> holdExpiresAt null y holdExpiredAt con la fecha de vencimiento
     const expiredDraft = toReservationResponse(
       record({
         status: 'DRAFT',
@@ -119,6 +119,21 @@ describe('toReservationResponse', () => {
     );
     expect(expiredDraft.holdExpiresAt).toBeNull();
     expect(expiredDraft.holdChannel).toBeNull();
+    expect(expiredDraft.holdExpiredAt).toBe(expiredExpiry.toISOString());
+
+    // Bloqueo ya purgado con holdExpiredAt persistido -> expone holdExpiredAt
+    const purgedDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: null,
+        holdExpiresAt: null,
+        holdChannel: null,
+        holdExpiredAt: expiredExpiry,
+      }),
+      { now },
+    );
+    expect(purgedDraft.holdExpiredAt).toBe(expiredExpiry.toISOString());
+    expect(purgedDraft.holdReleasedReason).toBe('EXPIRED');
 
     // Borrador con pago registrado o reserva confirmada -> null
     const paidDraft = toReservationResponse(

@@ -397,16 +397,15 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
       expect(result.status).toBe('CIERRE_FINANCIERO');
     });
 
-    it('con faltante de combustible por nivel (HALF) y vehículo sin precio en Flota -> lanza FUEL_PENALTY_PER_LINE_REQUIRED', async () => {
+    it('2026-12-04 (O-31): sin lecturas RNC ignora fuelLevelAtReturn (HALF) y no inventa multa ni exige precio', async () => {
       const { handler } = build(
         { status: 'SIN_DANOS', fuelLevelAtReturn: 'HALF', vehicleFuelPenaltyPerLine: null },
         true,
         null,
       );
-      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({
-        code: 'FUEL_PENALTY_PER_LINE_REQUIRED',
-        httpStatus: 422,
-      });
+      const result = await handler.execute(cmd(500, 0));
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(result.fuelPenaltyAmount).toBe(0);
     });
 
     it('sin faltante por nivel (FULL) y vehículo sin precio en Flota -> sin error, cierra normalmente', async () => {
@@ -473,17 +472,40 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
       expect(result.status).toBe('CIERRE_FINANCIERO');
     });
 
-    it('O-31 / DEC-FLT-FUEL-001: con faltante por nivel (ONE_QUARTER) y sin precio por línea configurado -> lanza FUEL_PENALTY_PER_LINE_REQUIRED', async () => {
+    it('2026-12-04: máximo 12, entrega 12, devolución 6, S/ 35/línea -> multa S/ 210 (6 x 35) independientemente de fuelLevelAtReturn', async () => {
+      const { handler } = build(
+        {
+          status: 'SIN_DANOS',
+          fuelLevelAtReturn: 'FULL',
+          vehicleFuelPenaltyPerLine: 35,
+          vehicleFuelMaxLines: 12,
+        },
+        true,
+        { deliveryLines: 12, returnLines: 6, deliveryOdometerKm: 45000, returnOdometerKm: 45800 } as any,
+      );
+
+      await expect(handler.execute(cmd(500, 0))).rejects.toThrow(
+        'Lo retenido (0.00) no cubre la multa por combustible (210.00).',
+      );
+
+      const result = await handler.execute(cmd(290, 210));
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(result.fuelPenaltyAmount).toBe(210);
+      expect(result.returnFuelLines).toBe(6);
+      expect(result.returnOdometerKm).toBe(45800);
+    });
+
+    it('2026-12-04 (O-31): sin lecturas RNC aunque fuelLevelAtReturn sea ONE_QUARTER y vehículo legado con null -> multa 0 (sin multa inventada)', async () => {
       const { handler } = build({
         status: 'SIN_DANOS',
         fuelLevelAtReturn: 'ONE_QUARTER',
         vehicleFuelPenaltyPerLine: null,
+        vehicleFuelMaxLines: null,
       });
 
-      await expect(handler.execute(cmd(500, 0))).rejects.toMatchObject({
-        code: 'FUEL_PENALTY_PER_LINE_REQUIRED',
-        httpStatus: 422,
-      });
+      const result = await handler.execute(cmd(500, 0));
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(result.fuelPenaltyAmount).toBe(0);
     });
   });
   describe('BR-DEV-GAR-004/006 - revisión previa de garantía (Duodécima tanda)', () => {

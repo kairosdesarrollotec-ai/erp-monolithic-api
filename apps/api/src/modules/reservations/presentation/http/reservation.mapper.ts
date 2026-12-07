@@ -105,6 +105,17 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
           ? 'EXPIRED'
           : null;
 
+  const holdExpiredAt = hasActiveHold
+    ? null
+    : record.holdExpiredAt
+      ? record.holdExpiredAt.toISOString()
+      : record.status === 'DRAFT' &&
+          record.paymentValidatedAt == null &&
+          record.holdExpiresAt != null &&
+          record.holdExpiresAt.getTime() <= now.getTime()
+        ? record.holdExpiresAt.toISOString()
+        : null;
+
   const holdConfig = getReservationHoldConfig();
   const effectiveHoldChannel = hasActiveHold
     ? (record.holdChannel ?? resolveHoldChannel(record))
@@ -160,6 +171,7 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
     holdExpiresAt: hasActiveHold ? record.holdExpiresAt!.toISOString() : null,
     holdChannel: hasActiveHold ? (record.holdChannel ?? null) : null,
     holdReleasedReason,
+    holdExpiredAt,
     holdMaxExpiresAt,
     holdExtensionsUsed,
     holdMaxMinutes,

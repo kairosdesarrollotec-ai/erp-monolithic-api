@@ -23,5 +23,6 @@ export class UpdateVehicleCommand {
     public readonly ratePlus?: number,
     public readonly rateLibre?: number,
     public readonly fuelPenaltyPerLine?: number,
+    public readonly fuelMaxLines?: number | null,
   ) {}
 }
