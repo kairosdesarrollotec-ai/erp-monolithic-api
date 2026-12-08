@@ -114,6 +114,8 @@ export interface ReservationCustomerRecord {
   status?: string;
   /** PERUANO | EXTRANJERO; define el set de documentos obligatorios (F6). */
   nationality?: string | null;
+  /** DNI | RUC | PASAPORTE | CE...; RUC = persona jurídica (N15: set de documentos propio). */
+  documentType?: string | null;
 }
 
 export interface ReservationVehicleRecord {

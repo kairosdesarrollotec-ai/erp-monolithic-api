@@ -56,7 +56,7 @@ export class RegisterDocumentsHandler {
       this.reservations.findCustomerById(existing.customerId),
       this.documents.list(command.id, context.organizationId),
     ]);
-    const missing = missingReservationDocuments(customer?.nationality, uploaded.map((d) => d.documentType));
+    const missing = missingReservationDocuments(customer?.nationality, uploaded.map((d) => d.documentType), customer?.documentType);
     if (missing.length > 0) {
       throw new DocumentsNotUploadedError(missing);
     }

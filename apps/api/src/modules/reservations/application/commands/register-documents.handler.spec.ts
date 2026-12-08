@@ -26,9 +26,9 @@ const SCOPE: ReservationScope = { organizationId: 'org-1', operatingCompanyId: '
 const ALL_PERUANO = ['ID_DOCUMENT', 'LICENSE', 'PROOF_OF_ADDRESS'];
 const docs = (types: string[]) => types.map((documentType, i) => ({ id: `d${i}`, reservationId: 'res-1', documentType, objectUrl: 'u', createdAt: new Date() }));
 
-function buildDeps(existing: ReservationRecord | null, forbidden = false, role = 'FRONT_OFFICE', uploadedTypes: string[] = ALL_PERUANO, nationality: string | null = 'PERUANO') {
+function buildDeps(existing: ReservationRecord | null, forbidden = false, role = 'FRONT_OFFICE', uploadedTypes: string[] = ALL_PERUANO, nationality: string | null = 'PERUANO', customerDocumentType: string | null = null) {
   const reservations: jest.Mocked<ReservationRepositoryPort> = {
-    findCustomerById: jest.fn().mockResolvedValue({ id: 'cust-1', nationality }), findVehicleById: jest.fn(), isVehicleAvailable: jest.fn(),
+    findCustomerById: jest.fn().mockResolvedValue({ id: 'cust-1', nationality, documentType: customerDocumentType }), findVehicleById: jest.fn(), isVehicleAvailable: jest.fn(),
     create: jest.fn(), findById: jest.fn().mockResolvedValue(existing), list: jest.fn(),
     registerPayment: jest.fn(),
     registerDocuments: jest.fn().mockResolvedValue(existing ? { ...existing, documentsCompletedAt: new Date(), version: 2 } : undefined),
@@ -106,6 +106,28 @@ describe('RegisterDocumentsHandler', () => {
     await expect(
       handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
     ).rejects.toThrow('constancia de hospedaje');
+  });
+
+  it('N15: persona jurídica (RUC) exige ficha RUC, DNI del conductor, licencia y adenda; con DNI/licencia/recibo no alcanza', async () => {
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(
+      buildRecord(), false, 'FRONT_OFFICE', ALL_PERUANO, 'PERUANO', 'RUC',
+    );
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
+    const error = await handler
+      .execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1))
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(DocumentsNotUploadedError);
+    expect(error.extra).toEqual({ missingDocuments: ['RUC_SHEET', 'ADDENDUM'] });
+    expect(reservations.registerDocuments).not.toHaveBeenCalled();
+  });
+
+  it('N15: persona jurídica con los cuatro documentos queda completa', async () => {
+    const { reservations, documents, workContext, matrixAuth, transactions, audit } = buildDeps(
+      buildRecord(), false, 'FRONT_OFFICE', ['RUC_SHEET', 'ID_DOCUMENT', 'LICENSE', 'ADDENDUM'], 'PERUANO', 'RUC',
+    );
+    const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
+    await handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1));
+    expect(reservations.registerDocuments).toHaveBeenCalled();
   });
 
   it('rechaza si la reserva no existe', async () => {
