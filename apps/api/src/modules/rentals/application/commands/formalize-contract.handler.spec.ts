@@ -122,6 +122,7 @@ describe('FormalizeContractHandler', () => {
         };
       }),
       findReservationCreditSource: jest.fn().mockResolvedValue(options.reservation ?? null),
+      findInquiryForRental: jest.fn().mockResolvedValue(null),
       countRentalDocumentsByType: jest.fn().mockResolvedValue(options.responsibilityDocs ?? 0),
       findRentalDocumentById: jest.fn().mockResolvedValue(options.voucher === undefined ? { id: 'doc-rent-voucher', documentType: 'PAYMENT_VOUCHER' } : options.voucher),
       formalizeContract: jest.fn().mockResolvedValue({ ...rental, status: 'PENDING_DELIVERY', version: 5 }),
@@ -989,6 +990,45 @@ describe('FormalizeContractHandler', () => {
               payment: expect.objectContaining({ amount: '800.00' }),
               rentPayment: expect.objectContaining({ amount: '300.00' }),
             }),
+            fakeTx,
+          );
+        });
+
+        it('N17: alquiler directo sin fechas factura los días de la cotización (2 días x 300 = 600) y rechaza menos', async () => {
+          const deps = buildDeps({
+            rental: {
+              ...fakeRental,
+              reservationId: null,
+              inquiryId: 'inq-1',
+              vehicleDepositMinimum: 800,
+              startAt: null,
+              expectedEndAt: null,
+            },
+          });
+          (deps.rentals.findVehicleById as jest.Mock).mockResolvedValue({ id: 'veh-1', dailyRate: 300, rateNormal: 300 });
+          (deps.rentals.findInquiryForRental as jest.Mock).mockResolvedValue({
+            id: 'inq-1',
+            quotations: [{ id: 'q-1', vehicleId: 'veh-1', estimatedDays: 2, validUntil: new Date(), createdAt: new Date() }],
+          });
+
+          // Con 1 día (300) falla: el alquiler exigido es 600.
+          await expect(
+            deps.handler.execute(
+              command({
+                depositAmount: '800.00',
+                rentPayment: { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
+              }),
+            ),
+          ).rejects.toMatchObject({ code: 'INVALID_RENT_AMOUNT', httpStatus: 422 });
+
+          await deps.handler.execute(
+            command({
+              depositAmount: '800.00',
+              rentPayment: { method: 'EFECTIVO', amount: '600.00', voucherDocumentId: 'doc-rent-voucher' },
+            }),
+          );
+          expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+            expect.objectContaining({ rentPayment: expect.objectContaining({ amount: '600.00' }) }),
             fakeTx,
           );
         });
