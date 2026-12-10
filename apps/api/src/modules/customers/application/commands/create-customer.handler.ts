@@ -55,6 +55,7 @@ export class CreateCustomerHandler {
         email: command.email?.trim().toLowerCase() || null,
         phone: command.phone?.trim() || null,
         address: command.address?.trim() || null,
+        createdBy: command.firebaseUid,
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

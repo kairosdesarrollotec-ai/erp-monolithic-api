@@ -58,5 +58,7 @@ export class FormalizeContractCommand {
     public readonly rentPayment?: RentPaymentCommandInput,
     /** TAREA 4 (Ola 2): Alias explícito para el pago de garantía. */
     public readonly guaranteePayment?: GuaranteePaymentCommandInput,
+    /** H-P1b (10-dic-2026): tarifa diaria del servicio de conductor de la empresa enviada al formalizar. */
+    public readonly companyDriverDailyRate?: string,
   ) {}
 }

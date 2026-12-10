@@ -22,12 +22,15 @@ import {
   RentalInquiryRecord,
   CancelRentalInput,
   CompanyBankAccountRecord,
+  UpsertRentalChargeLineInput,
+  RentalChargeLineRecord,
 } from '../../application/ports/rental-repository.port';
 import { RentalStatus } from '../../domain/rental-status';
 import type { ReservationCreditSource } from '../../domain/reservation-credit';
 import { RentalVersionConflictError } from '../../domain/rental-errors';
 import {
   toRentalRecord,
+  toRentalChargeLineRecord,
   RentalWithRelations,
 } from './rental-persistence.mapper';
 import { PrismaRentalExtensionPersistence } from './prisma-rental-extension.persistence';
@@ -50,6 +53,7 @@ const RENTAL_RELATIONS_INCLUDE = {
   contract: true,
   deposit: true,
   payments: true,
+  chargeLines: true,
 } as const;
 
 @Injectable()
@@ -591,10 +595,41 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
       input.expectedVersion,
       {
         status: 'PENDING_DELIVERY',
+        ...(input.companyDriverDailyRate ? { companyDriverDailyRate: input.companyDriverDailyRate } : {}),
         updatedBy: input.updatedBy,
       },
       tx,
     );
+  }
+
+  async upsertChargeLine(
+    input: UpsertRentalChargeLineInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<RentalChargeLineRecord> {
+    const client = tx ?? this.prisma;
+    const row = await client.rentalChargeLine.upsert({
+      where: { rentalId_concept: { rentalId: input.rentalId, concept: input.concept } },
+      create: {
+        rentalId: input.rentalId,
+        concept: input.concept,
+        dailyRate: new Prisma.Decimal(input.dailyRate),
+        days: input.days,
+        subtotal: new Prisma.Decimal(input.subtotal),
+        currency: input.currency ?? 'PEN',
+        registeredBy: input.registeredBy,
+        updatedBy: input.registeredBy,
+        notes: input.notes ?? null,
+      },
+      update: {
+        dailyRate: new Prisma.Decimal(input.dailyRate),
+        days: input.days,
+        subtotal: new Prisma.Decimal(input.subtotal),
+        currency: input.currency ?? 'PEN',
+        updatedBy: input.registeredBy,
+        notes: input.notes ?? null,
+      },
+    });
+    return toRentalChargeLineRecord(row);
   }
 
   async completeDelivery(

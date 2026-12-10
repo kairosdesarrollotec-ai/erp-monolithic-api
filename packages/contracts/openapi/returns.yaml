@@ -1775,7 +1775,7 @@ components:
 
     ReturnEvidenceResponse:
       type: object
-      required: [id, returnId, type, zone, objectUrl, createdAt]
+      required: [id, returnId, type, zone, etiqueta, objectUrl, createdAt]
       properties:
         id: { type: string, format: uuid }
         returnId: { type: string, format: uuid }
@@ -1783,6 +1783,9 @@ components:
         zone:
           type: string
           description: Zona de evidencia (p. ej. FRONTAL, INTERIOR, ALCOHOL_TEST, FUEL_LEVEL, ODOMETER). Las zonas FUEL_LEVEL y ODOMETER no cuentan para el tope de 35 fotos del checklist y satisfacen el RNC de devolución.
+        etiqueta:
+          type: string
+          description: 'H-N1b: etiqueta en español de la zona de evidencia.'
         objectUrl: { type: string, format: uri }
         durationSeconds:
           type: integer
@@ -2019,10 +2022,52 @@ components:
           type: number
           nullable: true
           description: Cobro adicional cuando lo retenido supera la garantía depositada (max(retainedAmount - guaranteeAmount, 0); R4). null si la devolución aún no se liquida o no aplica garantía.
+        retenidoDeGarantia:
+          type: number
+          nullable: true
+          description: 'H-D2: 0 en devoluciones sin garantía (multas y daños pasan a cargosAparte).'
+        cargosAparte:
+          type: array
+          description: 'H-D2 / H-D5: cargos pendientes a cobrar aparte en devoluciones sin garantía o por excedente sobre la garantía.'
+          items:
+            type: object
+            required: [id, concepto, descripcion, monto, moneda, estado]
+            properties:
+              id: { type: string }
+              concepto: { type: string }
+              descripcion: { type: string }
+              monto: { type: number }
+              moneda: { type: string }
+              estado: { type: string }
+        responsabilidadRequerida:
+          type: boolean
+          description: 'H-D4: true cuando devuelve un tercero o DEVOLUCION_RESPONSABILIDAD_SIEMPRE=true; false si devuelve el titular.'
+        saldoPendienteCobro:
+          type: object
+          description: 'H-D5: saldo pendiente de cobro al cliente (excedente sobre la garantía o cargos sin garantía; 0 si no excede).'
+          required: [monto, moneda]
+          properties:
+            monto: { type: number }
+            moneda: { type: string }
+        resolucionGarantia:
+          type: string
+          enum: [LIBERAR, RETENER_TODO, SIN_GARANTIA]
+          description: 'Punto 3: indicador explícito de resolución de garantía para evitar deducciones por monto.'
+        notificacionTitularPendiente:
+          type: boolean
+          description: 'H-D3: true si devolvió un tercero y falta notificación formal registrada al titular.'
         notes: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
         createdByName: { type: [string, 'null'] }
+        registradoPor:
+          type: object
+          nullable: true
+          description: 'H-N21: solo incluido cuando el actor cuenta con AUDIT.VIEW_ACTORS.'
+          properties:
+            id: { type: string }
+            nombre: { type: string }
+        registradoEn: { type: string, format: date-time, nullable: true }
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
         version: { type: integer }

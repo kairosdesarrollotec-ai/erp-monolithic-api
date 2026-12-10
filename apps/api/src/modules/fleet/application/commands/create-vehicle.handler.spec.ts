@@ -76,6 +76,7 @@ describe('CreateVehicleHandler', () => {
       rateLibre: null,
       fuelPenaltyPerLine: 35,
       fuelMaxLines: 16,
+      createdBy: 'uid-1',
     });
     expect(result.plate).toBe('XYZ-789');
   });

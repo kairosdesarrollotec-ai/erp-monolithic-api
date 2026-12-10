@@ -12,7 +12,13 @@ import type { ReturnAlertItem } from '../../application/queries/list-return-aler
 import type { ImmobilizationAlert, ReturnAlerts, WarrantyReleaseAlert } from '../../domain/return-alerts';
 import { CosmeticTariffItem } from '../../domain/cosmetic-damage-rate';
 import { CustomerRiskStatus } from '../../domain/customer-risk-status';
+import {
+  isResponsibilityDocumentRequired,
+  isThirdPartyReturn,
+  resolveGuaranteeResolution,
+} from '../../domain/return-rules';
 import { resolveLiquidationBreakdown, roundMoney } from '../../../rentals/domain/rental-file-rules';
+import { evidenceZoneLabel } from '../../../../common/domain/checklist-evidence';
 import {
   AlcoholEscalationResponse,
   ManualLateChargeResponse,
@@ -75,6 +81,7 @@ export function toReturnEvidenceResponse(record: ReturnEvidenceRecord): ReturnEv
     returnId: record.returnId,
     type: record.type,
     zone: record.zone,
+    etiqueta: evidenceZoneLabel(record.zone),
     objectUrl: record.objectUrl,
     durationSeconds: record.durationSeconds ?? null,
     createdAt: record.uploadedAt.toISOString(),
@@ -239,6 +246,54 @@ export function toReturnResponse(
   options?: { canViewActors?: boolean },
 ): ReturnResponse {
   const settlementBreakdown = resolveReturnSettlementBreakdown(record);
+  const cargosAparte = (record.pendingCharges ?? []).map((c) => ({
+    id: c.id,
+    concepto: c.concept,
+    descripcion: c.description,
+    monto: c.amount,
+    moneda: c.currency,
+    estado: c.status,
+  }));
+  const pendingChargesSum = roundMoney(
+    cargosAparte.filter((c) => c.estado === 'PENDING').reduce((acc, c) => acc + c.monto, 0),
+  );
+  const damagesSum = roundMoney(
+    (record.damages ?? []).reduce((acc, d) => acc + (d.estimatedAmount ?? 0), 0),
+  );
+  const immobSum = roundMoney(
+    (record.immobilizationCharges ?? []).reduce((acc, c) => acc + c.totalAmount, 0),
+  );
+  const estimatedTotalCharges = roundMoney(
+    damagesSum + immobSum + (record.lateChargeAmount ?? 0) + (record.fuelPenaltyAmount ?? 0),
+  );
+  const guaranteeForResolution =
+    settlementBreakdown.guaranteeAmount ??
+    (record.rentalDeposit ? Number(record.rentalDeposit.originalAmount) : null);
+  const estimatedExcess =
+    record.depositRequired !== false &&
+    guaranteeForResolution !== null &&
+    estimatedTotalCharges > guaranteeForResolution
+      ? roundMoney(estimatedTotalCharges - guaranteeForResolution)
+      : 0;
+  const effectiveExtraToCollect =
+    record.depositRequired === false
+      ? null
+      : pendingChargesSum > 0
+        ? roundMoney(Math.max(settlementBreakdown.extraToCollect ?? 0, pendingChargesSum))
+        : settlementBreakdown.extraToCollect;
+  const saldoPendienteMonto =
+    pendingChargesSum > 0
+      ? pendingChargesSum
+      : effectiveExtraToCollect !== null && effectiveExtraToCollect > 0
+        ? roundMoney(effectiveExtraToCollect)
+        : estimatedExcess;
+  const resolucionGarantia = resolveGuaranteeResolution({
+    depositRequired: record.depositRequired ?? true,
+    guaranteeAmount: guaranteeForResolution,
+    refundedAmount: settlementBreakdown.refundedAmount,
+    totalCharges: estimatedTotalCharges,
+    depositStatus: record.rentalDeposit?.status ?? null,
+  });
   return {
     id: record.id,
     organizationId: record.organizationId,
@@ -273,6 +328,7 @@ export function toReturnResponse(
     alcoholEscalation: toAlcoholEscalationResponse(record),
     manualLateCharge: toManualLateChargeResponse(record),
     responsibilityDocument: toResponsibilityDocumentResponse(record),
+    responsabilidadRequerida: isResponsibilityDocumentRequired(record),
     reminder: record.reminder ? toReturnReminderResponse(record.reminder) : null,
     ...(record.alerts ? { alerts: toReturnAlertsResponse(record.alerts) } : {}),
     ...(record.lateness !== undefined ? { lateness: record.lateness as ReturnLatenessResponse | null } : {}),
@@ -286,11 +342,24 @@ export function toReturnResponse(
     guaranteeAmount: settlementBreakdown.guaranteeAmount,
     retainedAmount: settlementBreakdown.retainedAmount,
     refundedAmount: settlementBreakdown.refundedAmount,
-    extraToCollect: settlementBreakdown.extraToCollect,
+    extraToCollect: effectiveExtraToCollect,
+    retenidoDeGarantia: record.depositRequired === false ? 0 : settlementBreakdown.retainedAmount,
+    cargosAparte,
+    saldoPendienteCobro: { monto: saldoPendienteMonto, moneda: 'PEN' },
+    resolucionGarantia,
+    notificacionTitularPendiente: isThirdPartyReturn(record) && !record.holderNotificationSent,
     notes: record.notes,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
     createdByName: options?.canViewActors ? (record.createdByName ?? null) : null,
+    ...(options?.canViewActors
+      ? {
+          registradoPor: record.createdBy
+            ? { id: record.createdBy, nombre: record.createdByName?.trim() || record.createdBy }
+            : null,
+          registradoEn: record.createdAt.toISOString(),
+        }
+      : {}),
     updatedAt: record.updatedAt.toISOString(),
     updatedBy: record.updatedBy,
     version: record.version,

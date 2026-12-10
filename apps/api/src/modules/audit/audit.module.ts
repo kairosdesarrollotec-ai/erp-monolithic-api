@@ -7,6 +7,7 @@ import { LoginFailureTrackerPort } from './application/ports/login-failure-track
 import { PrismaLoginFailureTracker } from './infrastructure/persistence/prisma-login-failure-tracker';
 import { PrismaAuditEventRepository } from './infrastructure/persistence/prisma-audit-event.repository';
 import { UserActorNameResolverService } from './application/services/user-actor-name-resolver.service';
+import { RegisteredByAuditService } from './application/services/registered-by-audit.service';
 import { UserActivityTrackerService } from './application/services/user-activity-tracker.service';
 import { UserActivityInterceptor } from './infrastructure/interceptors/user-activity.interceptor';
 import { GetEntityTimelineHandler } from './application/queries/get-entity-timeline.handler';
@@ -25,6 +26,7 @@ import { PrismaModule } from '../../common/persistence/prisma.module';
   providers: [
     RecordLoginAttemptHandler,
     UserActorNameResolverService,
+    RegisteredByAuditService,
     UserActivityTrackerService,
     UserActivityInterceptor,
     GetEntityTimelineHandler,
@@ -37,6 +39,7 @@ import { PrismaModule } from '../../common/persistence/prisma.module';
     AuditEventRepositoryPort,
     AuditEventQueryPort,
     UserActorNameResolverService,
+    RegisteredByAuditService,
     UserActivityTrackerService,
     UserActivityInterceptor,
     GetEntityTimelineHandler,

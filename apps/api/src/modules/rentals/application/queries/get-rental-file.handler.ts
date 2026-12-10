@@ -4,6 +4,7 @@ import { WorkContextAuthorizationService } from '../../../users/application/serv
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { REQUIRED_RETURN_PHOTOS, REQUIRED_RETURN_VIDEOS } from '../../../returns/domain/return-evidence-requirements';
+import { resolveGuaranteeResolution } from '../../../returns/domain/return-rules';
 import {
   isNonChecklistEvidenceZone,
   RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE,
@@ -26,6 +27,13 @@ import {
   toNumberOrNull,
 } from '../../domain/rental-file-rules';
 import { resolveBillingWindow } from '../../domain/billing-window';
+import { computeCompanyDriverCharge } from '../../domain/company-driver-charge';
+import {
+  buildRentalChargeBreakdown,
+  formatBreakdownLinesSummary,
+  type RentalChargeBreakdownLine,
+} from '../../domain/rental-charge-breakdown';
+import { isCompanyDriverVariantCode } from '../../domain/contract-variant';
 import type {
   NotaryBiometricStatus,
   RentalFileOtherEvidenceItemResponse,
@@ -287,6 +295,10 @@ export class GetRentalFileHandler {
           select: {
             id: true,
             status: true,
+            customerPresent: true,
+            returnIdentityMatchesHolder: true,
+            responsibilitySignerIsHolder: true,
+            holderNotificationSent: true,
             receivedAt: true,
             inspectedAt: true,
             inspectedBy: true,
@@ -333,8 +345,8 @@ export class GetRentalFileHandler {
     const returnId = rental.rentalReturn?.id ?? null;
     const scopeWhere = { organizationId: context.organizationId, operatingCompanyId: query.companyId };
 
-    // Segunda ronda: consultas fijas en paralelo (evidencia de devolucion, aeropuerto, formatos, descuentos, cobros de alquiler y eventos de auditoria).
-    const [returnEvidence, airportRows, operationalRecords, manualDeductions, rentalPayments, rentalAuditEvents] = await Promise.all([
+    // Segunda ronda: consultas fijas en paralelo (evidencia de devolucion, aeropuerto, formatos, descuentos, cobros de alquiler, líneas de cargo, cargos pendientes y eventos de auditoria).
+    const [returnEvidence, airportRows, operationalRecords, manualDeductions, rentalPayments, rentalAuditEvents, persistedChargeLines, persistedPendingCharges] = await Promise.all([
       returnId
         ? this.prisma.returnEvidence.findMany({
             where: { returnId, ...scopeWhere },
@@ -382,6 +394,7 @@ export class GetRentalFileHandler {
               method: true,
               operationNumber: true,
               voucherDocumentId: true,
+              breakdownLines: true,
               registeredBy: true,
               registeredAt: true,
             },
@@ -405,6 +418,18 @@ export class GetRentalFileHandler {
             },
             orderBy: { createdAt: 'desc' },
             select: { action: true, actorUserId: true, createdAt: true },
+          })
+        : Promise.resolve([]),
+      typeof (this.prisma as any).rentalChargeLine?.findMany === 'function'
+        ? (this.prisma as any).rentalChargeLine.findMany({
+            where: { rentalId: rental.id },
+            orderBy: { registeredAt: 'asc' },
+          })
+        : Promise.resolve([]),
+      returnId && typeof (this.prisma as any).returnPendingCharge?.findMany === 'function'
+        ? (this.prisma as any).returnPendingCharge.findMany({
+            where: { returnId },
+            orderBy: { createdAt: 'asc' },
           })
         : Promise.resolve([]),
     ]);
@@ -680,10 +705,12 @@ export class GetRentalFileHandler {
     ): Promise<RentalFileOtherEvidenceItemResponse[]> => {
       const items: RentalFileOtherEvidenceItemResponse[] = [];
       for (const row of rows) {
+        const label = labelForOtherEvidenceZone(row.zone);
         items.push({
           zone: row.zone,
           type: row.type,
-          label: labelForOtherEvidenceZone(row.zone),
+          label,
+          etiqueta: label,
           url: await signUrl(row.objectUrl),
         });
       }
@@ -781,6 +808,107 @@ export class GetRentalFileHandler {
     const delivered = DELIVERED_STATUSES.has(rental.status);
     const lastChecklistUpload = checklistEvidence.length > 0 ? checklistEvidence[checklistEvidence.length - 1].uploadedAt : null;
 
+    // H-P1b (10-dic-2026): línea detallada de servicio de conductor y desglose unificado del alquiler.
+    const isCompanyDriver =
+      !depositRequired || isCompanyDriverVariantCode(rental.contract?.contractVariant);
+    const driverLineRow = (persistedChargeLines as Array<{
+      concept: string;
+      dailyRate: unknown;
+      days: number;
+      subtotal: unknown;
+      registeredBy?: string | null;
+      registeredAt?: Date | null;
+    }>).find((l) => l.concept === 'SERVICIO_CONDUCTOR') ?? null;
+    const computedDriverCharge = isCompanyDriver
+      ? computeCompanyDriverCharge({
+          dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
+          currency: process.env.COMPANY_DRIVER_DAILY_RATE_CURRENCY,
+          manualDailyRate:
+            rental.companyDriverDailyRate != null ? Number(rental.companyDriverDailyRate).toFixed(2) : null,
+          startAt,
+          expectedEndAt: scheduledReturnAt,
+        })
+      : null;
+    const companyDriverLineForBreakdown = driverLineRow
+      ? {
+          dailyRate: roundMoney(Number(driverLineRow.dailyRate)),
+          days: driverLineRow.days,
+          subtotal: roundMoney(Number(driverLineRow.subtotal)),
+          registeredBy: driverLineRow.registeredBy ?? null,
+          registeredAt: driverLineRow.registeredAt ? driverLineRow.registeredAt.toISOString() : null,
+        }
+      : computedDriverCharge?.configured
+        ? {
+            dailyRate: roundMoney(Number(computedDriverCharge.dailyRate)),
+            days: computedDriverCharge.days,
+            subtotal: roundMoney(Number(computedDriverCharge.total)),
+          }
+        : null;
+    const reservationCreditAppliedToRent =
+      !depositRequired && rental.reservation?.paymentValidatedAt && rental.reservation.paymentAmount != null
+        ? Math.min(
+            roundMoney(Number(rental.reservation.paymentAmount)),
+            roundMoney(costs.rentalTotal + (companyDriverLineForBreakdown?.subtotal ?? 0)),
+          )
+        : 0;
+    const chargeBreakdown = buildRentalChargeBreakdown({
+      currency: 'PEN',
+      rentalDailyRate: costs.dailyRate,
+      days: costs.daysCount,
+      rentalSubtotal: costs.rentalTotal,
+      companyDriver: companyDriverLineForBreakdown,
+      reservationCreditApplied: reservationCreditAppliedToRent,
+    });
+
+    const paymentLines: RentalChargeBreakdownLine[] =
+      latestRentPayment && Array.isArray(latestRentPayment.breakdownLines)
+        ? (latestRentPayment.breakdownLines as unknown as RentalChargeBreakdownLine[])
+        : chargeBreakdown.lines;
+    const paymentSummaryText =
+      latestRentPayment && totalRentPaid !== null
+        ? formatBreakdownLinesSummary(paymentLines, totalRentPaid, latestRentPayment.currency)
+        : chargeBreakdown.summaryText;
+
+    // H-D2 y H-D5 (10-dic-2026): cargos pendientes a cobrar aparte (sin garantía o excedente que supera la garantía).
+    const pendingCharges = (persistedPendingCharges as Array<{
+      id: string;
+      concept: string;
+      description: string;
+      amount: unknown;
+      currency: string;
+      status: string;
+    }>).map((c) => ({
+      id: c.id,
+      concepto: c.concept,
+      descripcion: c.description,
+      monto: roundMoney(Number(c.amount)),
+      moneda: c.currency,
+      estado: c.status,
+    }));
+    const pendingChargesTotal = roundMoney(pendingCharges.reduce((acc, c) => acc + c.monto, 0));
+    const effectiveExtraToCollect =
+      pendingChargesTotal > 0 || (extraToCollect ?? 0) > 0
+        ? roundMoney(Math.max(extraToCollect ?? 0, pendingChargesTotal))
+        : extraToCollect;
+    const saldoPendienteCobro = {
+      monto: roundMoney(pendingChargesTotal > 0 ? pendingChargesTotal : (extraToCollect ?? 0)),
+      moneda: 'PEN',
+    };
+    const resolucionGarantia = resolveGuaranteeResolution({
+      depositRequired,
+      guaranteeAmount,
+      refundedAmount: settledRefundedAmount,
+      depositStatus: deposit?.status ?? null,
+    });
+
+    // H-D3 (10-dic-2026): devolución entregada por tercero sin notificación formal registrada al titular.
+    const returnedByThirdParty =
+      Boolean(ret) &&
+      (ret!.customerPresent === false ||
+        ret!.returnIdentityMatchesHolder === false ||
+        ret!.responsibilitySignerIsHolder === false);
+    const notificacionTitularPendiente = returnedByThirdParty && ret!.holderNotificationSent !== true;
+
     const rentPaymentSummary =
       latestRentPayment && totalRentPaid !== null
         ? {
@@ -791,6 +919,8 @@ export class GetRentalFileHandler {
             operationNumber: latestRentPayment.operationNumber ?? null,
             voucherEvidenceId: latestRentPayment.voucherDocumentId ?? null,
             voucherUrl: signedRentVoucherUrl,
+            lines: paymentLines,
+            summaryText: paymentSummaryText,
           }
         : null;
 
@@ -903,6 +1033,9 @@ export class GetRentalFileHandler {
         rentalTotal: costs.rentalTotal,
         depositAmount: deposit ? roundMoney(Number(deposit.originalAmount)) : 0,
         companyDriverDailyRate: toNumberOrNull(rental.companyDriverDailyRate),
+        companyDriverTotal: companyDriverLineForBreakdown ? companyDriverLineForBreakdown.subtotal : null,
+        chargeLines: chargeBreakdown.lines,
+        chargeBreakdownSummary: chargeBreakdown.summaryText,
         airportServiceAmount,
         lateFee,
         fuelPenalty,
@@ -982,8 +1115,19 @@ export class GetRentalFileHandler {
               paymentMethod: rentPaymentSummary.method,
               operationNumber: rentPaymentSummary.operationNumber,
               voucherUrl: rentPaymentSummary.voucherUrl,
+              lines: rentPaymentSummary.lines,
+              summaryText: rentPaymentSummary.summaryText,
             }
-          : { amount: null, paidAt: null, paymentMethod: null, operationNumber: null, voucherUrl: null },
+          : {
+              amount: null,
+              paidAt: null,
+              paymentMethod: null,
+              operationNumber: null,
+              voucherUrl: null,
+              lines: chargeBreakdown.lines,
+              summaryText: chargeBreakdown.summaryText,
+            },
+        ...(pendingCharges.length > 0 ? { pendingCharges } : {}),
         deposit: {
           amount: deposit ? roundMoney(Number(deposit.originalAmount)) : null,
           depositedAmount,
@@ -997,7 +1141,7 @@ export class GetRentalFileHandler {
           returnedAmount,
           refundedAmount: settledRefundedAmount,
           retainedAmount,
-          extraToCollect,
+          extraToCollect: effectiveExtraToCollect,
           settledAt: iso(deposit?.closedAt),
         },
       },
@@ -1069,7 +1213,12 @@ export class GetRentalFileHandler {
             guaranteeAmount,
             retainedAmount: settledRetainedAmount,
             refundedAmount: settledRefundedAmount,
-            extraToCollect,
+            extraToCollect: effectiveExtraToCollect,
+            retenidoDeGarantia: !depositRequired ? 0 : settledRetainedAmount,
+            cargosAparte: pendingCharges,
+            saldoPendienteCobro,
+            resolucionGarantia,
+            notificacionTitularPendiente,
             notes: ret.notes,
           }
         : null,

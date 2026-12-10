@@ -104,6 +104,7 @@ export class CreateEmployeeHandler {
             contractType: command.contractType ?? null,
             contractUrl: command.contractUrl ?? null,
             contractNotes: command.contractNotes ?? null,
+            createdBy: command.firebaseUid,
           },
           tx,
         );

@@ -23,6 +23,10 @@ import {
   isCompanyDriverVariantCode,
 } from '../../domain/contract-variant';
 import { formatRentalCode } from '../../domain/rental-code.helper';
+import { computeRentalCosts } from '../../domain/rental-file-rules';
+import { resolveBillingWindow } from '../../domain/billing-window';
+import { computeCompanyDriverCharge } from '../../domain/company-driver-charge';
+import { buildRentalChargeBreakdown } from '../../domain/rental-charge-breakdown';
 import { GetRentalContractDocumentQuery } from './get-rental-contract-document.query';
 
 export interface RentalContractDocumentResult {
@@ -57,6 +61,9 @@ function buildAcroFormValues(params: {
   startAtLima: string;
   expectedEndAtLima: string;
   depositAmount: string;
+  chargeBreakdownSummary?: string;
+  companyDriverServiceTotal?: string;
+  totalChargedAmount?: string;
 }): Record<string, string> {
   return {
     contractnumber: params.correlativeNumber,
@@ -88,6 +95,9 @@ function buildAcroFormValues(params: {
     fechafin: params.expectedEndAtLima,
     depositamount: params.depositAmount,
     garantia: params.depositAmount,
+    ...(params.chargeBreakdownSummary ? { chargebreakdown: params.chargeBreakdownSummary, desglose: params.chargeBreakdownSummary } : {}),
+    ...(params.companyDriverServiceTotal ? { servicioconductor: params.companyDriverServiceTotal } : {}),
+    ...(params.totalChargedAmount ? { totalcobrado: params.totalChargedAmount } : {}),
   };
 }
 
@@ -256,6 +266,9 @@ export class GetRentalContractDocumentHandler {
         vehicle: true,
         branch: true,
         deposit: true,
+        chargeLines: true,
+        reservation: true,
+        inquiry: { include: { quotations: { orderBy: { createdAt: 'desc' }, take: 1 } } },
       },
     });
 
@@ -311,6 +324,89 @@ export class GetRentalContractDocumentHandler {
     const correlativeNumber = rental.contract?.correlativeNumber ?? null;
     const displayCorrelative = correlativeNumber ?? (isDraft ? 'BORRADOR' : formatRentalCode(rental.id));
 
+    // H-P1b (10-dic-2026): desglose detallado (alquiler + servicio de conductor - reserva = total) para contrato impreso.
+    const rentalAny = rental as typeof rental & {
+      chargeLines?: Array<{ concept: string; dailyRate: unknown; days: number; subtotal: unknown }>;
+      reservation?: { startAt?: Date | null; endAt?: Date | null; paymentAmount?: unknown; paymentValidatedAt?: Date | null } | null;
+      inquiry?: { quotations?: Array<{ estimatedDays?: number | null }> } | null;
+      planCode?: string;
+      companyDriverDailyRate?: unknown;
+      createdAt?: Date;
+    };
+    const billingWindow = resolveBillingWindow({
+      startAt: rental.startAt,
+      expectedEndAt: rental.expectedEndAt,
+      reservationStartAt: rentalAny.reservation?.startAt ?? null,
+      reservationEndAt: rentalAny.reservation?.endAt ?? null,
+      estimatedDays: rentalAny.inquiry?.quotations?.[0]?.estimatedDays ?? null,
+      fallbackStartAt: rentalAny.createdAt ?? now,
+    });
+    const costs = rental.vehicle
+      ? computeRentalCosts({
+          planCode: rentalAny.planCode ?? 'NORMAL',
+          vehicle: {
+            dailyRate: (rental.vehicle as any).dailyRate ?? null,
+            rateNormal: (rental.vehicle as any).rateNormal ?? null,
+            ratePlus: (rental.vehicle as any).ratePlus ?? null,
+            rateLibre: (rental.vehicle as any).rateLibre ?? null,
+          },
+          startAt: billingWindow.startAt,
+          expectedEndAt: billingWindow.expectedEndAt,
+          airportServiceAmount: null,
+          lateFee: null,
+          fuelPenalty: null,
+        })
+      : null;
+    const persistedDriverLine = (rentalAny.chargeLines ?? []).find((l) => l.concept === 'SERVICIO_CONDUCTOR') ?? null;
+    const isCompanyDriver =
+      isCompanyDriverVariantCode(rental.contract?.contractVariant) ||
+      rental.contract?.depositRequired === false;
+    const computedDriver = isCompanyDriver
+      ? computeCompanyDriverCharge({
+          dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
+          currency: process.env.COMPANY_DRIVER_DAILY_RATE_CURRENCY,
+          manualDailyRate:
+            rentalAny.companyDriverDailyRate != null ? Number(rentalAny.companyDriverDailyRate).toFixed(2) : null,
+          startAt: billingWindow.startAt,
+          expectedEndAt: billingWindow.expectedEndAt,
+        })
+      : null;
+    const driverForBreakdown = persistedDriverLine
+      ? {
+          dailyRate: Number(persistedDriverLine.dailyRate),
+          days: persistedDriverLine.days,
+          subtotal: Number(persistedDriverLine.subtotal),
+        }
+      : computedDriver?.configured
+        ? {
+            dailyRate: Number(computedDriver.dailyRate),
+            days: computedDriver.days,
+            subtotal: Number(computedDriver.total),
+          }
+        : null;
+    const resCreditForRent =
+      isCompanyDriver && rentalAny.reservation?.paymentValidatedAt && rentalAny.reservation.paymentAmount != null
+        ? Math.min(
+            Number(rentalAny.reservation.paymentAmount),
+            (costs?.rentalTotal ?? 0) + (driverForBreakdown?.subtotal ?? 0),
+          )
+        : 0;
+    const chargeBreakdown =
+      costs && (costs.rentalTotal > 0 || (driverForBreakdown?.subtotal ?? 0) > 0)
+        ? buildRentalChargeBreakdown({
+            currency: 'PEN',
+            rentalDailyRate: costs.dailyRate,
+            days: costs.daysCount,
+            rentalSubtotal: costs.rentalTotal,
+            companyDriver: driverForBreakdown,
+            reservationCreditApplied: resCreditForRent,
+          })
+        : null;
+    // pdf-lib StandardFonts (WinAnsi) no admite '−' (U+2212) ni '×' fuera de WinAnsi: normalizamos '-' y 'x' al dibujar en PDF.
+    const pdfSafeBreakdownText = chargeBreakdown
+      ? chargeBreakdown.summaryText.replace(/\u2212/g, '-').replace(/\u00b7/g, '|')
+      : null;
+
     const pdfCacheKey = [
       rental.id,
       rental.version ?? 0,
@@ -323,6 +419,7 @@ export class GetRentalContractDocumentHandler {
       printDateLima,
       rental.customer?.fullName ?? '',
       rental.vehicle?.plate ?? '',
+      pdfSafeBreakdownText ?? '',
     ].join(':');
 
     const cachedPdf = getCached(this.pdfCache, pdfCacheKey, nowMs);
@@ -414,6 +511,9 @@ export class GetRentalContractDocumentHandler {
           startAtLima: rental.startAt ? formatLimaDMY(rental.startAt) : '',
           expectedEndAtLima: rental.expectedEndAt ? formatLimaDMY(rental.expectedEndAt) : '',
           depositAmount: rental.deposit ? `${Number(rental.deposit.originalAmount).toFixed(2)} ${rental.deposit.currency}` : '0.00',
+          chargeBreakdownSummary: pdfSafeBreakdownText ?? undefined,
+          companyDriverServiceTotal: driverForBreakdown ? `S/ ${driverForBreakdown.subtotal.toFixed(2)}` : undefined,
+          totalChargedAmount: chargeBreakdown ? `S/ ${chargeBreakdown.totalExpected.toFixed(2)}` : undefined,
         });
 
         for (const field of fields) {
@@ -486,6 +586,17 @@ export class GetRentalContractDocumentHandler {
           size: 10,
           font: fontBold,
           color: rgb(0.7, 0.15, 0.15),
+        });
+      }
+
+      // H-P1b (10-dic-2026): estampa el desglose detallado en la primera página del contrato impreso.
+      if (i === 0 && pdfSafeBreakdownText) {
+        page.drawText(`Detalle de cobro: ${pdfSafeBreakdownText}`, {
+          x: 36,
+          y: 32,
+          size: 7.5,
+          font: fontRegular,
+          color: rgb(0.2, 0.2, 0.2),
         });
       }
 

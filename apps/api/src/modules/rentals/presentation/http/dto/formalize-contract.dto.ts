@@ -122,6 +122,11 @@ export class FormalizeContractDto {
   @IsBoolean()
   withDriver?: boolean;
 
+  /** H-P1b (10-dic-2026): tarifa diaria del servicio de conductor de la empresa (PEN/día). Si se envía al formalizar, se suma al total del alquiler y se registra como línea SERVICIO_CONDUCTOR. */
+  @IsOptional()
+  @IsNumberString()
+  companyDriverDailyRate?: string;
+
   /**
    * @deprecated Cierre Ola 2 (T7): el contrato se firma físicamente en papel. Se mantiene opcional por compatibilidad hacia atrás.
    */

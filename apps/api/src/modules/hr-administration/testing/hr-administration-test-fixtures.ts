@@ -165,6 +165,8 @@ export function buildEmployee(over: Partial<Employee> = {}): Employee {
     contractNotes: null,
     firebaseUid: null,
     version: 1,
+    createdBy: null,
+    createdByName: null,
     createdAt: new Date('2026-01-05T00:00:00Z'),
     updatedAt: new Date('2026-01-05T00:00:00Z'),
     ...over,

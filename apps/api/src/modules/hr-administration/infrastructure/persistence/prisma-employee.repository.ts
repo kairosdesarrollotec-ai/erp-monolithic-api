@@ -42,6 +42,8 @@ export class PrismaEmployeeRepository implements EmployeeRepositoryPort {
         contractType: data.contractType ?? null,
         contractUrl: data.contractUrl ?? null,
         contractNotes: data.contractNotes ?? null,
+        ...(data.createdBy ? { createdBy: data.createdBy } : {}),
+        ...(data.createdByName ? { createdByName: data.createdByName } : {}),
       },
     });
   }

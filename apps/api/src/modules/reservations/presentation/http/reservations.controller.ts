@@ -450,6 +450,7 @@ export class ReservationsController {
       reservationId: id,
       documentType: dto.documentType,
       objectUrl: dto.objectUrl,
+      durationSeconds: dto.durationSeconds,
     });
   }
 

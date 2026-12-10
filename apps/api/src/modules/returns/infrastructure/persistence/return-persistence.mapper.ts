@@ -3,6 +3,7 @@ import {
   ImmobilizationChargeRecord,
   ReturnDamageRecord,
   ReturnEvidenceRecord,
+  ReturnPendingChargeRecord,
   ReturnRecord,
   ReturnReminderRecord,
 } from '../../application/ports/return-repository.port';
@@ -16,6 +17,7 @@ export const RETURN_INCLUDE = {
   customer: { select: { fullName: true } },
   damages: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   immobilizationCharges: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  pendingCharges: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   reminder: true,
   /**
    * DEC-ALQ-COMPANY-DRIVER-004: `contract.depositRequired` (false = con conductor de la empresa, sin garantia
@@ -89,6 +91,40 @@ export function toReturnEvidenceRecord(row: ReturnEvidenceRow): ReturnEvidenceRe
     durationSeconds: row.durationSeconds ?? null,
     uploadedBy: row.uploadedBy,
     uploadedAt: row.uploadedAt,
+  };
+}
+
+export function toReturnPendingChargeRecord(row: {
+  id: string;
+  organizationId: string;
+  operatingCompanyId: string;
+  branchId: string;
+  returnId: string;
+  rentalId: string;
+  customerId: string;
+  concept: string;
+  description: string;
+  amount: Prisma.Decimal | number | string;
+  currency: string;
+  status: string;
+  createdBy: string;
+  createdAt: Date;
+}): ReturnPendingChargeRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    operatingCompanyId: row.operatingCompanyId,
+    branchId: row.branchId,
+    returnId: row.returnId,
+    rentalId: row.rentalId,
+    customerId: row.customerId,
+    concept: row.concept,
+    description: row.description,
+    amount: decimalToNumber(row.amount as Prisma.Decimal | number) ?? Number(row.amount),
+    currency: row.currency,
+    status: row.status,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
   };
 }
 
@@ -179,6 +215,7 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
     version: row.version,
     damages: row.damages.map(toReturnDamageRecord),
     immobilizationCharges: row.immobilizationCharges.map(toImmobilizationChargeRecord),
+    pendingCharges: ((row as any).pendingCharges ?? []).map(toReturnPendingChargeRecord),
     reminder: row.reminder ? toReturnReminderRecord(row.reminder) : null,
     vehicleFuelPenaltyPerLine: decimalToNumber(row.vehicle.fuelPenaltyPerLine),
     vehicleFuelMaxLines: (row.vehicle as { fuelMaxLines?: number | null }).fuelMaxLines ?? null,

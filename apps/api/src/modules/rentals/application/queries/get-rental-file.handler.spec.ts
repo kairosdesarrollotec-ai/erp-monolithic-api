@@ -654,12 +654,14 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
           zone: 'FUEL_LEVEL',
           type: 'PHOTO',
           label: 'Nivel de combustible',
+          etiqueta: 'Nivel de combustible',
           url: 'https://signed.example.com/rnc-devolucion-combustible-qa.jpg?sig=ok',
         },
         {
           zone: 'ODOMETER',
           type: 'PHOTO',
           label: 'Odómetro',
+          etiqueta: 'Odómetro',
           url: 'https://signed.example.com/rnc-devolucion-odometro-qa.jpg?sig=ok',
         },
       ]);

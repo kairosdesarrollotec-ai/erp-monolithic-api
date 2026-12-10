@@ -1,4 +1,5 @@
 import type { DepositScope } from './deposit-repository.port';
+import type { RentalChargeBreakdownLine } from '../../../rentals/domain/rental-charge-breakdown';
 
 /** Origen del dinero recibido: monto de la reserva, cobro de la garantia o pago del alquiler. */
 export type PaymentMovementSource = 'RESERVATION' | 'GUARANTEE' | 'RENT';
@@ -25,6 +26,9 @@ export interface PaymentMovement {
   rentalId: string | null;
   clientName: string;
   vehiclePlate: string | null;
+  /** H-P1b (10-dic-2026): líneas detalladas que componen el pago del alquiler (ALQUILER, SERVICIO_CONDUCTOR, RESERVA_APLICADA). */
+  lines?: RentalChargeBreakdownLine[] | null;
+  breakdownSummary?: string | null;
 }
 
 export interface ListPaymentMovementsFilters {

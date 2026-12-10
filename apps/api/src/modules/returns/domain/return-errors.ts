@@ -148,6 +148,17 @@ export class ReturnRentalNotFoundError extends DomainNotFoundError {
   }
 }
 
+/** H-D3 (10-dic-2026): cuando DEVOLUCION_TERCERO_REQUIERE_NOTIFICACION=true exige notificar al titular antes de cerrar. */
+export class HolderNotificationRequiredError extends DomainUnprocessableError {
+  readonly code = 'HOLDER_NOTIFICATION_REQUIRED';
+
+  constructor() {
+    super(
+      'La devolución fue entregada por un tercero y requiere registrar la notificación formal al titular antes de cerrar.',
+    );
+  }
+}
+
 export class ReturnDamageNotFoundError extends DomainNotFoundError {
   readonly code = 'RETURN_DAMAGE_NOT_FOUND';
 

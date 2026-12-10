@@ -118,67 +118,126 @@ export class PrismaRentalNotaryContractPersistence {
       },
     });
 
-    // DEC-ALQ-COMPANY-DRIVER-004: con conductor de la empresa no se crea garantia.
-    if (!input.depositRequired) return;
+    // DEC-ALQ-COMPANY-DRIVER-004: con conductor de la empresa no se crea garantia,
+    // pero SÍ se registra el pago del alquiler y la línea SERVICIO_CONDUCTOR (H-P1 / H-P1b).
+    if (input.depositRequired) {
+      // Decision 8 (22-oct-2026): comprobante del cobro (solo si hubo cobro; si la reserva cubre toda la garantia no hay pago).
+      const payment = input.payment;
+      const paymentData = payment
+        ? {
+            paymentAmount: new Prisma.Decimal(payment.amount),
+            paymentMethod: payment.method,
+            paymentOperationNumber: payment.operationNumber?.trim() || null,
+            payerName: payment.payerName.trim(),
+            payerDocumentNumber: payment.payerDocumentNumber?.trim() || null,
+            payerIsExternalAgent: payment.payerIsExternalAgent,
+            externalAgentVerifiedBy: payment.externalAgentVerifiedBy ?? null,
+            paymentVoucherDocumentId: payment.voucherDocumentId ?? null,
+            paymentRegisteredBy: payment.registeredBy,
+            destinationBankAccountId: payment.destinationBankAccountId ?? null,
+            destinationBankName: payment.destinationBankName?.trim() || null,
+            destinationAccountNumber: payment.destinationAccountNumber?.trim() || null,
+          }
+        : {};
 
-    // Decision 8 (22-oct-2026): comprobante del cobro (solo si hubo cobro; si la reserva cubre toda la garantia no hay pago).
-    const payment = input.payment;
-    const paymentData = payment
-      ? {
-          paymentAmount: new Prisma.Decimal(payment.amount),
-          paymentMethod: payment.method,
-          paymentOperationNumber: payment.operationNumber?.trim() || null,
-          payerName: payment.payerName.trim(),
-          payerDocumentNumber: payment.payerDocumentNumber?.trim() || null,
-          payerIsExternalAgent: payment.payerIsExternalAgent,
-          externalAgentVerifiedBy: payment.externalAgentVerifiedBy ?? null,
-          paymentVoucherDocumentId: payment.voucherDocumentId ?? null,
-          paymentRegisteredBy: payment.registeredBy,
-          destinationBankAccountId: payment.destinationBankAccountId ?? null,
-          destinationBankName: payment.destinationBankName?.trim() || null,
-          destinationAccountNumber: payment.destinationAccountNumber?.trim() || null,
-        }
-      : {};
-
-    await client.rentalDeposit.upsert({
-      where: { rentalId: input.rentalId },
-      create: {
-        rentalId: input.rentalId,
-        originalAmount: new Prisma.Decimal(input.depositAmount),
-        currency: input.currency,
-        reservationCreditAmount: new Prisma.Decimal(input.reservationCreditAmount),
-        reservationCreditExcess: new Prisma.Decimal(input.reservationCreditExcess),
-        status: 'HELD',
-        ...paymentData,
-      },
-      update: {
-        originalAmount: new Prisma.Decimal(input.depositAmount),
-        currency: input.currency,
-        reservationCreditAmount: new Prisma.Decimal(input.reservationCreditAmount),
-        reservationCreditExcess: new Prisma.Decimal(input.reservationCreditExcess),
-        status: 'HELD',
-        ...paymentData,
-      },
-    });
-
-    if (input.rentPayment) {
-      await client.rentalPayment.create({
-        data: {
+      await client.rentalDeposit.upsert({
+        where: { rentalId: input.rentalId },
+        create: {
           rentalId: input.rentalId,
-          amount: new Prisma.Decimal(input.rentPayment.amount),
-          currency: input.rentPayment.currency ?? 'PEN',
-          method: input.rentPayment.method,
-          operationNumber: input.rentPayment.operationNumber?.trim() || null,
-          payerName: input.rentPayment.payerName?.trim() || null,
-          payerDocumentNumber: input.rentPayment.payerDocumentNumber?.trim() || null,
-          destinationBankAccountId: input.rentPayment.destinationBankAccountId ?? null,
-          destinationBankName: input.rentPayment.destinationBankName?.trim() || null,
-          destinationAccountNumber: input.rentPayment.destinationAccountNumber?.trim() || null,
-          voucherDocumentId: input.rentPayment.voucherDocumentId ?? null,
-          status: 'PAID',
-          registeredBy: input.rentPayment.registeredBy,
+          originalAmount: new Prisma.Decimal(input.depositAmount),
+          currency: input.currency,
+          reservationCreditAmount: new Prisma.Decimal(input.reservationCreditAmount),
+          reservationCreditExcess: new Prisma.Decimal(input.reservationCreditExcess),
+          status: 'HELD',
+          ...paymentData,
+        },
+        update: {
+          originalAmount: new Prisma.Decimal(input.depositAmount),
+          currency: input.currency,
+          reservationCreditAmount: new Prisma.Decimal(input.reservationCreditAmount),
+          reservationCreditExcess: new Prisma.Decimal(input.reservationCreditExcess),
+          status: 'HELD',
+          ...paymentData,
         },
       });
+    }
+
+    // H-P1b (10-dic-2026): persiste línea detallada SERVICIO_CONDUCTOR si corresponde.
+    if (input.companyDriverServiceLine) {
+      const line = input.companyDriverServiceLine;
+      await client.rentalChargeLine.upsert({
+        where: { rentalId_concept: { rentalId: input.rentalId, concept: line.concept } },
+        create: {
+          rentalId: input.rentalId,
+          concept: line.concept,
+          dailyRate: new Prisma.Decimal(line.dailyRate),
+          days: line.days,
+          subtotal: new Prisma.Decimal(line.subtotal),
+          currency: line.currency ?? 'PEN',
+          registeredBy: line.registeredBy,
+          updatedBy: line.registeredBy,
+          notes: line.notes ?? null,
+        },
+        update: {
+          dailyRate: new Prisma.Decimal(line.dailyRate),
+          days: line.days,
+          subtotal: new Prisma.Decimal(line.subtotal),
+          currency: line.currency ?? 'PEN',
+          updatedBy: line.registeredBy,
+          notes: line.notes ?? null,
+        },
+      });
+    }
+
+    // H-P1: el pago del alquiler se registra siempre (con o sin garantía) de forma idempotente.
+    if (input.rentPayment) {
+      const trimmedOp = input.rentPayment.operationNumber?.trim() || null;
+      const voucherId = input.rentPayment.voucherDocumentId ?? null;
+      const duplicateOrClauses: Prisma.RentalPaymentWhereInput[] = [];
+      if (voucherId) {
+        duplicateOrClauses.push({ voucherDocumentId: voucherId });
+      }
+      if (trimmedOp) {
+        duplicateOrClauses.push({
+          operationNumber: trimmedOp,
+          amount: new Prisma.Decimal(input.rentPayment.amount),
+          method: input.rentPayment.method,
+        });
+      }
+      const existingPayment =
+        duplicateOrClauses.length > 0
+          ? await client.rentalPayment.findFirst({
+              where: {
+                rentalId: input.rentalId,
+                status: 'PAID',
+                OR: duplicateOrClauses,
+              },
+              select: { id: true },
+            })
+          : null;
+
+      if (!existingPayment) {
+        await client.rentalPayment.create({
+          data: {
+            rentalId: input.rentalId,
+            amount: new Prisma.Decimal(input.rentPayment.amount),
+            currency: input.rentPayment.currency ?? 'PEN',
+            method: input.rentPayment.method,
+            operationNumber: trimmedOp,
+            payerName: input.rentPayment.payerName?.trim() || null,
+            payerDocumentNumber: input.rentPayment.payerDocumentNumber?.trim() || null,
+            destinationBankAccountId: input.rentPayment.destinationBankAccountId ?? null,
+            destinationBankName: input.rentPayment.destinationBankName?.trim() || null,
+            destinationAccountNumber: input.rentPayment.destinationAccountNumber?.trim() || null,
+            voucherDocumentId: voucherId,
+            breakdownLines: input.rentPayment.breakdownLines
+              ? (input.rentPayment.breakdownLines as unknown as Prisma.InputJsonValue)
+              : undefined,
+            status: 'PAID',
+            registeredBy: input.rentPayment.registeredBy,
+          },
+        });
+      }
     }
   }
 }

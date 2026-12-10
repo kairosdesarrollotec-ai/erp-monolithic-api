@@ -206,6 +206,8 @@ export interface ReturnResponse {
   /** Cargo por retraso manual (null = sin registrar). */
   manualLateCharge: ManualLateChargeResponse | null;
   responsibilityDocument: ResponsibilityDocumentResponse | null;
+  /** H-D4 (10-dic-2026): true cuando devuelve un tercero o DEVOLUCION_RESPONSABILIDAD_SIEMPRE=true; false con titular. */
+  responsabilidadRequerida: boolean;
   /** Recordatorio previo 3 h antes de la hora pactada (null = aún no generado). */
   reminder: ReturnReminderResponse | null;
   /** Alertas operativas; solo en GET detalle y bandeja (las respuestas de comandos las omiten). */
@@ -227,10 +229,29 @@ export interface ReturnResponse {
   retainedAmount?: number | null;
   refundedAmount?: number | null;
   extraToCollect?: number | null;
+  /** H-D2 (10-dic-2026): 0 en devoluciones sin garantía; en ese caso las multas/daños van en `cargosAparte`. */
+  retenidoDeGarantia?: number | null;
+  cargosAparte?: Array<{
+    id: string;
+    concepto: string;
+    descripcion: string;
+    monto: number;
+    moneda: string;
+    estado: string;
+  }>;
+  /** H-D5 (10-dic-2026): saldo pendiente de cobro al cliente (excedente sobre garantía o cargos sin garantía). */
+  saldoPendienteCobro?: { monto: number; moneda: string };
+  /** Punto 3 (10-dic-2026): indicador explícito de resolución de garantía. */
+  resolucionGarantia?: 'LIBERAR' | 'RETENER_TODO' | 'SIN_GARANTIA';
+  /** H-D3 (10-dic-2026): true cuando devuelve un tercero y aún no hay notificación formal registrada al titular. */
+  notificacionTitularPendiente?: boolean;
   notes: string | null;
   createdAt: string;
   createdBy: string;
   createdByName?: string | null;
+  /** H-N21 (10-dic-2026): solo incluido con permiso AUDIT.VIEW_ACTORS (Gerencia / Admin). */
+  registradoPor?: { id: string; nombre: string } | null;
+  registradoEn?: string | null;
   updatedAt: string;
   updatedBy: string;
   version: number;
@@ -294,6 +315,8 @@ export interface ReturnEvidenceResponse {
   returnId: string;
   type: ReturnEvidenceType;
   zone: string;
+  /** H-N1b (10-dic-2026): etiqueta en español de la zona de evidencia. */
+  etiqueta: string;
   objectUrl: string;
   durationSeconds?: number | null;
   createdAt: string;

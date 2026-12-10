@@ -30,6 +30,7 @@ import { RequestEvidenceUploadSessionDto } from './dto/request-evidence-upload-s
 import { EvidenceUploadSessionResponse } from './dto/evidence-upload-session.response';
 import { RecordEvidenceDto } from './dto/record-evidence.dto';
 import { RentalEvidenceResponse } from './dto/rental-evidence.response';
+import { evidenceZoneLabel } from '../../../../common/domain/checklist-evidence';
 
 @Controller('rentals')
 @UseGuards(FirebaseAuthGuard)
@@ -89,6 +90,7 @@ export class RentalsEvidenceController {
       rentalId: record.rentalId,
       type: record.type,
       zone: record.zone,
+      etiqueta: evidenceZoneLabel(record.zone),
       objectUrl: record.objectUrl,
       videoTag: record.videoTag ?? null,
       durationSeconds: record.durationSeconds ?? null,
@@ -112,6 +114,7 @@ export class RentalsEvidenceController {
       rentalId: record.rentalId,
       type: record.type,
       zone: record.zone,
+      etiqueta: evidenceZoneLabel(record.zone),
       objectUrl: record.objectUrl,
       videoTag: record.videoTag ?? null,
       durationSeconds: record.durationSeconds ?? null,

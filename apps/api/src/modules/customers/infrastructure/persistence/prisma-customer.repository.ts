@@ -93,6 +93,8 @@ export class PrismaCustomerRepository extends CustomerRepositoryPort {
         email: data.email,
         phone: data.phone,
         address: data.address,
+        ...(data.createdBy ? { createdBy: data.createdBy } : {}),
+        ...(data.createdByName ? { createdByName: data.createdByName } : {}),
       },
     });
 
@@ -141,6 +143,8 @@ export class PrismaCustomerRepository extends CustomerRepositoryPort {
     status?: string | null;
     statusReason?: string | null;
     createdAt: Date;
+    createdBy?: string | null;
+    createdByName?: string | null;
     updatedAt: Date;
   }): Customer {
     return {
@@ -158,6 +162,8 @@ export class PrismaCustomerRepository extends CustomerRepositoryPort {
       riskStatus: row.status === 'AMBAR' || row.status === 'ROJO' ? row.status : 'NORMAL',
       riskReason: row.statusReason ?? null,
       createdAt: row.createdAt,
+      createdBy: row.createdBy ?? null,
+      createdByName: row.createdByName ?? null,
       updatedAt: row.updatedAt,
     };
   }

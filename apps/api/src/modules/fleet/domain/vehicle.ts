@@ -34,6 +34,8 @@ export interface FleetVehicle {
   /** P1 (27-nov-2026, deprecado): alias previo de fuelMaxLines. */
   fuelLevelLinesCapacity?: number | null;
   createdAt: Date;
+  createdBy?: string | null;
+  createdByName?: string | null;
   updatedAt: Date;
 }
 

@@ -22,6 +22,7 @@ import {
 } from '../../domain/alcohol-test-result';
 import {
   ChecklistPhotoLimitExceededError,
+  DeliveryEvidenceNotAllowedInStage3Error,
   EvidenceVideoLimitReachedError,
   EvidenceVideoTooShortError,
   RentalStateConflictError,
@@ -100,6 +101,14 @@ export class RecordEvidenceHandler {
     // Evidencias de paso 2 (ALCOHOL_TEST, MTC) en VALIDATION; paso 3 (BIOMETRIC_SHEET, RENIEC_RECORD) en NOTARY_EVALUATION/CONTRACTING; resto en PENDING_DELIVERY.
     const allowedStatuses = allowedEvidenceStatusesForZone(command.zone);
     if (!allowedStatuses.includes(rental.status)) {
+      if (
+        !isStep3EvidenceZone(command.zone) &&
+        command.zone !== 'ALCOHOL_TEST' &&
+        command.zone !== 'MTC' &&
+        (rental.status === 'NOTARY_EVALUATION' || rental.status === 'CONTRACTING')
+      ) {
+        throw new DeliveryEvidenceNotAllowedInStage3Error();
+      }
       throw new RentalStateConflictError('registrar evidencia de entrega en', rental.status);
     }
 

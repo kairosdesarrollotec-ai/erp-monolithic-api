@@ -242,6 +242,44 @@ paths:
         '403': { description: Permiso PAYMENT.READ_LIST requerido }
         '500': { description: Error interno del servidor }
 
+  /payments/pending-charges:
+    get:
+      operationId: listPendingCharges
+      summary: Cargos pendientes a cobrar aparte de devoluciones sin garantía (H-D2)
+      description: >
+        Requiere permiso PAYMENT.READ_LIST. Lista multas de combustible, daños, retraso y paralización generados
+        en devoluciones sin garantía para seguimiento de cobro aparte.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [PENDING, PAID, WAIVED] } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: Cargos pendientes a cobrar aparte
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PendingChargeItem' }
+                  meta:
+                    type: object
+                    required: [total, limit, offset]
+                    properties:
+                      total: { type: integer }
+                      limit: { type: integer }
+                      offset: { type: integer }
+        '400': { description: Parámetros inválidos }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso PAYMENT.READ_LIST requerido }
+        '500': { description: Error interno del servidor }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -269,6 +307,54 @@ components:
         rentalId: { type: string, format: uuid, nullable: true }
         clientName: { type: string }
         vehiclePlate: { type: string, nullable: true }
+        lines:
+          type: array
+          nullable: true
+          description: 'H-P1b: líneas que componen el pago del alquiler (ALQUILER, SERVICIO_CONDUCTOR, RESERVA_APLICADA).'
+          items:
+            type: object
+            properties:
+              concepto: { type: string }
+              label: { type: string }
+              dailyRate: { type: number, nullable: true }
+              days: { type: integer, nullable: true }
+              subtotal: { type: number }
+              currency: { type: string }
+        breakdownSummary: { type: string, nullable: true }
+        registradoPor:
+          type: object
+          nullable: true
+          description: 'H-N21: solo incluido si el actor tiene AUDIT.VIEW_ACTORS.'
+          properties:
+            id: { type: string }
+            nombre: { type: string }
+        registradoEn: { type: string, format: date-time, nullable: true }
+
+    PendingChargeItem:
+      type: object
+      required: [id, returnId, rentalId, customerId, clientName, concepto, descripcion, monto, moneda, estado, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        returnId: { type: string, format: uuid }
+        rentalId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        clientName: { type: string }
+        vehiclePlate: { type: string, nullable: true }
+        concepto:
+          type: string
+          description: 'Concepto del cargo pendiente (p. ej. MULTA_COMBUSTIBLE, DANO, RETRASO, PARALIZACION, EXCEDENTE_GARANTIA).'
+        descripcion: { type: string }
+        monto: { type: number }
+        moneda: { type: string }
+        estado: { type: string, enum: [PENDING, PAID, WAIVED] }
+        createdAt: { type: string, format: date-time }
+        registradoPor:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string }
+            nombre: { type: string }
+        registradoEn: { type: string, format: date-time, nullable: true }
 
     DepositStatus:
       type: string

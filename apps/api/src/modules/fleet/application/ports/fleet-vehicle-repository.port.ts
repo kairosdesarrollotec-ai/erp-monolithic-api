@@ -22,6 +22,8 @@ export interface CreateVehicleInput {
   rateLibre?: number | null;
   fuelPenaltyPerLine?: number | null;
   fuelMaxLines?: number | null;
+  createdBy?: string | null;
+  createdByName?: string | null;
 }
 
 export interface UpdateVehicleInput {

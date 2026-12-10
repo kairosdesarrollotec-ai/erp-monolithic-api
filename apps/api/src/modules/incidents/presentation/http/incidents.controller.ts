@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -41,6 +42,7 @@ import { IncidentScopeQueryDto } from './dto/incident-scope-query.dto';
 import { ListIncidentsQueryDto } from './dto/list-incidents-query.dto';
 import { IncidentDetailResponse, IncidentResponse } from './dto/incident.response';
 import { toIncidentDetailResponse, toIncidentResponse } from './incident.mapper';
+import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
 
 /**
  * Incidencias (INC-01 bandeja, INC-02 detalle/RIO) - contrato: packages/contracts/openapi/incidents.yaml.
@@ -57,6 +59,7 @@ export class IncidentsController {
     private readonly referIncidentToLegal: ReferIncidentToLegalHandler,
     private readonly getIncident: GetIncidentHandler,
     private readonly listIncidents: ListIncidentsHandler,
+    @Optional() private readonly registeredByAudit?: RegisteredByAuditService,
   ) {}
 
   @Post()
@@ -109,7 +112,32 @@ export class IncidentsController {
         cursor,
       ),
     );
-    return results.map(toIncidentResponse);
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: query.companyId,
+          branchId: query.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit
+        ? await this.registeredByAudit.resolveNames(
+            results.map((r) => r.createdBy),
+            query.companyId,
+          )
+        : new Map<string, string>();
+
+    return results.map((r) => ({
+      ...toIncidentResponse(r),
+      ...(canViewActors && this.registeredByAudit
+        ? this.registeredByAudit.format({
+            createdBy: r.createdBy,
+            createdByName: (r as { createdByName?: string | null }).createdByName ?? null,
+            createdAt: r.createdAt,
+            namesMap,
+          })
+        : {}),
+    }));
   }
 
   @Get(':id')
@@ -121,7 +149,29 @@ export class IncidentsController {
   ): Promise<IncidentDetailResponse> {
     const found = await this.getIncident.execute(new GetIncidentQuery(id, req.firebaseUid!, query.companyId, query.branchId));
     res.setHeader('ETag', `"${found.version}"`);
-    return toIncidentDetailResponse(found);
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: query.companyId,
+          branchId: query.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit && found.createdBy
+        ? await this.registeredByAudit.resolveNames([found.createdBy], query.companyId)
+        : new Map<string, string>();
+
+    return {
+      ...toIncidentDetailResponse(found),
+      ...(canViewActors && this.registeredByAudit
+        ? this.registeredByAudit.format({
+            createdBy: found.createdBy,
+            createdByName: (found as { createdByName?: string | null }).createdByName ?? null,
+            createdAt: found.createdAt,
+            namesMap,
+          })
+        : {}),
+    };
   }
 
   @Post(':id/commands/add-action')

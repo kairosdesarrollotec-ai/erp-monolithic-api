@@ -96,8 +96,28 @@ describe('CompleteInspectionHandler (DEV-04 / DEV-05 / BR-DEV-009)', () => {
     expect(JSON.stringify(deps.outboxRepository.publish.mock.calls)).not.toContain('BBBB');
   });
 
-  it('sin documento de responsabilidad -> 422 MISSING_RESPONSIBILITY_DOCUMENT y no muta el expediente', async () => {
+  it('H-D4: titular sin documento de responsabilidad -> permite completar inspección (opcional)', async () => {
     const { deps, handler } = build();
+    const result = await handler.execute(new CompleteInspectionCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 5, false));
+    expect(result.status).toBe('SIN_DANOS');
+    expect(deps.returns.update).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'SIN_DANOS', inspectedBy: 'uid-1' }),
+      fakeTx,
+    );
+  });
+
+  it('tercero sin documento de responsabilidad -> 422 MISSING_RESPONSIBILITY_DOCUMENT y no muta el expediente', async () => {
+    const { deps, handler } = build();
+    deps.returns.findById.mockResolvedValue(
+      buildReturnRecord({
+        status: 'INSPECCION',
+        custodyHolder: 'VELOXRENT',
+        customerPresent: false,
+        returnIdentityMatchesHolder: false,
+        version: 5,
+        notes: 'previa',
+      }),
+    );
     const error = await handler
       .execute(new CompleteInspectionCommand('ret-1', 'uid-1', 'comp-1', 'branch-1', 5, false))
       .catch((e: unknown) => e);

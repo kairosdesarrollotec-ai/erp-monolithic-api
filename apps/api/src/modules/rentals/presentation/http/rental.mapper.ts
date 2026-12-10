@@ -47,6 +47,8 @@ export function toRentalResponse(
       code: doc.code,
       label: doc.label,
       kind: doc.kind,
+      tipo: doc.tipo,
+      requerido: doc.requerido,
       field: doc.field,
     })),
     requiredGuarantee: requiredGuarantee(record.vehicleDepositMinimum, record.notaryEvaluation?.result ?? null),
@@ -167,6 +169,30 @@ export function toRentalResponse(
     reservationCreditExcess: record.deposit?.reservationCreditExcess ?? record.contract?.reservationCreditExcess ?? '0.00',
     ...(record.reservationCredit !== undefined ? { reservationCredit: record.reservationCredit } : {}),
     ...(record.companyDriverCharge !== undefined ? { companyDriverCharge: record.companyDriverCharge } : {}),
+    ...(record.chargeLines && record.chargeLines.length > 0
+      ? {
+          chargeLines: record.chargeLines.map((l) => ({
+            id: l.id,
+            concepto: l.concept,
+            dailyRate: Number(l.dailyRate),
+            days: l.days,
+            subtotal: Number(l.subtotal),
+            currency: l.currency,
+            registeredBy: l.registeredBy,
+            registeredAt: l.registeredAt.toISOString(),
+            notes: l.notes ?? null,
+          })),
+        }
+      : {}),
+    ...(record.chargeBreakdown !== undefined ? { chargeBreakdown: record.chargeBreakdown } : {}),
+    ...(options?.canViewActors
+      ? {
+          registradoPor: record.createdBy
+            ? { id: record.createdBy, nombre: record.createdByName?.trim() || record.createdBy }
+            : null,
+          registradoEn: record.createdAt.toISOString(),
+        }
+      : {}),
     ...(record.hasExtensionBreach !== undefined ? { hasExtensionBreach: record.hasExtensionBreach } : {}),
     contractNumber: record.contract?.correlativeNumber ?? null,
     contractStatus: deriveContractLifecycleStatus(record.contract),
