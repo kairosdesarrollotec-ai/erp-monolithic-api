@@ -25,6 +25,7 @@ import {
   summarizeCompleteness,
   toNumberOrNull,
 } from '../../domain/rental-file-rules';
+import { resolveBillingWindow } from '../../domain/billing-window';
 import type {
   NotaryBiometricStatus,
   RentalFileOtherEvidenceItemResponse,
@@ -175,6 +176,12 @@ export class GetRentalFileHandler {
         alcoholTestResult: true,
         companyDriverDailyRate: true,
         reservationId: true,
+        // N17: días de la cotización vigente para facturar un alquiler directo aún sin fechas.
+        inquiry: {
+          select: {
+            quotations: { orderBy: { createdAt: 'desc' }, take: 1, select: { estimatedDays: true } },
+          },
+        },
         validationRequiresRecheck: true,
         notaryRequiresRecheck: true,
         contractRequiresRecheck: true,
@@ -542,8 +549,16 @@ export class GetRentalFileHandler {
     const fuelPenalty = toNumberOrNull(ret?.fuelPenaltyAmount);
     const manualDiscountsTotal = manualDeductions && manualDeductions._count > 0 ? roundMoney(Number(manualDeductions._sum.amount ?? 0)) : null;
 
-    const startAt = rental.startAt ?? rental.reservation?.startAt ?? rental.createdAt;
-    const scheduledReturnAt = rental.expectedEndAt ?? rental.reservation?.endAt ?? startAt;
+    const billingWindow = resolveBillingWindow({
+      startAt: rental.startAt,
+      expectedEndAt: rental.expectedEndAt,
+      reservationStartAt: rental.reservation?.startAt ?? null,
+      reservationEndAt: rental.reservation?.endAt ?? null,
+      estimatedDays: rental.inquiry?.quotations?.[0]?.estimatedDays ?? null,
+      fallbackStartAt: rental.createdAt,
+    });
+    const startAt = billingWindow.startAt;
+    const scheduledReturnAt = billingWindow.expectedEndAt ?? startAt;
     const costs = computeRentalCosts({
       planCode: rental.planCode,
       vehicle: rental.vehicle,

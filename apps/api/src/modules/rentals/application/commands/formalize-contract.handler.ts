@@ -23,6 +23,7 @@ import { requiredGuarantee } from '../../domain/guarantee-requirement';
 import { missingPaymentProof, PAYMENT_METHODS, PaymentMethod } from '../../../reservations/domain/reservation-payment-method';
 import { contractVariantCode, contractVariantLabel } from '../../domain/contract-variant';
 import { computeRentalCosts, VehicleRates } from '../../domain/rental-file-rules';
+import { resolveBillingWindow } from '../../domain/billing-window';
 import { computeCompanyDriverCharge } from '../../domain/company-driver-charge';
 import { FormalizeContractCommand } from './formalize-contract.command';
 
@@ -183,11 +184,22 @@ export class FormalizeContractHandler {
         ratePlus: (vehicle as any)?.ratePlus ?? null,
         rateLibre: (vehicle as any)?.rateLibre ?? null,
       };
+      // N17: un alquiler directo aún no tiene fechas; se factura con los días de la cotización de su consulta.
+      const inquiryForDays =
+        !current.reservationId && !current.expectedEndAt && current.inquiryId
+          ? await this.rentals.findInquiryForRental(current.inquiryId, scope.organizationId, tx)
+          : null;
+      const billingWindow = resolveBillingWindow({
+        startAt: current.startAt,
+        expectedEndAt: current.expectedEndAt,
+        estimatedDays: inquiryForDays?.quotations[0]?.estimatedDays ?? null,
+        fallbackStartAt: current.createdAt ?? new Date(),
+      });
       const costs = computeRentalCosts({
         planCode: current.planCode,
         vehicle: vehicleRates,
-        startAt: current.startAt,
-        expectedEndAt: current.expectedEndAt,
+        startAt: billingWindow.startAt,
+        expectedEndAt: billingWindow.expectedEndAt,
         airportServiceAmount: null,
         lateFee: null,
         fuelPenalty: null,
@@ -200,8 +212,8 @@ export class FormalizeContractHandler {
           dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
           currency: 'PEN',
           manualDailyRate: current.companyDriverDailyRate,
-          startAt: current.startAt,
-          expectedEndAt: current.expectedEndAt,
+          startAt: billingWindow.startAt,
+          expectedEndAt: billingWindow.expectedEndAt,
         });
         if (driverCharge.configured) {
           totalRentCents += toCents(driverCharge.total);

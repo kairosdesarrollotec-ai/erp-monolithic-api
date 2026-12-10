@@ -122,7 +122,7 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
   async findCustomerById(id: string): Promise<ReservationCustomerRecord | null> {
     return this.prisma.customer.findUnique({
       where: { id },
-      select: { id: true, organizationId: true, operatingCompanyId: true, status: true, nationality: true },
+      select: { id: true, organizationId: true, operatingCompanyId: true, status: true, nationality: true, documentType: true },
     });
   }
 

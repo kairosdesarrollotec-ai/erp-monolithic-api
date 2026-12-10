@@ -16,6 +16,8 @@ export type ReservationDocumentType =
   | 'LODGING_PROOF'
   | 'PASSPORT'
   | 'FOREIGNER_CARD'
+  | 'RUC_SHEET'
+  | 'ADDENDUM'
   | 'VIDEO_360'
   | 'SIGNED_ACCEPTANCE'
   | 'OTHER';
