@@ -3,7 +3,7 @@ import { RentalRepositoryPort } from '../../../rentals/application/ports/rental-
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
-import { ReturnRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
+import { ReturnPendingChargeRecord, ReturnRecord, ReturnRepositoryPort, UpsertReturnPendingChargeInput } from '../ports/return-repository.port';
 import { ReturnDepositSettlementPort } from '../ports/return-deposit-settlement.port';
 import { ReturnOpenIncidentsPort } from '../ports/return-open-incidents.port';
 import { ReturnAccessService } from '../services/return-access.service';
@@ -191,6 +191,118 @@ export class CloseFinancialHandler {
         depositApplied = result.applied;
       }
 
+      // H-D2 y H-D5 (10-dic-2026):
+      // - Sin garantía (H-D2): multa de combustible, daños, retraso y paralización pasan a return_pending_charges.
+      // - Con garantía (H-D5): si totalCargos supera la garantía, el excedente se registra como cargo pendiente
+      //   idempotente (concept: 'EXCEDENTE_GARANTIA') para que no se pierda al archivar.
+      const damagesTotal = roundMoney(
+        (current.damages ?? []).reduce((acc, d) => acc + (d.estimatedAmount ?? 0), 0),
+      );
+      const totalChargesAmount = roundMoney(
+        damagesTotal + fuelPenaltyTotal + lateChargeTotal + immobilizationTotal + manualDeductionsTotal,
+      );
+      const guaranteeAmount = depositApplicable
+        ? (depositedAmount ?? (deposit ? roundMoney(Number(deposit.originalAmount)) : null))
+        : null;
+      const guaranteeExcessAmount =
+        depositApplicable && guaranteeAmount !== null
+          ? roundMoney(Math.max(0, totalChargesAmount - guaranteeAmount))
+          : 0;
+
+      let pendingCharges: ReturnPendingChargeRecord[] = updated.pendingCharges ?? [];
+      const separateDrafts: UpsertReturnPendingChargeInput[] = [];
+      if (!depositApplicable) {
+        if (fuelPenaltyTotal > 0) {
+          separateDrafts.push({
+            organizationId: context.organizationId,
+            operatingCompanyId: context.companyId,
+            branchId: context.branchId,
+            returnId: updated.id,
+            rentalId: updated.rentalId,
+            customerId: updated.customerId,
+            concept: 'MULTA_COMBUSTIBLE',
+            description: 'Multa por combustible faltante',
+            amount: fuelPenaltyTotal,
+            currency: 'PEN',
+            createdBy: command.firebaseUid,
+          });
+        }
+        if (damagesTotal > 0) {
+          separateDrafts.push({
+            organizationId: context.organizationId,
+            operatingCompanyId: context.companyId,
+            branchId: context.branchId,
+            returnId: updated.id,
+            rentalId: updated.rentalId,
+            customerId: updated.customerId,
+            concept: 'DANO',
+            description: 'Cargo por daños registrados en devolución',
+            amount: damagesTotal,
+            currency: 'PEN',
+            createdBy: command.firebaseUid,
+          });
+        }
+        if (lateChargeTotal > 0) {
+          separateDrafts.push({
+            organizationId: context.organizationId,
+            operatingCompanyId: context.companyId,
+            branchId: context.branchId,
+            returnId: updated.id,
+            rentalId: updated.rentalId,
+            customerId: updated.customerId,
+            concept: 'RETRASO',
+            description: 'Cargo por retraso en devolución',
+            amount: lateChargeTotal,
+            currency: 'PEN',
+            createdBy: command.firebaseUid,
+          });
+        }
+        if (immobilizationTotal > 0) {
+          separateDrafts.push({
+            organizationId: context.organizationId,
+            operatingCompanyId: context.companyId,
+            branchId: context.branchId,
+            returnId: updated.id,
+            rentalId: updated.rentalId,
+            customerId: updated.customerId,
+            concept: 'PARALIZACION',
+            description: 'Cargo por paralización del vehículo',
+            amount: immobilizationTotal,
+            currency: 'PEN',
+            createdBy: command.firebaseUid,
+          });
+        }
+      } else if (guaranteeExcessAmount > 0) {
+        separateDrafts.push({
+          organizationId: context.organizationId,
+          operatingCompanyId: context.companyId,
+          branchId: context.branchId,
+          returnId: updated.id,
+          rentalId: updated.rentalId,
+          customerId: updated.customerId,
+          concept: 'EXCEDENTE_GARANTIA',
+          description: 'Saldo por daños y multas que excede la garantía',
+          amount: guaranteeExcessAmount,
+          currency: 'PEN',
+          createdBy: command.firebaseUid,
+        });
+      }
+
+      if (separateDrafts.length > 0) {
+        if (this.returns.upsertPendingCharges) {
+          pendingCharges = await this.returns.upsertPendingCharges(separateDrafts, tx);
+        } else {
+          const nowCharge = new Date();
+          pendingCharges = separateDrafts.map((d, idx) => ({
+            id: `pending-${updated.id}-${idx + 1}`,
+            ...d,
+            currency: d.currency ?? 'PEN',
+            status: 'PENDING',
+            createdAt: nowCharge,
+          }));
+        }
+      }
+
       await this.auditRepository.recordRentalEvent(
         {
           organizationId: context.organizationId,
@@ -210,6 +322,17 @@ export class CloseFinancialHandler {
             depositStatus: plan?.status,
             depositAdjusted: depositApplied,
             fuelPenaltyReference: fuelPenaltyTotal,
+            ...(!depositApplicable
+              ? {
+                  retenidoDeGarantia: 0,
+                  cargosAparte: pendingCharges.map((c) => ({ concepto: c.concept, monto: c.amount })),
+                }
+              : guaranteeExcessAmount > 0
+                ? {
+                    saldoPendienteCobro: { monto: guaranteeExcessAmount, moneda: 'PEN' },
+                    cargosAparte: pendingCharges.map((c) => ({ concepto: c.concept, monto: c.amount })),
+                  }
+                : {}),
           },
         },
         tx,
@@ -236,9 +359,6 @@ export class CloseFinancialHandler {
         tx,
       );
 
-      const guaranteeAmount = depositApplicable
-        ? (depositedAmount ?? (deposit ? roundMoney(Number(deposit.originalAmount)) : null))
-        : null;
       const effectiveRetainedAmount = !depositApplicable
         ? null
         : depositAlreadySettled && deposit?.status === 'RETAINED' && retainedAmount === 0
@@ -251,7 +371,7 @@ export class CloseFinancialHandler {
           : refundAmount;
       const extraToCollect =
         depositApplicable && guaranteeAmount !== null && effectiveRetainedAmount !== null
-          ? roundMoney(Math.max(effectiveRetainedAmount - guaranteeAmount, 0))
+          ? roundMoney(Math.max(effectiveRetainedAmount - guaranteeAmount, guaranteeExcessAmount, 0))
           : null;
 
       return {
@@ -260,6 +380,7 @@ export class CloseFinancialHandler {
         retainedAmount: effectiveRetainedAmount,
         refundedAmount: effectiveRefundedAmount,
         extraToCollect,
+        pendingCharges,
         ...(rncReadings
           ? {
               deliveryOdometerKm: rncReadings.deliveryOdometerKm ?? null,

@@ -7,7 +7,9 @@ import {
   RentalDepositRecord,
   RentalExtensionRecord,
   RentalPaymentRecord,
+  RentalChargeLineRecord,
 } from '../../application/ports/rental-repository.port';
+import type { RentalChargeBreakdownLine } from '../../domain/rental-charge-breakdown';
 import { RentalStatus } from '../../domain/rental-status';
 import { ExtensionStatus } from '../../domain/extension-status';
 import { RentalPartyRole } from '../../domain/rental-party-role';
@@ -205,6 +207,7 @@ export function toRentalPaymentRecord(row: {
   destinationBankName: string | null;
   destinationAccountNumber: string | null;
   voucherDocumentId: string | null;
+  breakdownLines?: unknown;
   status: string;
   registeredBy: string;
   registeredAt: Date;
@@ -222,9 +225,42 @@ export function toRentalPaymentRecord(row: {
     destinationBankName: row.destinationBankName ?? null,
     destinationAccountNumber: row.destinationAccountNumber ?? null,
     voucherDocumentId: row.voucherDocumentId ?? null,
+    breakdownLines: Array.isArray(row.breakdownLines)
+      ? (row.breakdownLines as RentalChargeBreakdownLine[])
+      : null,
     status: row.status,
     registeredBy: row.registeredBy,
     registeredAt: row.registeredAt,
+  };
+}
+
+export function toRentalChargeLineRecord(row: {
+  id: string;
+  rentalId: string;
+  concept: string;
+  dailyRate: Prisma.Decimal | number | string;
+  days: number;
+  subtotal: Prisma.Decimal | number | string;
+  currency: string;
+  registeredBy: string;
+  registeredAt: Date;
+  updatedBy: string | null;
+  updatedAt: Date;
+  notes: string | null;
+}): RentalChargeLineRecord {
+  return {
+    id: row.id,
+    rentalId: row.rentalId,
+    concept: row.concept,
+    dailyRate: Number(row.dailyRate.toString()).toFixed(2),
+    days: row.days,
+    subtotal: Number(row.subtotal.toString()).toFixed(2),
+    currency: row.currency,
+    registeredBy: row.registeredBy,
+    registeredAt: row.registeredAt,
+    updatedBy: row.updatedBy ?? null,
+    updatedAt: row.updatedAt,
+    notes: row.notes ?? null,
   };
 }
 
@@ -272,6 +308,7 @@ export function toRentalRecord(row: RentalWithRelations): RentalRecord {
     contract: toRentalContractRecord(row.contract),
     deposit: toRentalDepositRecord(row.deposit),
     payments: ((row as any).payments ?? []).map(toRentalPaymentRecord),
+    chargeLines: ((row as any).chargeLines ?? []).map(toRentalChargeLineRecord),
     validationRequiresRecheck: (row as any).validationRequiresRecheck ?? false,
     notaryRequiresRecheck: (row as any).notaryRequiresRecheck ?? false,
     contractRequiresRecheck: (row as any).contractRequiresRecheck ?? false,

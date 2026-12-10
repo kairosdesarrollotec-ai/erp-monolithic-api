@@ -3,6 +3,7 @@ import { RentalStatus } from '../../../domain/rental-status';
 import { AlcoholTestResult } from '../../../domain/alcohol-test-result';
 import { IdentityMode, NotaryResult, ReniecResult } from '../../../domain/notary-result';
 import { RentalPartyRole } from '../../../domain/rental-party-role';
+import type { RentalChargeBreakdown } from '../../../domain/rental-charge-breakdown';
 
 export interface RentalPartyResponse {
   id: string;
@@ -97,11 +98,13 @@ export interface GuaranteePaymentResponse {
   registeredBy: string | null;
 }
 
-/** BR-CON-004: documento requerido segun la nacionalidad del cliente. */
+/** BR-CON-004 / H-X1: documento o dato requerido segun la nacionalidad del cliente. */
 export interface RequiredDocumentResponse {
   code: string;
   label: string;
   kind: 'DOCUMENT' | 'DATA';
+  tipo: 'archivo' | 'dato';
+  requerido: boolean;
   /** Campo de validate-documents con el que se confirma (null para DATA, p. ej. la fecha de ingreso). */
   field: string | null;
 }
@@ -222,6 +225,23 @@ export interface RentalResponse {
   reservationCredit?: ReservationCreditResponse | null;
   /** Solo en GET /rentals/{id}: cargo del conductor de la empresa; null si el alquiler es sin conductor de la empresa. */
   companyDriverCharge?: CompanyDriverChargeResponse | null;
+  /** H-P1b (10-dic-2026): líneas de cargo persistidas (p. ej. SERVICIO_CONDUCTOR). */
+  chargeLines?: Array<{
+    id: string;
+    concepto: string;
+    dailyRate: number;
+    days: number;
+    subtotal: number;
+    currency: string;
+    registeredBy: string;
+    registeredAt: string;
+    notes: string | null;
+  }>;
+  /** H-P1b (10-dic-2026): desglose unificado de cargos (alquiler + servicio de conductor - reserva = total). */
+  chargeBreakdown?: RentalChargeBreakdown | null;
+  /** H-N21 (10-dic-2026): solo incluido cuando el actor tiene permiso AUDIT.VIEW_ACTORS (Gerencia / Admin). */
+  registradoPor?: { id: string; nombre: string } | null;
+  registradoEn?: string | null;
   /** Solo en GET /rentals/{id}: ampliaciones, la mas reciente primero. */
   extensions?: RentalExtensionResponse[];
   /** Solo en el listado: true si el alquiler tiene una falta grave de ampliacion registrada (BR-ALQ-013). */

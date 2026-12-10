@@ -6,6 +6,8 @@ import { TransactionManagerPort } from '../../../../common/application/ports/tra
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import { RentalStateConflictError, VehicleUnavailableForExtensionError } from '../../domain/rental-errors';
+import { computeCompanyDriverCharge } from '../../domain/company-driver-charge';
+import { isCompanyDriverVariantCode } from '../../domain/contract-variant';
 import { AuthorizeExtensionCommand } from './authorize-extension.command';
 
 /**
@@ -94,6 +96,57 @@ export class AuthorizeExtensionHandler {
         tx,
       );
 
+      // H-P1b (10-dic-2026): al autorizar una ampliación, recalcula la línea SERVICIO_CONDUCTOR con los nuevos días
+      // y deja el movimiento registrado en el historial de auditoría.
+      const isCompanyDriver = isCompanyDriverVariantCode(updated.contract?.contractVariant);
+      let driverLineRecalc: {
+        previousDays: number;
+        newDays: number;
+        dailyRate: string;
+        previousSubtotal: string;
+        newSubtotal: string;
+      } | null = null;
+      if (isCompanyDriver) {
+        const previousCharge = computeCompanyDriverCharge({
+          dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
+          currency: process.env.COMPANY_DRIVER_DAILY_RATE_CURRENCY,
+          manualDailyRate: current.companyDriverDailyRate,
+          startAt: current.startAt,
+          expectedEndAt: current.expectedEndAt,
+        });
+        const newCharge = computeCompanyDriverCharge({
+          dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
+          currency: process.env.COMPANY_DRIVER_DAILY_RATE_CURRENCY,
+          manualDailyRate: updated.companyDriverDailyRate,
+          startAt: updated.startAt,
+          expectedEndAt: updated.expectedEndAt ?? currentExtension.requestedEndAt,
+        });
+        if (newCharge.configured) {
+          if (this.rentals.upsertChargeLine) {
+            await this.rentals.upsertChargeLine(
+              {
+                rentalId: updated.id,
+                concept: 'SERVICIO_CONDUCTOR',
+                dailyRate: newCharge.dailyRate,
+                days: newCharge.days,
+                subtotal: newCharge.total,
+                currency: newCharge.currency,
+                registeredBy: command.firebaseUid,
+                notes: `Recalculado por ampliación ${currentExtension.id}`,
+              },
+              tx,
+            );
+          }
+          driverLineRecalc = {
+            previousDays: previousCharge.days,
+            newDays: newCharge.days,
+            dailyRate: newCharge.dailyRate,
+            previousSubtotal: previousCharge.total,
+            newSubtotal: newCharge.total,
+          };
+        }
+      }
+
       await this.auditRepository.recordRentalEvent(
         {
           organizationId: context.organizationId,
@@ -104,10 +157,28 @@ export class AuthorizeExtensionHandler {
             extensionId: currentExtension.id,
             newExpectedEndAt: currentExtension.requestedEndAt.toISOString(),
             newStatus: 'ACTIVE',
+            ...(driverLineRecalc ? { companyDriverLineRecalculated: driverLineRecalc } : {}),
           },
         },
         tx,
       );
+
+      if (driverLineRecalc && driverLineRecalc.newDays !== driverLineRecalc.previousDays) {
+        await this.auditRepository.recordRentalEvent(
+          {
+            organizationId: context.organizationId,
+            actorUserId: command.firebaseUid,
+            rentalId: updated.id,
+            action: 'COMPANY_DRIVER_LINE_RECALCULATED',
+            changes: {
+              reason: 'EXTENSION_AUTHORIZED',
+              extensionId: currentExtension.id,
+              ...driverLineRecalc,
+            },
+          },
+          tx,
+        );
+      }
 
       await this.outboxRepository.publish(
         {

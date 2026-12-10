@@ -12,6 +12,7 @@ import { RegisterAdjustmentHandler } from './application/commands/register-adjus
 import { ApproveRefundHandler } from './application/commands/approve-refund.handler';
 import { CloseFinancialHandler } from './application/commands/close-financial.handler';
 import { ListPaymentMovementsHandler } from './application/queries/list-payment-movements.handler';
+import { ListPendingChargesHandler } from './application/queries/list-pending-charges.handler';
 import { PaymentMovementRepositoryPort } from './application/ports/payment-movement-repository.port';
 import { PrismaPaymentMovementRepository } from './infrastructure/persistence/prisma-payment-movement.repository';
 import { DepositRepositoryPort } from './application/ports/deposit-repository.port';
@@ -32,6 +33,7 @@ import { PrismaDepositRepository } from './infrastructure/persistence/prisma-dep
     GetDepositHandler,
     GetDepositsSummaryHandler,
     ListPaymentMovementsHandler,
+    ListPendingChargesHandler,
     RegisterAdjustmentHandler,
     ApproveRefundHandler,
     CloseFinancialHandler,

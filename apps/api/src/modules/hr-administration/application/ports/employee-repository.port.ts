@@ -22,6 +22,8 @@ export interface CreateEmployeeData {
   contractType?: string | null;
   contractUrl?: string | null;
   contractNotes?: string | null;
+  createdBy?: string | null;
+  createdByName?: string | null;
 }
 
 export interface UpdateEmployeeData {

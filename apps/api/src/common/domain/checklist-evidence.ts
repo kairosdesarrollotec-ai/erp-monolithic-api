@@ -26,6 +26,26 @@ export const CHECKLIST_EXCLUDED_ZONES = [
   'ODOMETER',
 ] as const;
 
+/** H-N1b (10-dic-2026): etiquetas canónicas en español para todas las zonas de evidencia (exportaciones y expediente imprimible). */
+export const EVIDENCE_ZONE_LABELS: Readonly<Record<string, string>> = {
+  FRONTAL: 'Frontal',
+  LATERAL_IZQUIERDO: 'Lateral izquierdo',
+  LATERAL_DERECHO: 'Lateral derecho',
+  POSTERIOR: 'Posterior',
+  INTERIOR: 'Interior',
+  FUEL_LEVEL: 'Nivel de combustible',
+  ODOMETER: 'Odómetro',
+  ALCOHOL_TEST: 'Prueba de alcoholemia',
+  MTC: 'Consulta MTC',
+  BIOMETRIC_SHEET: 'Hoja biométrica',
+  RENIEC_RECORD: 'Constancia RENIEC',
+};
+
+export function evidenceZoneLabel(zone: string): string {
+  const normalized = normalizeEvidenceZone(zone);
+  return EVIDENCE_ZONE_LABELS[normalized] ?? normalized;
+}
+
 const CANONICAL_EVIDENCE_ZONES: ReadonlySet<string> = new Set([
   ...CHECKLIST_VEHICLE_ZONES,
   ...CHECKLIST_EXCLUDED_ZONES,

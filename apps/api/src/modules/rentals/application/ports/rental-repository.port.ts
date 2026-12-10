@@ -1,4 +1,5 @@
 import type { CompanyDriverCharge } from '../../domain/company-driver-charge';
+import type { RentalChargeBreakdown, RentalChargeBreakdownLine } from '../../domain/rental-charge-breakdown';
 import type { Prisma } from '@prisma/client';
 import { RentalStatus } from '../../domain/rental-status';
 import { AlcoholTestResult } from '../../domain/alcohol-test-result';
@@ -123,9 +124,37 @@ export interface RentalPaymentRecord {
   destinationBankName: string | null;
   destinationAccountNumber: string | null;
   voucherDocumentId: string | null;
+  breakdownLines?: RentalChargeBreakdownLine[] | null;
   status: string;
   registeredBy: string;
   registeredAt: Date;
+}
+
+/** H-P1b (10-dic-2026): línea detallada de cargos persistida del alquiler (p. ej. SERVICIO_CONDUCTOR). */
+export interface RentalChargeLineRecord {
+  id: string;
+  rentalId: string;
+  concept: string;
+  dailyRate: string;
+  days: number;
+  subtotal: string;
+  currency: string;
+  registeredBy: string;
+  registeredAt: Date;
+  updatedBy: string | null;
+  updatedAt: Date;
+  notes: string | null;
+}
+
+export interface UpsertRentalChargeLineInput {
+  rentalId: string;
+  concept: 'SERVICIO_CONDUCTOR' | string;
+  dailyRate: string;
+  days: number;
+  subtotal: string;
+  currency?: string;
+  registeredBy: string;
+  notes?: string | null;
 }
 
 export interface CompanyBankAccountRecord {
@@ -179,6 +208,10 @@ export interface RentalRecord {
   deposit?: RentalDepositRecord | null;
   /** TAREA 4 (Ola 2): Pagos de alquiler independientes de la garantía. */
   payments?: RentalPaymentRecord[];
+  /** H-P1b (10-dic-2026): líneas detalladas de cargos del alquiler (p. ej. SERVICIO_CONDUCTOR). */
+  chargeLines?: RentalChargeLineRecord[];
+  /** H-P1b (10-dic-2026): desglose unificado de cargos (alquiler + conductor - reserva = total). */
+  chargeBreakdown?: RentalChargeBreakdown | null;
   /** T9 (Ola 2): Banderas de revalidación cuando se re-guardan pasos previos con cambios críticos. */
   validationRequiresRecheck?: boolean;
   notaryRequiresRecheck?: boolean;
@@ -317,6 +350,10 @@ export interface FormalizeContractInput {
   payment?: FormalizeContractPaymentInput;
   /** TAREA 4 (Ola 2): Pago independiente del alquiler. */
   rentPayment?: FormalizeContractRentPaymentInput;
+  /** H-P1b (10-dic-2026): tarifa diaria del conductor enviada al formalizar. */
+  companyDriverDailyRate?: string;
+  /** H-P1b (10-dic-2026): línea SERVICIO_CONDUCTOR a persistir al formalizar. */
+  companyDriverServiceLine?: Omit<UpsertRentalChargeLineInput, 'rentalId'>;
 }
 
 export interface FormalizeContractPaymentInput {
@@ -345,6 +382,7 @@ export interface FormalizeContractRentPaymentInput {
   destinationBankName?: string;
   destinationAccountNumber?: string;
   voucherDocumentId?: string;
+  breakdownLines?: RentalChargeBreakdownLine[];
   registeredBy: string;
 }
 
@@ -646,4 +684,9 @@ export abstract class RentalRepositoryPort {
     companyId: string,
     tx?: Prisma.TransactionClient,
   ): Promise<CompanyBankAccountRecord | null>;
+  /** H-P1b (10-dic-2026): crea o actualiza una línea detallada de cargo del alquiler (p. ej. SERVICIO_CONDUCTOR). */
+  upsertChargeLine?(
+    input: UpsertRentalChargeLineInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<RentalChargeLineRecord>;
 }

@@ -11,17 +11,19 @@ import {
   ReturnDamageRecord,
   ReturnEvidenceCounts,
   ReturnEvidenceRecord,
+  ReturnPendingChargeRecord,
   ReturnRecord,
   ReturnRepositoryPort,
   ReturnScope,
   UpdateReturnInput,
+  UpsertReturnPendingChargeInput,
 } from '../../application/ports/return-repository.port';
 import {
   RentalAlreadyHasActiveReturnError,
   ReturnNotFoundError,
   ReturnVersionConflictError,
 } from '../../domain/return-errors';
-import { RETURN_INCLUDE, toReturnRecord } from './return-persistence.mapper';
+import { RETURN_INCLUDE, toReturnPendingChargeRecord, toReturnRecord } from './return-persistence.mapper';
 import { PrismaReturnDamagePersistence } from './prisma-return-damage.persistence';
 import { PrismaImmobilizationChargePersistence } from './prisma-immobilization-charge.persistence';
 import { PrismaReturnEvidencePersistence } from './prisma-return-evidence.persistence';
@@ -264,5 +266,40 @@ export class PrismaReturnRepository implements ReturnRepositoryPort {
     tx?: Prisma.TransactionClient,
   ): Promise<ReturnEvidenceCounts> {
     return this.evidencePersistence.countByType(returnId, scope, tx);
+  }
+
+  async upsertPendingCharges(
+    charges: readonly UpsertReturnPendingChargeInput[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<ReturnPendingChargeRecord[]> {
+    if (charges.length === 0) return [];
+    const client = tx ?? this.prisma;
+    const saved: ReturnPendingChargeRecord[] = [];
+    for (const c of charges) {
+      const row = await client.returnPendingCharge.upsert({
+        where: { returnId_concept: { returnId: c.returnId, concept: c.concept } },
+        create: {
+          organizationId: c.organizationId,
+          operatingCompanyId: c.operatingCompanyId,
+          branchId: c.branchId,
+          returnId: c.returnId,
+          rentalId: c.rentalId,
+          customerId: c.customerId,
+          concept: c.concept,
+          description: c.description,
+          amount: new Prisma.Decimal(c.amount),
+          currency: c.currency ?? 'PEN',
+          status: 'PENDING',
+          createdBy: c.createdBy,
+        },
+        update: {
+          description: c.description,
+          amount: new Prisma.Decimal(c.amount),
+          currency: c.currency ?? 'PEN',
+        },
+      });
+      saved.push(toReturnPendingChargeRecord(row));
+    }
+    return saved;
   }
 }

@@ -31,6 +31,8 @@ function toDomain(row: {
   fuelMaxLines?: number | null;
   fuelLevelLinesCapacity?: number | null;
   createdAt: Date;
+  createdBy?: string | null;
+  createdByName?: string | null;
   updatedAt: Date;
 }): FleetVehicle {
   return {
@@ -59,6 +61,8 @@ function toDomain(row: {
     fuelMaxLines: row.fuelMaxLines ?? null,
     fuelLevelLinesCapacity: row.fuelMaxLines ?? row.fuelLevelLinesCapacity ?? null,
     createdAt: row.createdAt,
+    createdBy: row.createdBy ?? null,
+    createdByName: row.createdByName ?? null,
     updatedAt: row.updatedAt,
   };
 }
@@ -98,6 +102,8 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
         fuelPenaltyPerLine: input.fuelPenaltyPerLine !== undefined && input.fuelPenaltyPerLine !== null ? new Prisma.Decimal(input.fuelPenaltyPerLine) : undefined,
         fuelMaxLines: input.fuelMaxLines !== undefined ? input.fuelMaxLines : undefined,
         fuelLevelLinesCapacity: input.fuelMaxLines !== undefined ? input.fuelMaxLines : undefined,
+        ...(input.createdBy ? { createdBy: input.createdBy } : {}),
+        ...(input.createdByName ? { createdByName: input.createdByName } : {}),
       },
     });
 

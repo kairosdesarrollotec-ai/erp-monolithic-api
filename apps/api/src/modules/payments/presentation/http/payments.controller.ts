@@ -23,6 +23,9 @@ import { GetDepositsSummaryQuery } from '../../application/queries/get-deposits-
 import { ListPaymentMovementsHandler } from '../../application/queries/list-payment-movements.handler';
 import { ListPaymentMovementsQuery } from '../../application/queries/list-payment-movements.query';
 import { ListPaymentMovementsQueryDto } from './dto/list-payment-movements-query.dto';
+import { ListPendingChargesHandler } from '../../application/queries/list-pending-charges.handler';
+import { ListPendingChargesQuery } from '../../application/queries/list-pending-charges.query';
+import { ListPendingChargesQueryDto } from './dto/list-pending-charges-query.dto';
 import { RegisterAdjustmentHandler } from '../../application/commands/register-adjustment.handler';
 import { RegisterAdjustmentCommand } from '../../application/commands/register-adjustment.command';
 import { ApproveRefundHandler } from '../../application/commands/approve-refund.handler';
@@ -53,6 +56,7 @@ export class PaymentsController {
     private readonly getDeposit: GetDepositHandler,
     private readonly getDepositsSummary: GetDepositsSummaryHandler,
     private readonly listPaymentMovements: ListPaymentMovementsHandler,
+    private readonly listPendingCharges: ListPendingChargesHandler,
     private readonly registerAdjustment: RegisterAdjustmentHandler,
     private readonly approveRefund: ApproveRefundHandler,
     private readonly closeFinancial: CloseFinancialHandler,
@@ -104,6 +108,22 @@ export class PaymentsController {
     return {
       data: data.map((m) => ({ ...m, registeredAt: m.registeredAt.toISOString() })),
       meta: { total, limit: query.limit ?? 20, offset: query.offset ?? 0 },
+    };
+  }
+
+  /**
+   * H-D2 (10-dic-2026): cargos pendientes a cobrar aparte generados en devoluciones sin garantía (PAYMENT.READ_LIST).
+   */
+  @Get('pending-charges')
+  async pendingCharges(@Req() req: AuthenticatedRequest, @Query() query: ListPendingChargesQueryDto) {
+    const limit = query.limit ?? 20;
+    const offset = query.offset ?? 0;
+    const { data, total } = await this.listPendingCharges.execute(
+      new ListPendingChargesQuery(req.firebaseUid!, query.companyId, query.branchId, query.status, limit, offset),
+    );
+    return {
+      data,
+      meta: { total, limit, offset },
     };
   }
 

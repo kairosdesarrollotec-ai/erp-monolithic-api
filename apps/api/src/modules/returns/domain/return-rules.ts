@@ -55,3 +55,78 @@ export function roundMoney(value: number): number {
 export function isReturnableRentalStatus(status: string): boolean {
   return status === 'ACTIVE' || status === 'RETURN_IN_PROGRESS';
 }
+
+/** H-D3 (10-dic-2026): detecta si la devolución fue entregada por un tercero distinto del titular. */
+export function isThirdPartyReturn(input: {
+  customerPresent?: boolean | null;
+  returnIdentityMatchesHolder?: boolean | null;
+  responsibilitySignerIsHolder?: boolean | null;
+}): boolean {
+  return (
+    input.customerPresent === false ||
+    input.returnIdentityMatchesHolder === false ||
+    input.responsibilitySignerIsHolder === false
+  );
+}
+
+/**
+ * H-D3 (10-dic-2026): parámetro configurable `DEVOLUCION_TERCERO_REQUIERE_NOTIFICACION` (default false).
+ * Si es true, impide cerrar una devolución entregada por tercero sin notificación formal registrada al titular.
+ */
+export function requiresHolderNotificationOnThirdPartyReturn(): boolean {
+  const raw = process.env.DEVOLUCION_TERCERO_REQUIERE_NOTIFICACION;
+  if (!raw) return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === 'true' || normalized === '1' || normalized === 'yes';
+}
+
+/**
+ * H-D4 (10-dic-2026): parámetro configurable `DEVOLUCION_RESPONSABILIDAD_SIEMPRE` (default false).
+ * Si es true, exige el documento de responsabilidad firmado también cuando devuelve el titular.
+ */
+export function requiresResponsibilityDocumentAlways(): boolean {
+  const raw = process.env.DEVOLUCION_RESPONSABILIDAD_SIEMPRE;
+  if (!raw) return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === 'true' || normalized === '1' || normalized === 'yes';
+}
+
+/**
+ * H-D4 (10-dic-2026): el documento de responsabilidad es obligatorio solo cuando devuelve un tercero
+ * (o si DEVOLUCION_RESPONSABILIDAD_SIEMPRE=true). Cuando devuelve el titular es opcional.
+ */
+export function isResponsibilityDocumentRequired(input: {
+  customerPresent?: boolean | null;
+  returnIdentityMatchesHolder?: boolean | null;
+  responsibilitySignerIsHolder?: boolean | null;
+}): boolean {
+  if (requiresResponsibilityDocumentAlways()) return true;
+  return isThirdPartyReturn(input);
+}
+
+/** Punto 3 (10-dic-2026): indicador explícito de resolución de garantía para evitar deducciones en la web. */
+export type GuaranteeResolution = 'LIBERAR' | 'RETENER_TODO' | 'SIN_GARANTIA';
+
+export function resolveGuaranteeResolution(input: {
+  depositRequired?: boolean | null;
+  guaranteeAmount?: number | null;
+  refundedAmount?: number | null;
+  totalCharges?: number | null;
+  depositStatus?: string | null;
+}): GuaranteeResolution {
+  if (input.depositRequired === false) return 'SIN_GARANTIA';
+  if (input.refundedAmount !== null && input.refundedAmount !== undefined) {
+    return input.refundedAmount > 0 ? 'LIBERAR' : 'RETENER_TODO';
+  }
+  if (input.depositStatus === 'RETAINED') return 'RETENER_TODO';
+  if (input.depositStatus === 'RETURNED' || input.depositStatus === 'PARTIALLY_RETAINED') return 'LIBERAR';
+  if (
+    input.guaranteeAmount !== null &&
+    input.guaranteeAmount !== undefined &&
+    input.totalCharges !== null &&
+    input.totalCharges !== undefined
+  ) {
+    return input.totalCharges >= input.guaranteeAmount ? 'RETENER_TODO' : 'LIBERAR';
+  }
+  return 'LIBERAR';
+}

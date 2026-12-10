@@ -38,18 +38,20 @@ export function buildDepositSettlementPlan(params: {
   const fuelPenalty = roundMoney(params.fuelPenaltyAmount ?? 0);
   const manualDeductions = roundMoney(params.manualDeductionsAmount ?? 0);
   const priorCharges = roundMoney(immobilization + lateCharge + fuelPenalty + manualDeductions);
+  // H-D5: si los cargos previos superan la garantía, el máximo retenible de garantía es `original`; el excedente pasa a cargo pendiente.
+  const requiredRetention = roundMoney(Math.min(priorCharges, original));
 
   if (roundMoney(refund + retained) !== original) {
     throw new InvalidFinancialSettlementError(
       `El reembolso (${refund.toFixed(2)}) más lo retenido (${retained.toFixed(2)}) debe ser igual a la garantía constituida (${original.toFixed(2)}).`,
     );
   }
-  if (retained < priorCharges && manualDeductions > 0) {
+  if (retained < requiredRetention && manualDeductions > 0) {
     throw new InvalidFinancialSettlementError(
       `Lo retenido (${retained.toFixed(2)}) no cubre los cargos ya imputados y los descuentos manuales de garantía (${manualDeductions.toFixed(2)}) (total: ${priorCharges.toFixed(2)}).`,
     );
   }
-  if (retained < priorCharges) {
+  if (retained < requiredRetention) {
     if (fuelPenalty > 0 && lateCharge > 0 && immobilization > 0) {
       throw new InvalidFinancialSettlementError(
         `Lo retenido (${retained.toFixed(2)}) no cubre los cargos ya imputados de paralización (${immobilization.toFixed(2)}), retraso (${lateCharge.toFixed(2)}) y multa de combustible (${fuelPenalty.toFixed(2)}) (total: ${priorCharges.toFixed(2)}).`,

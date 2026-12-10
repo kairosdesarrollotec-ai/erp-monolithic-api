@@ -57,6 +57,37 @@ export interface ReturnEvidenceRecord {
 }
 
 /** DEV-01 / BR-DEV-004: recordatorio previo 3 h antes de la hora pactada (envío manual-asistido). */
+export interface ReturnPendingChargeRecord {
+  id: string;
+  organizationId: string;
+  operatingCompanyId: string;
+  branchId: string;
+  returnId: string;
+  rentalId: string;
+  customerId: string;
+  concept: string;
+  description: string;
+  amount: number;
+  currency: string;
+  status: string;
+  createdBy: string;
+  createdAt: Date;
+}
+
+export interface UpsertReturnPendingChargeInput {
+  organizationId: string;
+  operatingCompanyId: string;
+  branchId: string;
+  returnId: string;
+  rentalId: string;
+  customerId: string;
+  concept: 'MULTA_COMBUSTIBLE' | 'DANO' | 'RETRASO' | 'PARALIZACION' | 'DEDUCCION_MANUAL' | string;
+  description: string;
+  amount: number;
+  currency?: string;
+  createdBy: string;
+}
+
 export interface ReturnReminderRecord {
   id: string;
   organizationId: string;
@@ -144,6 +175,8 @@ export interface ReturnRecord {
   damages?: ReturnDamageRecord[];
   immobilizationCharges?: ImmobilizationChargeRecord[];
   evidences?: ReturnEvidenceRecord[];
+  /** H-D2 (10-dic-2026): cargos pendientes a cobrar aparte cuando no hay garantía. */
+  pendingCharges?: ReturnPendingChargeRecord[];
   /** Recordatorio previo (null = aún no generado). Lo carga el repositorio junto con el agregado. */
   reminder?: ReturnReminderRecord | null;
   /** Alertas calculadas con el reloj (garantía 24 h / inmovilización > 24 h); solo las pueblan las consultas. */
@@ -355,4 +388,9 @@ export abstract class ReturnRepositoryPort {
     scope: ReturnScope,
     tx?: Prisma.TransactionClient,
   ): Promise<ReturnEvidenceCounts>;
+  /** H-D2 (10-dic-2026): persiste de forma idempotente cargos a cobrar aparte en devoluciones sin garantía. */
+  upsertPendingCharges?(
+    charges: readonly UpsertReturnPendingChargeInput[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<ReturnPendingChargeRecord[]>;
 }

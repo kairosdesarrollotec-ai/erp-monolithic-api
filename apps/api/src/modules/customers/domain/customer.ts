@@ -15,5 +15,7 @@ export interface Customer {
   /** Motivo del último cambio del semáforo (H-17); null si nunca cambió o es anterior al registro de motivos. */
   riskReason?: string | null;
   createdAt: Date;
+  createdBy?: string | null;
+  createdByName?: string | null;
   updatedAt: Date;
 }

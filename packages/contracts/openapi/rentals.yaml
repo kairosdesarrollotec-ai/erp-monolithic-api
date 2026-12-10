@@ -219,6 +219,30 @@ paths:
         '403':
           description: No autorizado
 
+  /rentals/catalogs/required-documents:
+    get:
+      operationId: getRequiredDocumentsCatalog
+      summary: Fuente única de documentos y datos requeridos según nacionalidad y tipo de documento (H-X1)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: nationality, in: query, required: false, schema: { type: string, enum: [PERUANO, EXTRANJERO] } }
+        - { name: documentType, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: Lista canónica de requisitos (archivos y datos) para Consulta y Paso 1 de Alquiler
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nationality, items]
+                properties:
+                  nationality: { type: string, enum: [PERUANO, EXTRANJERO] }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/RequiredDocument' }
+        '401':
+          description: Token de autenticación ausente o inválido
+
   /rentals/from-reservation/{reservationId}:
     post:
       operationId: createRentalFromReservation
@@ -1540,11 +1564,13 @@ components:
 
     RequiredDocument:
       type: object
-      required: [code, label, kind, field]
+      required: [code, label, kind, tipo, requerido, field]
       properties:
         code: { type: string }
         label: { type: string }
         kind: { type: string, enum: [DOCUMENT, DATA] }
+        tipo: { type: string, enum: [archivo, dato], description: 'H-X1: distingue si se adjunta archivo o se completa dato en ficha del cliente.' }
+        requerido: { type: boolean, description: 'H-X1: false para documentos opcionales (p. ej. Carné de extranjería).' }
         field: { type: string, nullable: true, description: 'Campo de validate-documents (null para DATA)' }
 
     RentalCancellation:
@@ -1652,6 +1678,9 @@ components:
           type: boolean
           deprecated: true
           description: DEPRECADO (DEC-ALQ-DRIVER-001). Alias de withCompanyDriver; si ambos difieren, 400 CONTRACT_VARIANT_DRIVER_CONFLICT.
+        companyDriverDailyRate:
+          type: string
+          description: H-P1b (10-dic-2026). Tarifa diaria del servicio de conductor de la empresa en PEN; se suma al total del alquiler y se guarda como línea SERVICIO_CONDUCTOR.
         signatureData:
           type: string
           nullable: true
@@ -1763,12 +1792,13 @@ components:
 
     RentalEvidenceResponse:
       type: object
-      required: [id, rentalId, type, zone, objectUrl, uploadedBy, uploadedAt]
+      required: [id, rentalId, type, zone, etiqueta, objectUrl, uploadedBy, uploadedAt]
       properties:
         id: { type: string, format: uuid }
         rentalId: { type: string, format: uuid }
         type: { type: string, enum: [PHOTO, VIDEO] }
         zone: { $ref: '#/components/schemas/RentalEvidenceZone' }
+        etiqueta: { type: string, description: 'H-N1b: etiqueta en español de la zona de evidencia.' }
         objectUrl: { type: string, format: uri }
         videoTag:
           type: string
@@ -2824,7 +2854,37 @@ components:
               type: number
               format: float
               nullable: true
-              description: Cobro adicional cuando lo retenido supera la garantía depositada (R4).
+              description: Cobro adicional cuando lo retenido o cargos totales superan la garantía depositada (R4/H-D5).
+            retenidoDeGarantia:
+              type: number
+              format: float
+              nullable: true
+              description: 'Monto efectivamente retenido de la garantía (0 cuando no hay garantía; H-D2).'
+            cargosAparte:
+              type: array
+              description: 'Cargos pendientes a cobrar aparte al cliente (sin garantía o excedente de garantía; H-D2/H-D5).'
+              items:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  concepto: { type: string }
+                  descripcion: { type: string }
+                  monto: { type: number, format: float }
+                  moneda: { type: string }
+                  estado: { type: string, enum: [PENDING, PAID, WAIVED] }
+            saldoPendienteCobro:
+              type: object
+              description: 'H-D5: saldo pendiente de cobro al cliente (0 si los cargos no superan la garantía).'
+              properties:
+                monto: { type: number, format: float }
+                moneda: { type: string, example: PEN }
+            resolucionGarantia:
+              type: string
+              enum: [LIBERAR, RETENER_TODO, SIN_GARANTIA]
+              description: 'Resolución de la garantía para controlar títulos y acciones en la web.'
+            notificacionTitularPendiente:
+              type: boolean
+              description: 'H-D3: indica si devolvió un tercero sin notificación formal registrada al titular.'
             notes: { type: string, nullable: true }
         completeness:
           type: object

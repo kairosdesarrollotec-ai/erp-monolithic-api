@@ -7,6 +7,10 @@ import type {
   PaymentMovementSource,
 } from '../../application/ports/payment-movement-repository.port';
 import { PaymentMovementRepositoryPort } from '../../application/ports/payment-movement-repository.port';
+import {
+  formatBreakdownLinesSummary,
+  type RentalChargeBreakdownLine,
+} from '../../../rentals/domain/rental-charge-breakdown';
 
 const PARTY = {
   customer: { select: { fullName: true } },
@@ -102,23 +106,34 @@ export class PrismaPaymentMovementRepository implements PaymentMovementRepositor
         clientName: d.rental?.customer?.fullName ?? '',
         vehiclePlate: d.rental?.vehicle?.plate ?? null,
       })),
-      ...rents.map((p) => ({
-        id: p.id,
-        source: 'RENT' as const,
-        amount: Number(p.amount),
-        currency: p.currency,
-        method: p.method,
-        operationNumber: p.operationNumber,
-        payerName: p.payerName,
-        payerDocumentNumber: p.payerDocumentNumber,
-        voucherUrl: p.voucherDocumentId,
-        registeredAt: p.registeredAt,
-        registeredBy: p.registeredBy,
-        reservationId: null,
-        rentalId: p.rentalId,
-        clientName: p.rental?.customer?.fullName ?? '',
-        vehiclePlate: p.rental?.vehicle?.plate ?? null,
-      })),
+      ...rents.map((p) => {
+        const lines = Array.isArray(p.breakdownLines)
+          ? (p.breakdownLines as unknown as RentalChargeBreakdownLine[])
+          : null;
+        return {
+          id: p.id,
+          source: 'RENT' as const,
+          amount: Number(p.amount),
+          currency: p.currency,
+          method: p.method,
+          operationNumber: p.operationNumber,
+          payerName: p.payerName,
+          payerDocumentNumber: p.payerDocumentNumber,
+          voucherUrl: p.voucherDocumentId,
+          registeredAt: p.registeredAt,
+          registeredBy: p.registeredBy,
+          reservationId: null,
+          rentalId: p.rentalId,
+          clientName: p.rental?.customer?.fullName ?? '',
+          vehiclePlate: p.rental?.vehicle?.plate ?? null,
+          ...(lines && lines.length > 0
+            ? {
+                lines,
+                breakdownSummary: formatBreakdownLinesSummary(lines, Number(p.amount), p.currency),
+              }
+            : {}),
+        };
+      }),
     ];
 
     movements.sort((a, b) => b.registeredAt.getTime() - a.registeredAt.getTime() || b.id.localeCompare(a.id));

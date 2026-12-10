@@ -114,6 +114,23 @@ export class SetCompanyDriverDailyRateHandler {
         startAt: updated.startAt,
         expectedEndAt: updated.expectedEndAt,
       });
+
+      // H-P1b (10-dic-2026): persiste la línea detallada SERVICIO_CONDUCTOR del alquiler.
+      if (this.rentals.upsertChargeLine && companyDriverCharge.configured) {
+        await this.rentals.upsertChargeLine(
+          {
+            rentalId: rental.id,
+            concept: 'SERVICIO_CONDUCTOR',
+            dailyRate: companyDriverCharge.dailyRate,
+            days: companyDriverCharge.days,
+            subtotal: companyDriverCharge.total,
+            currency: companyDriverCharge.currency,
+            registeredBy: command.firebaseUid,
+          },
+          tx,
+        );
+      }
+
       return { ...updated, companyDriverCharge };
     });
   }

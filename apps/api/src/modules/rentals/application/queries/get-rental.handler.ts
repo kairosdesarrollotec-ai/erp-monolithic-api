@@ -5,6 +5,9 @@ import { MatrixAuthorizationService } from '../../../authorization/matrix-author
 import { resolveReservationCredit } from '../../domain/reservation-credit';
 import { computeCompanyDriverCharge } from '../../domain/company-driver-charge';
 import { isCompanyDriverVariantCode } from '../../domain/contract-variant';
+import { computeRentalCosts, VehicleRates } from '../../domain/rental-file-rules';
+import { resolveBillingWindow } from '../../domain/billing-window';
+import { buildRentalChargeBreakdown } from '../../domain/rental-charge-breakdown';
 import { GetRentalQuery } from './get-rental.query';
 
 @Injectable()
@@ -38,21 +41,93 @@ export class GetRentalHandler {
 
     // P0-03 (a): vista previa del traslado reserva -> garantia para ENTREGA-03.
     // Solo alquileres de origen Reserva; en alquiler directo queda en null.
-    // Respuesta de Fiorella 16-oct-2026: conductor de la empresa = tarifa diaria x dias (vista, no persistida).
-    // DEC-ALQ-DRIVERRATE-001: prioridad valor manual del alquiler > env > NOT_DEFINED.
-    const companyDriverCharge = isCompanyDriverVariantCode(rental.contract?.contractVariant)
+    const reservationCredit = rental.reservationId
+      ? resolveReservationCredit(await this.rentals.findReservationCreditSource(rental.reservationId))
+      : null;
+
+    // H-P1b (10-dic-2026): ventana de facturación y desglose detallado de cargos (alquiler + servicio de conductor - reserva).
+    const inquiryForDays =
+      !rental.reservationId && !rental.expectedEndAt && rental.inquiryId && typeof this.rentals.findInquiryForRental === 'function'
+        ? await this.rentals.findInquiryForRental(rental.inquiryId, context.organizationId)
+        : null;
+    const billingWindow = resolveBillingWindow({
+      startAt: rental.startAt,
+      expectedEndAt: rental.expectedEndAt,
+      estimatedDays: inquiryForDays?.quotations?.[0]?.estimatedDays ?? null,
+      fallbackStartAt: rental.createdAt ?? new Date(),
+    });
+
+    const isCompanyDriver =
+      isCompanyDriverVariantCode(rental.contract?.contractVariant) ||
+      rental.contract?.depositRequired === false;
+    const companyDriverCharge = isCompanyDriver
       ? computeCompanyDriverCharge({
           dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
           currency: process.env.COMPANY_DRIVER_DAILY_RATE_CURRENCY,
           manualDailyRate: rental.companyDriverDailyRate,
-          startAt: rental.startAt,
-          expectedEndAt: rental.expectedEndAt,
+          startAt: billingWindow.startAt,
+          expectedEndAt: billingWindow.expectedEndAt,
         })
       : null;
-    if (!rental.reservationId) {
-      return { ...rental, reservationCredit: null, extensions, companyDriverCharge };
+
+    const persistedDriverLine = (rental.chargeLines ?? []).find((l) => l.concept === 'SERVICIO_CONDUCTOR') ?? null;
+    const vehicle =
+      typeof this.rentals.findVehicleById === 'function'
+        ? await this.rentals.findVehicleById(rental.vehicleId)
+        : null;
+    const vehicleRates: VehicleRates | null = vehicle
+      ? {
+          dailyRate: (vehicle as any).dailyRate ?? null,
+          rateNormal: (vehicle as any).rateNormal ?? null,
+          ratePlus: (vehicle as any).ratePlus ?? null,
+          rateLibre: (vehicle as any).rateLibre ?? null,
+        }
+      : null;
+
+    let chargeBreakdown = null;
+    if (vehicleRates) {
+      const costs = computeRentalCosts({
+        planCode: rental.planCode,
+        vehicle: vehicleRates,
+        startAt: billingWindow.startAt,
+        expectedEndAt: billingWindow.expectedEndAt,
+        airportServiceAmount: null,
+        lateFee: null,
+        fuelPenalty: null,
+      });
+      const driverForBreakdown = persistedDriverLine
+        ? {
+            dailyRate: Number(persistedDriverLine.dailyRate),
+            days: persistedDriverLine.days,
+            subtotal: Number(persistedDriverLine.subtotal),
+            registeredBy: persistedDriverLine.registeredBy,
+            registeredAt: persistedDriverLine.registeredAt.toISOString(),
+          }
+        : companyDriverCharge?.configured
+          ? {
+              dailyRate: Number(companyDriverCharge.dailyRate),
+              days: companyDriverCharge.days,
+              subtotal: Number(companyDriverCharge.total),
+            }
+          : null;
+      const creditAppliedToRent =
+        isCompanyDriver && reservationCredit?.applicable ? Number(reservationCredit.amount) : 0;
+      chargeBreakdown = buildRentalChargeBreakdown({
+        currency: 'PEN',
+        rentalDailyRate: costs.dailyRate,
+        days: costs.daysCount,
+        rentalSubtotal: costs.rentalTotal,
+        companyDriver: driverForBreakdown,
+        reservationCreditApplied: creditAppliedToRent,
+      });
     }
-    const source = await this.rentals.findReservationCreditSource(rental.reservationId);
-    return { ...rental, reservationCredit: resolveReservationCredit(source), extensions, companyDriverCharge };
+
+    return {
+      ...rental,
+      reservationCredit,
+      extensions,
+      companyDriverCharge,
+      ...(chargeBreakdown ? { chargeBreakdown } : {}),
+    };
   }
 }

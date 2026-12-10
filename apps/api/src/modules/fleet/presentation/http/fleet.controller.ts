@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -47,6 +48,7 @@ import { RecordVehicleOperationalFormatDto } from './dto/record-vehicle-operatio
 import { SubsanateOperationalObservationDto } from './dto/subsanate-operational-observation.dto';
 import { SubsanateOperationalObservationCommand } from '../../application/commands/subsanate-operational-observation.command';
 import { SubsanateOperationalObservationHandler } from '../../application/commands/subsanate-operational-observation.handler';
+import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
 
 @Controller('fleet')
 @UseGuards(FirebaseAuthGuard)
@@ -65,6 +67,7 @@ export class FleetController {
     private readonly getVehicleOperationalRecordDocumentHandler: GetVehicleOperationalRecordDocumentHandler,
     private readonly listVehicleOperationalRemindersHandler: ListVehicleOperationalRemindersHandler,
     private readonly subsanateOperationalObservationHandler: SubsanateOperationalObservationHandler,
+    @Optional() private readonly registeredByAudit?: RegisteredByAuditService,
   ) {}
 
   private async withSignedPhotoUrl(response: VehicleResponse): Promise<VehicleResponse> {
@@ -144,8 +147,36 @@ export class FleetController {
       ),
     );
 
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: query.companyId,
+          branchId: query.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit
+        ? await this.registeredByAudit.resolveNames(
+            result.items.map((v) => (!v.createdByName ? v.createdBy : null)),
+            query.companyId,
+          )
+        : new Map<string, string>();
+
     const items = await Promise.all(
-      result.items.map((v) => this.withSignedPhotoUrl(toVehicleResponse(v))),
+      result.items.map(async (v) => {
+        const base = await this.withSignedPhotoUrl(toVehicleResponse(v));
+        return {
+          ...base,
+          ...(canViewActors && this.registeredByAudit
+            ? this.registeredByAudit.format({
+                createdBy: v.createdBy,
+                createdByName: v.createdByName,
+                createdAt: v.createdAt,
+                namesMap,
+              })
+            : {}),
+        };
+      }),
     );
 
     return { items, total: result.total };
@@ -160,8 +191,30 @@ export class FleetController {
     const vehicle = await this.getVehicleHandler.execute(
       new GetVehicleQuery(req.firebaseUid!, id, query.companyId, query.branchId),
     );
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: query.companyId,
+          branchId: query.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit && !vehicle.createdByName && vehicle.createdBy
+        ? await this.registeredByAudit.resolveNames([vehicle.createdBy], query.companyId)
+        : new Map<string, string>();
 
-    return this.withSignedPhotoUrl(toVehicleResponse(vehicle));
+    const base = await this.withSignedPhotoUrl(toVehicleResponse(vehicle));
+    return {
+      ...base,
+      ...(canViewActors && this.registeredByAudit
+        ? this.registeredByAudit.format({
+            createdBy: vehicle.createdBy,
+            createdByName: vehicle.createdByName,
+            createdAt: vehicle.createdAt,
+            namesMap,
+          })
+        : {}),
+    };
   }
 
   @Patch('vehicles/:id/status')

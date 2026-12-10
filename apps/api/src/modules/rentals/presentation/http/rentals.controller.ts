@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -23,6 +24,7 @@ import {
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { GetEntityTimelineHandler } from '../../../audit/application/queries/get-entity-timeline.handler';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { EntityTimelineQueryDto } from '../../../audit/presentation/http/dto/entity-timeline-query.dto';
 import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
@@ -90,7 +92,8 @@ import { ListRentalsQueryDto } from './dto/list-rentals-query.dto';
 import { GetRentalQueryDto } from './dto/get-rental-query.dto';
 import { GetContractTemplateQueryDto } from './dto/get-contract-template-query.dto';
 import { ContractTemplateSelectionResponse } from './dto/contract-template-selection.response';
-import { RentalResponse } from './dto/rental.response';
+import { requiredDocumentsFor, resolveNationality } from '../../domain/required-documents';
+import { RentalResponse, type RequiredDocumentResponse } from './dto/rental.response';
 import { toRentalResponse } from './rental.mapper';
 import { RENTAL_LIST_MAX_LIMIT } from '../../domain/rental-pagination';
 import { resolveWithCompanyDriver } from '../../domain/contract-variant';
@@ -133,6 +136,7 @@ export class RentalsController {
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly workContextAuth: WorkContextAuthorizationService,
     private readonly timelineHandler: GetEntityTimelineHandler,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   @Post()
@@ -221,7 +225,22 @@ export class RentalsController {
       ),
     );
 
-    return results.map((r) => toRentalResponse(r, { canViewActors }));
+    const missingNameUids = canViewActors
+      ? results.filter((r) => !r.createdByName && r.createdBy).map((r) => r.createdBy)
+      : [];
+    const resolvedNames =
+      canViewActors && this.actorNameResolver && missingNameUids.length > 0
+        ? await this.actorNameResolver.resolveNames(missingNameUids, query.companyId)
+        : new Map<string, string>();
+
+    return results.map((r) =>
+      toRentalResponse(
+        !r.createdByName && resolvedNames.has(r.createdBy)
+          ? { ...r, createdByName: resolvedNames.get(r.createdBy) ?? null }
+          : r,
+        { canViewActors },
+      ),
+    );
   }
 
   @Get(':id')
@@ -239,7 +258,15 @@ export class RentalsController {
     const rental = await this.getRental.execute(
       new GetRentalQuery(id, req.firebaseUid!, query.companyId, query.branchId),
     );
-    return toRentalResponse(rental, { canViewActors });
+    const resolvedNames =
+      canViewActors && this.actorNameResolver && !rental.createdByName && rental.createdBy
+        ? await this.actorNameResolver.resolveNames([rental.createdBy], query.companyId)
+        : new Map<string, string>();
+    const enriched =
+      !rental.createdByName && resolvedNames.has(rental.createdBy)
+        ? { ...rental, createdByName: resolvedNames.get(rental.createdBy) ?? null }
+        : rental;
+    return toRentalResponse(enriched, { canViewActors });
   }
 
   @Get(':id/timeline')
@@ -519,6 +546,35 @@ export class RentalsController {
     return this.rentals.listCompanyBankAccounts(companyId);
   }
 
+  /**
+   * H-X1 (10-dic-2026): fuente única de documentos/datos requeridos por nacionalidad y tipo de documento
+   * (alimenta tanto Consulta como el Paso 1 de Alquiler).
+   */
+  @Get('catalogs/required-documents')
+  getRequiredDocumentsCatalog(
+    @Query('nationality') nationality?: string,
+    @Query('documentType') documentType?: string,
+  ): { nationality: 'PERUANO' | 'EXTRANJERO'; items: RequiredDocumentResponse[] } {
+    const normalizedNationality =
+      nationality?.toUpperCase() === 'EXTRANJERO'
+        ? 'EXTRANJERO'
+        : nationality?.toUpperCase() === 'PERUANO'
+          ? 'PERUANO'
+          : undefined;
+    const resolved = resolveNationality(normalizedNationality, documentType);
+    return {
+      nationality: resolved,
+      items: requiredDocumentsFor(resolved, documentType).map((doc) => ({
+        code: doc.code,
+        label: doc.label,
+        kind: doc.kind,
+        tipo: doc.tipo,
+        requerido: doc.requerido,
+        field: doc.field,
+      })),
+    };
+  }
+
   @Post(':id/commands/formalize-contract')
   @HttpCode(200)
   // 29-oct (decision del usuario): formalizar contrato NO exige MFA reciente hasta que el negocio lo apruebe como
@@ -569,6 +625,8 @@ export class RentalsController {
               voucherDocumentId: rentInput.voucherDocumentId,
             }
           : undefined,
+        undefined,
+        dto.companyDriverDailyRate,
       ),
     );
     return toRentalResponse(updated);

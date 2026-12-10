@@ -4,6 +4,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -40,6 +41,7 @@ import { ExpenseResponse } from './dto/expense.response';
 import { ExpenseListResponse } from './dto/expense-list.response';
 import { ExpenseVoucherUploadUrlResponse } from './dto/expense-voucher-upload-url.response';
 import { toExpenseResponse } from './expenses.mapper';
+import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
 
 @Controller('expenses')
 @UseGuards(FirebaseAuthGuard)
@@ -52,6 +54,7 @@ export class ExpensesController {
     private readonly getExpenseHandler: GetExpenseHandler,
     private readonly listExpensesHandler: ListExpensesHandler,
     private readonly voucherStorage: ExpenseVoucherStoragePort,
+    @Optional() private readonly registeredByAudit?: RegisteredByAuditService,
   ) {}
 
   @Post('vouchers/upload-url')
@@ -100,6 +103,23 @@ export class ExpensesController {
       ),
     );
 
+    const firstBranch = query.branchId ?? result.items[0]?.branchId;
+    const canViewActors =
+      this.registeredByAudit && firstBranch
+        ? await this.registeredByAudit.canViewActors({
+            firebaseUid: req.firebaseUid!,
+            companyId: query.companyId,
+            branchId: firstBranch,
+          })
+        : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit
+        ? await this.registeredByAudit.resolveNames(
+            result.items.map((r) => (!r.createdByName ? r.createdBy : null)),
+            query.companyId,
+          )
+        : new Map<string, string>();
+
     const items = await Promise.all(
       result.items.map(async (record) => {
         const voucherUrl = await this.voucherStorage.generateSignedReadUrl({
@@ -107,7 +127,17 @@ export class ExpensesController {
           voucherDocumentId: record.voucherDocumentId,
           fileType: record.voucherFileType,
         });
-        return toExpenseResponse(record, voucherUrl);
+        return {
+          ...toExpenseResponse(record, voucherUrl),
+          ...(canViewActors && this.registeredByAudit
+            ? this.registeredByAudit.format({
+                createdBy: record.createdBy,
+                createdByName: record.createdByName,
+                createdAt: record.createdAt,
+                namesMap,
+              })
+            : {}),
+        };
       }),
     );
 
@@ -174,8 +204,29 @@ export class ExpensesController {
       voucherDocumentId: found.voucherDocumentId,
       fileType: found.voucherFileType,
     });
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: found.operatingCompanyId,
+          branchId: found.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit && !found.createdByName && found.createdBy
+        ? await this.registeredByAudit.resolveNames([found.createdBy], found.operatingCompanyId)
+        : new Map<string, string>();
 
-    return toExpenseResponse(found, voucherUrl);
+    return {
+      ...toExpenseResponse(found, voucherUrl),
+      ...(canViewActors && this.registeredByAudit
+        ? this.registeredByAudit.format({
+            createdBy: found.createdBy,
+            createdByName: found.createdByName,
+            createdAt: found.createdAt,
+            namesMap,
+          })
+        : {}),
+    };
   }
 
   @Patch(':id')

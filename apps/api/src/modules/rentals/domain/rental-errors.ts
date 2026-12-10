@@ -503,14 +503,37 @@ export class GuaranteeVoucherNotFoundError extends DomainUnprocessableError {
   }
 }
 
-/** BR-CON-004: documentos requeridos segun nacionalidad no validados. Incluye el set requerido y los faltantes. */
+/** BR-CON-004 / H-X1: documentos o datos requeridos segun nacionalidad no validados. Distingue archivo vs dato de ficha. */
 export class RentalDocumentsIncompleteError extends DomainUnprocessableError {
   readonly code = 'DOCUMENTS_INCOMPLETE';
 
-  constructor(missing: string[], required: string[]) {
-    super(`Falta validar los siguientes documentos requeridos (BR-CON-004): ${missing.join(', ')}`, {
+  constructor(
+    missing: string[],
+    required: string[],
+    options?: { missingFiles?: string[]; missingData?: string[] },
+  ) {
+    const missingFiles = options?.missingFiles;
+    const missingData = options?.missingData;
+    let message: string;
+    if (missingFiles !== undefined || missingData !== undefined) {
+      const files = missingFiles ?? [];
+      const data = missingData ?? [];
+      const parts: string[] = [];
+      if (files.length > 0) {
+        parts.push(`Faltan documentos requeridos: ${files.join(', ')}.`);
+      }
+      if (data.length > 0) {
+        parts.push('Falta la fecha de ingreso al país en la ficha del cliente.');
+      }
+      message = parts.join(' ');
+    } else {
+      message = `Faltan documentos requeridos: ${missing.join(', ')}.`;
+    }
+    super(message, {
       missingDocuments: missing,
       requiredDocuments: required,
+      ...(missingFiles ? { missingFiles } : {}),
+      ...(missingData ? { missingData } : {}),
     });
   }
 }
@@ -541,6 +564,24 @@ export class NotaryEvaluationRequiredError extends DomainUnprocessableError {
 
   constructor() {
     super('Primero se debe evaluar la notaria (evaluate-notary): no hay evaluacion notarial que aprobar.');
+  }
+}
+
+/** H-F1 (10-dic-2026): formalizar sin haber evaluado la notaría responde 409 NOTARY_EVALUATION_REQUIRED con mensaje accionable. */
+export class FormalizeRequiresNotaryEvaluationError extends DomainConflictError {
+  readonly code = 'NOTARY_EVALUATION_REQUIRED';
+
+  constructor() {
+    super('Antes de formalizar evalúa la notaría (verificación biométrica favorable).');
+  }
+}
+
+/** H-F1 (10-dic-2026): subir evidencia de entrega (etapa 4) mientras el alquiler está en etapa 3. */
+export class DeliveryEvidenceNotAllowedInStage3Error extends DomainConflictError {
+  readonly code = 'RENTAL_STATE_CONFLICT';
+
+  constructor() {
+    super('La evidencia de entrega se sube en la etapa 4, después de formalizar el contrato.');
   }
 }
 

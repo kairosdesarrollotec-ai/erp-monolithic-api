@@ -53,9 +53,12 @@ export class ValidateDocumentsHandler {
     const required = requiredDocumentsFor(nationality, customer.documentType);
     const missing = missingRequiredDocuments(nationality, command.documentDetails, customer);
     if (missing.length > 0) {
+      const missingFiles = missing.filter((doc) => doc.tipo === 'archivo').map((doc) => doc.label);
+      const missingData = missing.filter((doc) => doc.tipo === 'dato').map((doc) => doc.label);
       throw new RentalDocumentsIncompleteError(
         missing.map((doc) => doc.label),
         required.map((doc) => doc.code),
+        { missingFiles, missingData },
       );
     }
 

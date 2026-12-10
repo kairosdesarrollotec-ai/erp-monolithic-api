@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -20,6 +21,7 @@ import {
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { GetEntityTimelineHandler } from '../../../audit/application/queries/get-entity-timeline.handler';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { EntityTimelineQueryDto } from '../../../audit/presentation/http/dto/entity-timeline-query.dto';
 import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
@@ -167,6 +169,7 @@ export class ReturnsController {
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly workContextAuth: WorkContextAuthorizationService,
     private readonly timelineHandler: GetEntityTimelineHandler,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   @Post()
@@ -222,7 +225,21 @@ export class ReturnsController {
         query.createdBy,
       ),
     );
-    return results.map((r) => toReturnResponse(r, { canViewActors }));
+    const missingNameUids = canViewActors
+      ? results.filter((r) => !r.createdByName && r.createdBy).map((r) => r.createdBy)
+      : [];
+    const resolvedNames =
+      canViewActors && this.actorNameResolver && missingNameUids.length > 0
+        ? await this.actorNameResolver.resolveNames(missingNameUids, query.companyId)
+        : new Map<string, string>();
+    return results.map((r) =>
+      toReturnResponse(
+        !r.createdByName && resolvedNames.has(r.createdBy)
+          ? { ...r, createdByName: resolvedNames.get(r.createdBy) ?? null }
+          : r,
+        { canViewActors },
+      ),
+    );
   }
 
   @Post('receive-provisional')
@@ -320,7 +337,15 @@ export class ReturnsController {
     const found = await this.getReturn.execute(
       new GetReturnQuery(id, req.firebaseUid!, query.companyId, query.branchId),
     );
-    return toReturnResponse(found, { canViewActors });
+    const resolvedNames =
+      canViewActors && this.actorNameResolver && !found.createdByName && found.createdBy
+        ? await this.actorNameResolver.resolveNames([found.createdBy], query.companyId)
+        : new Map<string, string>();
+    const enriched =
+      !found.createdByName && resolvedNames.has(found.createdBy)
+        ? { ...found, createdByName: resolvedNames.get(found.createdBy) ?? null }
+        : found;
+    return toReturnResponse(enriched, { canViewActors });
   }
 
   @Get(':id/timeline')

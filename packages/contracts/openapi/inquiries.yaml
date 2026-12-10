@@ -613,15 +613,21 @@ components:
             requiredDocuments:
               type: array
               description: >
-                BR-CON-004 / CON-P06. Documentos que se informan al cliente segun su
-                nacionalidad (solo informativo; Consulta no recibe documentos). Vacio
+                BR-CON-004 / CON-P06 / H-X1 (10-dic-2026). Fuente única de documentos y datos requeridos
+                según nacionalidad y tipo de documento (compartida con Paso 1 de Alquiler). Vacío
                 si el cliente no tiene nacionalidad registrada.
               items:
                 type: object
-                required: [code, label]
+                required: [code, label, kind, tipo, requerido]
                 properties:
-                  code: { type: string, enum: [DNI, PASAPORTE_O_CE, LICENCIA_CONDUCIR, RECIBO_AGUA_O_LUZ, CONSTANCIA_HOSPEDAJE, FICHA_RUC, DNI_CONDUCTOR, ADENDA] }
+                  code:
+                    type: string
+                    enum: [DNI, PASAPORTE, CARNE_EXTRANJERIA, PASAPORTE_O_CE, LICENCIA_CONDUCIR, RECIBO_AGUA_LUZ, RECIBO_AGUA_O_LUZ, CONSTANCIA_HOSPEDAJE, FECHA_INGRESO, FICHA_RUC, DNI_CONDUCTOR, ADENDA]
                   label: { type: string }
+                  kind: { type: string, enum: [DOCUMENT, DATA] }
+                  tipo: { type: string, enum: [archivo, dato] }
+                  requerido: { type: boolean }
+                  field: { type: string, nullable: true }
             latestQuotationId:
               type: [string, 'null']
               format: uuid

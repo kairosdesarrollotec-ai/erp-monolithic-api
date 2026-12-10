@@ -8,6 +8,7 @@ export type RentalFileItemStatus = 'PRESENT' | 'MISSING' | 'NOT_APPLICABLE';
 export type NotaryBiometricStatus = 'NOT_APPLICABLE' | 'PENDING' | 'CONFORME' | 'NO_CONFORME';
 
 import type { RentalContractLifecycleStatus } from './rental.response';
+import type { RentalChargeBreakdownLine } from '../../../domain/rental-charge-breakdown';
 
 export interface RentalFileRequirementResponse {
   code: string;
@@ -22,6 +23,8 @@ export interface RentalFileOtherEvidenceItemResponse {
   zone: string;
   type: string;
   label: string;
+  /** H-N1b (10-dic-2026): etiqueta en español para exportaciones y expediente imprimible. */
+  etiqueta?: string;
   url: string | null;
 }
 
@@ -55,6 +58,17 @@ export interface RentalFileRentPaymentResponse {
   operationNumber: string | null;
   voucherEvidenceId: string | null;
   voucherUrl: string | null;
+  lines?: RentalChargeBreakdownLine[];
+  summaryText?: string;
+}
+
+export interface RentalFilePendingChargeResponse {
+  id: string;
+  concepto: string;
+  descripcion: string;
+  monto: number;
+  moneda: string;
+  estado: string;
 }
 
 export interface RentalFileResponse {
@@ -122,6 +136,9 @@ export interface RentalFileResponse {
     rentalTotal: number;
     depositAmount: number;
     companyDriverDailyRate: number | null;
+    companyDriverTotal?: number | null;
+    chargeLines?: RentalChargeBreakdownLine[];
+    chargeBreakdownSummary?: string | null;
     airportServiceAmount: number | null;
     lateFee: number | null;
     fuelPenalty: number | null;
@@ -202,7 +219,11 @@ export interface RentalFileResponse {
       paymentMethod: string | null;
       operationNumber: string | null;
       voucherUrl: string | null;
+      lines?: RentalChargeBreakdownLine[];
+      summaryText?: string | null;
     };
+    /** H-D2 (10-dic-2026): cargos pendientes a cobrar aparte (p. ej. multa de combustible sin garantía). */
+    pendingCharges?: RentalFilePendingChargeResponse[];
     deposit: {
       amount: number | null;
       depositedAmount: number | null;
@@ -247,6 +268,15 @@ export interface RentalFileResponse {
     retainedAmount?: number | null;
     refundedAmount?: number | null;
     extraToCollect?: number | null;
+    /** H-D2 (10-dic-2026): explícito en devoluciones sin garantía (0) junto con cargosAparte. */
+    retenidoDeGarantia?: number | null;
+    cargosAparte?: RentalFilePendingChargeResponse[];
+    /** H-D5 (10-dic-2026): saldo pendiente de cobro al cliente (excedente sobre la garantía o cargos sin garantía). */
+    saldoPendienteCobro?: { monto: number; moneda: string };
+    /** Punto 3 (10-dic-2026): indicador explícito de resolución de garantía. */
+    resolucionGarantia?: 'LIBERAR' | 'RETENER_TODO' | 'SIN_GARANTIA';
+    /** H-D3 (10-dic-2026): true si devolvió un tercero y falta notificación formal al titular. */
+    notificacionTitularPendiente?: boolean;
     notes: string | null;
   } | null;
   completeness: {

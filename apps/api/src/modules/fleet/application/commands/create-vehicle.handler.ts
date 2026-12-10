@@ -78,6 +78,7 @@ export class CreateVehicleHandler {
       rateLibre: command.rateLibre ?? null,
       fuelPenaltyPerLine: command.fuelPenaltyPerLine ?? null,
       fuelMaxLines: command.fuelMaxLines,
+      createdBy: command.firebaseUid,
     });
 
     // B7 (Respuestas 2026-10-20/21): auditoria de quien/cuando creo el vehiculo.

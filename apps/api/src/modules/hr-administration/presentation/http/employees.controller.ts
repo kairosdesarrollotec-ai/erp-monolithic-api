@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -66,6 +67,7 @@ import {
   toTrainingResponse,
 } from './hr-administration.mapper';
 import type { UpdateEmployeeData } from '../../application/ports/employee-repository.port';
+import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
 
 @Controller('employees')
 @UseGuards(FirebaseAuthGuard)
@@ -82,6 +84,7 @@ export class EmployeesController {
     private readonly visibility: EmployeeFieldVisibilityService,
     private readonly getExpectationDocumentHandler?: GetExpectationDocumentHandler,
     private readonly recordExpectationDocumentHandler?: RecordExpectationDocumentHandler,
+    @Optional() private readonly registeredByAudit?: RegisteredByAuditService,
   ) {}
 
   private scopeVisibility(req: AuthenticatedRequest, e: { operatingCompanyId: string; branchId: string }) {
@@ -146,7 +149,37 @@ export class EmployeesController {
       companyId: query.companyId,
       branchId: query.branchId,
     });
-    return { items: result.items.map((e) => toEmployeeResponse(e, visibility)), total: result.total };
+    const branchForActors = query.branchId ?? result.items[0]?.branchId;
+    const canViewActors =
+      this.registeredByAudit && branchForActors
+        ? await this.registeredByAudit.canViewActors({
+            firebaseUid: req.firebaseUid!,
+            companyId: query.companyId,
+            branchId: branchForActors,
+          })
+        : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit
+        ? await this.registeredByAudit.resolveNames(
+            result.items.map((e) => (!(e as { createdByName?: string | null }).createdByName ? (e as { createdBy?: string | null }).createdBy : null)),
+            query.companyId,
+          )
+        : new Map<string, string>();
+
+    return {
+      items: result.items.map((e) => ({
+        ...toEmployeeResponse(e, visibility),
+        ...(canViewActors && this.registeredByAudit
+          ? this.registeredByAudit.format({
+              createdBy: (e as { createdBy?: string | null }).createdBy ?? null,
+              createdByName: (e as { createdByName?: string | null }).createdByName ?? null,
+              createdAt: e.createdAt,
+              namesMap,
+            })
+          : {}),
+      })),
+      total: result.total,
+    };
   }
 
   @Get(':id')
@@ -157,7 +190,30 @@ export class EmployeesController {
   ): Promise<EmployeeDetailResponse> {
     const detail = await this.getEmployeeDetail.execute(new GetEmployeeDetailQuery(req.firebaseUid!, id));
     res.setHeader('ETag', `"${detail.employee.version}"`);
-    return toEmployeeDetailResponse(detail, await this.scopeVisibility(req, detail.employee));
+    const emp = detail.employee as typeof detail.employee & { createdBy?: string | null; createdByName?: string | null };
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: detail.employee.operatingCompanyId,
+          branchId: detail.employee.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit && !emp.createdByName && emp.createdBy
+        ? await this.registeredByAudit.resolveNames([emp.createdBy], detail.employee.operatingCompanyId)
+        : new Map<string, string>();
+
+    return {
+      ...toEmployeeDetailResponse(detail, await this.scopeVisibility(req, detail.employee)),
+      ...(canViewActors && this.registeredByAudit
+        ? this.registeredByAudit.format({
+            createdBy: emp.createdBy ?? null,
+            createdByName: emp.createdByName ?? null,
+            createdAt: detail.employee.createdAt,
+            namesMap,
+          })
+        : {}),
+    };
   }
 
   @Get(':id/memos')

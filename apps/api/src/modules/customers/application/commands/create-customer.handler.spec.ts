@@ -53,6 +53,7 @@ describe('CreateCustomerHandler', () => {
       email: 'carlos.mendoza@gmail.com',
       phone: '987654321',
       address: 'Av. Siempre Viva 123',
+      createdBy: 'uid-1',
     });
     expect(result.fullName).toBe('Carlos Mendoza');
     expect(result.documentType).toBe('DNI');

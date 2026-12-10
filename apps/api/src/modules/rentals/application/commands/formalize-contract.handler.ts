@@ -8,8 +8,10 @@ import { TransactionManagerPort } from '../../../../common/application/ports/tra
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import {
+  CompanyDriverRateInvalidError,
   DepositNotApplicableWithCompanyDriverError,
   ExternalAgentVerificationRequiredError,
+  FormalizeRequiresNotaryEvaluationError,
   GuaranteeBelowRequiredError,
   GuaranteePaymentProofRequiredError,
   RentPaymentProofRequiredError,
@@ -21,10 +23,11 @@ import {
 import { computeDepositBreakdown, computeNoDepositBreakdown, resolveReservationCredit, toCents, fromCents, ReservationCreditResolution } from '../../domain/reservation-credit';
 import { requiredGuarantee } from '../../domain/guarantee-requirement';
 import { missingPaymentProof, PAYMENT_METHODS, PaymentMethod } from '../../../reservations/domain/reservation-payment-method';
-import { contractVariantCode, contractVariantLabel } from '../../domain/contract-variant';
+import { contractVariantCode, contractVariantLabel, isCompanyDriverVariantCode } from '../../domain/contract-variant';
 import { computeRentalCosts, VehicleRates } from '../../domain/rental-file-rules';
 import { resolveBillingWindow } from '../../domain/billing-window';
-import { computeCompanyDriverCharge } from '../../domain/company-driver-charge';
+import { computeCompanyDriverCharge, normalizeManualDailyRate } from '../../domain/company-driver-charge';
+import { buildRentalChargeBreakdown } from '../../domain/rental-charge-breakdown';
 import { FormalizeContractCommand } from './formalize-contract.command';
 
 /**
@@ -87,6 +90,9 @@ export class FormalizeContractHandler {
     if (!existing) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
+    if (existing.status === 'NOTARY_EVALUATION') {
+      throw new FormalizeRequiresNotaryEvaluationError();
+    }
     if (existing.status !== 'CONTRACTING') {
       throw new RentalStateConflictError('formalizar contrato en', existing.status);
     }
@@ -136,6 +142,9 @@ export class FormalizeContractHandler {
       const current = await this.rentals.findById(command.id, scope, tx);
       if (!current) {
         throw new NotFoundException('Alquiler no encontrado.');
+      }
+      if (current.status === 'NOTARY_EVALUATION') {
+        throw new FormalizeRequiresNotaryEvaluationError();
       }
       if (current.status !== 'CONTRACTING') {
         throw new RentalStateConflictError('formalizar contrato en', current.status);
@@ -206,18 +215,29 @@ export class FormalizeContractHandler {
       });
       let totalRentCents = toCents(costs.rentalTotal);
 
-      const withCompanyDriver = command.contractVariant?.withCompanyDriver === true || current.contract?.contractVariant?.includes('COMPANY_DRIVER');
-      if (withCompanyDriver) {
-        const driverCharge = computeCompanyDriverCharge({
-          dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
-          currency: 'PEN',
-          manualDailyRate: current.companyDriverDailyRate,
-          startAt: billingWindow.startAt,
-          expectedEndAt: billingWindow.expectedEndAt,
-        });
-        if (driverCharge.configured) {
-          totalRentCents += toCents(driverCharge.total);
+      const withCompanyDriver =
+        command.contractVariant?.withCompanyDriver === true ||
+        isCompanyDriverVariantCode(current.contract?.contractVariant);
+      let normalizedCommandDriverRate: string | undefined;
+      if (command.companyDriverDailyRate !== undefined) {
+        const normalized = normalizeManualDailyRate(command.companyDriverDailyRate);
+        if (!normalized) {
+          throw new CompanyDriverRateInvalidError();
         }
+        normalizedCommandDriverRate = normalized;
+      }
+      const effectiveManualDriverRate = normalizedCommandDriverRate ?? current.companyDriverDailyRate;
+      const driverCharge = withCompanyDriver
+        ? computeCompanyDriverCharge({
+            dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
+            currency: 'PEN',
+            manualDailyRate: effectiveManualDriverRate,
+            startAt: billingWindow.startAt,
+            expectedEndAt: billingWindow.expectedEndAt,
+          })
+        : null;
+      if (driverCharge?.configured) {
+        totalRentCents += toCents(driverCharge.total);
       }
 
       // Pagos de alquiler ya registrados previamente (en caso de re-formalización tras reapertura)
@@ -235,6 +255,24 @@ export class FormalizeContractHandler {
       const reservationCreditUnappliedCents = Math.max(0, companyDriverCreditCents - rentPendingBeforeCreditCents);
 
       const requiredRentCents = Math.max(0, rentPendingBeforeCreditCents - creditAppliedToRentCents);
+      const nowIso = new Date().toISOString();
+      const chargeBreakdown = buildRentalChargeBreakdown({
+        currency: 'PEN',
+        rentalDailyRate: costs.dailyRate,
+        days: costs.daysCount,
+        rentalSubtotal: costs.rentalTotal,
+        companyDriver:
+          driverCharge?.configured
+            ? {
+                dailyRate: Number(driverCharge.dailyRate),
+                days: driverCharge.days,
+                subtotal: Number(driverCharge.total),
+                registeredBy: command.firebaseUid,
+                registeredAt: nowIso,
+              }
+            : null,
+        reservationCreditApplied: Number(fromCents(creditAppliedToRentCents)),
+      });
 
       if (requiredRentCents > 0) {
         if (!command.rentPayment) {
@@ -253,9 +291,24 @@ export class FormalizeContractHandler {
         );
       }
 
-      const rentPayment =
+      const resolvedRentPayment =
         command.rentPayment && (requiredRentCents > 0 || toCents(command.rentPayment.amount) > 0)
           ? await this.resolveRentPayment(command, tx)
+          : undefined;
+      const rentPayment = resolvedRentPayment
+        ? { ...resolvedRentPayment, breakdownLines: chargeBreakdown.lines }
+        : undefined;
+
+      const companyDriverServiceLine =
+        withCompanyDriver && driverCharge?.configured
+          ? {
+              concept: 'SERVICIO_CONDUCTOR' as const,
+              dailyRate: driverCharge.dailyRate,
+              days: driverCharge.days,
+              subtotal: driverCharge.total,
+              currency: driverCharge.currency,
+              registeredBy: command.firebaseUid,
+            }
           : undefined;
 
       const updated = await this.rentals.formalizeContract(
@@ -278,6 +331,8 @@ export class FormalizeContractHandler {
           fingerprintMarkedAt: new Date(),
           payment,
           rentPayment,
+          ...(normalizedCommandDriverRate ? { companyDriverDailyRate: normalizedCommandDriverRate } : {}),
+          ...(companyDriverServiceLine ? { companyDriverServiceLine } : {}),
         },
         tx,
       );
@@ -295,7 +350,7 @@ export class FormalizeContractHandler {
             documentRef: command.documentRef,
             fingerprintTaken: command.fingerprintTaken === true,
             fingerprintMarkedBy: command.firebaseUid,
-            fingerprintMarkedAt: new Date().toISOString(),
+            fingerprintMarkedAt: nowIso,
             depositRequired,
             depositAmount: breakdown.totalAmount,
             depositCurrency: depositRequired ? breakdown.currency : null,
@@ -311,6 +366,18 @@ export class FormalizeContractHandler {
             reservationCreditUnapplied: fromCents(reservationCreditUnappliedCents),
             unappliedReservationAmount: noDeposit?.unappliedReservationAmount ?? '0.00',
             amountCollected: breakdown.amountToCollect,
+            chargeBreakdown,
+            rentPayment: rentPayment
+              ? {
+                  amount: rentPayment.amount,
+                  currency: rentPayment.currency ?? 'PEN',
+                  method: rentPayment.method,
+                  operationNumber: rentPayment.operationNumber ?? null,
+                  payerName: rentPayment.payerName ?? null,
+                  voucherDocumentId: rentPayment.voucherDocumentId ?? null,
+                  breakdownLines: chargeBreakdown.lines,
+                }
+              : null,
             payment: payment
               ? {
                   method: payment.method,
