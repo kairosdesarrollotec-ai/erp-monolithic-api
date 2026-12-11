@@ -578,7 +578,7 @@ components:
         [id, companyId, branchId, status, channel, touristUse, customerId,
          destination, estimatedDays, isDirtRoad, travelStartDate, partySize,
          dataOrigin, closedReason, contactName, contactPhone, inquiryDetails,
-         quickCompletedAt, version, createdAt, createdBy, createdByName]
+         quickCompletedAt, version, createdAt, createdBy, createdByEmail, createdByName]
       properties:
         id: { type: string, format: uuid }
         companyId: { type: string, format: uuid }
@@ -603,7 +603,17 @@ components:
         version: { type: integer }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
+        createdByEmail: { type: [string, 'null'] }
         createdByName: { type: [string, 'null'] }
+        registradoPor:
+          type: object
+          nullable: true
+          description: 'Solo incluido cuando el actor cuenta con AUDIT.VIEW_ACTORS.'
+          properties:
+            id: { type: string }
+            correo: { type: [string, 'null'] }
+            nombre: { type: string }
+        registradoEn: { type: [string, 'null'], format: date-time }
     InquiryResponse:
       allOf:
         - { $ref: '#/components/schemas/InquirySummaryResponse' }

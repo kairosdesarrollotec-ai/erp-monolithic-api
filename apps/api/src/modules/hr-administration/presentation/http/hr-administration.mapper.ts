@@ -34,6 +34,10 @@ import type {
   VacationRequestResponse,
 } from './dto/hr-administration.response';
 import { toLimaLocalDateTimeString } from '../../../../common/time/lima-time';
+import {
+  resolveActorFields,
+  type ResolvedActor,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
 const dateOnly = (d: Date): string => d.toISOString().slice(0, 10);
@@ -314,7 +318,16 @@ export function toApplyDeductionsResponse(result: ApplyMonthDeductionsResult): A
   };
 }
 
-export function toLeaveRequestResponse(l: LeaveRequest, employeeName?: string): LeaveRequestResponse {
+export function toLeaveRequestResponse(
+  l: LeaveRequest,
+  employeeName?: string,
+  actorsMap?: ReadonlyMap<string, ResolvedActor>,
+): LeaveRequestResponse {
+  const authorizer = resolveActorFields({
+    uid: l.authorizedById,
+    actorsMap,
+    fallbackName: l.authorizedByName,
+  });
   return {
     id: l.id,
     employeeId: l.employeeId,
@@ -326,7 +339,8 @@ export function toLeaveRequestResponse(l: LeaveRequest, employeeName?: string): 
     reason: l.reason,
     status: l.status,
     authorizedById: l.authorizedById,
-    authorizedByName: l.authorizedByName,
+    authorizedByEmail: authorizer.correo,
+    authorizedByName: authorizer.nombre,
     resolutionNotes: l.resolutionNotes,
     resolvedAt: iso(l.resolvedAt),
     createdAt: l.createdAt.toISOString(),
@@ -363,9 +377,24 @@ export function toVacationRequestResponse(
 
 export function toFieldTripResponse(
   f: FieldTripRequest | FieldTripWithEmployee,
-  options?: { employeeName?: string; message?: string | null; memo?: HrMemo | null },
+  options?: {
+    employeeName?: string;
+    message?: string | null;
+    memo?: HrMemo | null;
+    actorsMap?: ReadonlyMap<string, ResolvedActor>;
+  },
 ): FieldTripResponse {
   const employee = 'employee' in f ? f.employee : undefined;
+  const authorizer = resolveActorFields({
+    uid: f.authorizedById,
+    actorsMap: options?.actorsMap,
+    fallbackName: f.authorizedByName,
+  });
+  const rejector = resolveActorFields({
+    uid: f.rejectedById,
+    actorsMap: options?.actorsMap,
+    fallbackName: f.rejectedByName,
+  });
   return {
     id: f.id,
     employeeId: f.employeeId,
@@ -391,7 +420,8 @@ export function toFieldTripResponse(
     status: f.status,
     authorizationLevel: f.authorizationLevel,
     authorizedById: f.authorizedById,
-    authorizedByName: f.authorizedByName,
+    authorizedByEmail: authorizer.correo,
+    authorizedByName: authorizer.nombre,
     authorizedAt: iso(f.authorizedAt),
     level1TimeoutAt: iso(f.level1TimeoutAt),
     level2TimeoutAt: iso(f.level2TimeoutAt),
@@ -399,7 +429,8 @@ export function toFieldTripResponse(
     lateMinutes: f.lateMinutes,
     returnNotes: f.returnNotes,
     rejectedById: f.rejectedById,
-    rejectedByName: f.rejectedByName,
+    rejectedByEmail: rejector.correo,
+    rejectedByName: rejector.nombre,
     rejectedAt: iso(f.rejectedAt),
     rejectedAtLevel: f.rejectedAtLevel,
     rejectionReason: f.rejectionReason,
@@ -435,16 +466,19 @@ export function toEmploymentTerminationResponse(
 export function toEmployeeDetailResponse(
   detail: EmployeeDetailResult,
   visibility: EmployeeFieldVisibility,
+  actorsMap?: ReadonlyMap<string, ResolvedActor>,
 ): EmployeeDetailResponse {
   const name = detail.employee.fullName;
   return {
     ...toEmployeeResponse(detail.employee, visibility),
     attendanceSummary: detail.attendanceSummary,
-    recentLeaves: detail.recentLeaves.map((l) => toLeaveRequestResponse(l, name)),
+    recentLeaves: detail.recentLeaves.map((l) => toLeaveRequestResponse(l, name, actorsMap)),
     recentVacations: detail.recentVacations.map((v) =>
       toVacationRequestResponse(v, { employeeName: name, areaName: detail.employee.areaName }),
     ),
-    recentFieldTrips: detail.recentFieldTrips.map((f) => toFieldTripResponse(f, { employeeName: f.employee.fullName })),
+    recentFieldTrips: detail.recentFieldTrips.map((f) =>
+      toFieldTripResponse(f, { employeeName: f.employee.fullName, actorsMap }),
+    ),
     termination: detail.termination
       ? toEmploymentTerminationResponse(detail.termination, name, detail.terminationVacancyCreatedId)
       : null,

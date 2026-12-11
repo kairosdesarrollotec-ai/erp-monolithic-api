@@ -66,17 +66,56 @@ export class FirebaseIdentityLookupAdapter implements IdentityLookupPort {
   ): Promise<Record<string, { email: string | null; name: string | null }>> {
     if (uids.length === 0) return {};
     initFirebaseAdmin();
+    const uniqueUids = Array.from(new Set(uids.filter((u) => Boolean(u && u.trim()))));
+    if (uniqueUids.length === 0) return {};
+
     const result: Record<string, { email: string | null; name: string | null }> = {};
+    const auth = getAuth() as ReturnType<typeof getAuth> & {
+      getUsers?: (
+        identifiers: Array<{ uid: string }>,
+      ) => Promise<{
+        users: Array<{ uid: string; email?: string; displayName?: string }>;
+        notFound: Array<{ uid?: string }>;
+      }>;
+    };
+
+    if (typeof auth.getUsers === 'function') {
+      const BATCH_SIZE = 100;
+      for (let i = 0; i < uniqueUids.length; i += BATCH_SIZE) {
+        const chunk = uniqueUids.slice(i, i + BATCH_SIZE);
+        const batchResult = await auth.getUsers(chunk.map((uid) => ({ uid })));
+        for (const user of batchResult.users) {
+          result[user.uid] = {
+            email: user.email ?? null,
+            name: user.displayName ?? null,
+          };
+        }
+        for (const uid of chunk) {
+          if (!(uid in result)) {
+            result[uid] = { email: null, name: null };
+          }
+        }
+      }
+      return result;
+    }
+
     await Promise.all(
-      uids.map(async (uid) => {
+      uniqueUids.map(async (uid) => {
         try {
-          const user = await getAuth().getUser(uid);
+          const user = await auth.getUser(uid);
           result[uid] = {
             email: user.email ?? null,
             name: user.displayName ?? null,
           };
-        } catch {
-          result[uid] = { email: null, name: null };
+        } catch (err: unknown) {
+          const code =
+            (err as { errorInfo?: { code?: string }; code?: string })?.errorInfo?.code ??
+            (err as { code?: string })?.code;
+          if (code === 'auth/user-not-found') {
+            result[uid] = { email: null, name: null };
+            return;
+          }
+          throw err;
         }
       }),
     );

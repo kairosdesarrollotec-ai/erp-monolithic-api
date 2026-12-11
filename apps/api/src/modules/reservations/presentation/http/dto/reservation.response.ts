@@ -87,7 +87,10 @@ export interface ReservationResponse {
   confirmedAt: string | null;
   createdAt: string;
   createdBy?: string;
+  createdByEmail?: string | null;
   createdByName?: string | null;
+  registradoPor?: { id: string; correo?: string | null; nombre: string } | null;
+  registradoEn?: string | null;
   /** T5 (Ola 2): fecha/hora ISO UTC en que vence el bloqueo temporal del borrador (null si no hay bloqueo vigente). */
   holdExpiresAt: string | null;
   /** T5 (Ola 2): canal del bloqueo temporal vigente (PRESENCIAL | REMOTO; null si no hay bloqueo vigente). */

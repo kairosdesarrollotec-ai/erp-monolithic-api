@@ -31,7 +31,10 @@ export interface InquirySummaryResponse {
   version: number;
   createdAt: string;
   createdBy: string;
+  createdByEmail?: string | null;
   createdByName?: string | null;
+  registradoPor?: { id: string; correo?: string | null; nombre: string } | null;
+  registradoEn?: string | null;
 }
 
 /** Detalle de una consulta (CON-04) - resumen + historial. */

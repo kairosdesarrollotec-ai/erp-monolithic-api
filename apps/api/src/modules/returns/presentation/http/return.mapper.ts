@@ -1,6 +1,11 @@
 import type { RecordZoneMarksResult } from '../../application/commands/record-zone-marks.handler';
 import type { ReturnZoneMarksResponse } from './dto/return.response';
 import {
+  resolveActorFields,
+  type ResolvedActor,
+  UNKNOWN_ACTOR_LABEL,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
+import {
   ImmobilizationChargeRecord,
   ReturnDamageRecord,
   ReturnEvidenceRecord,
@@ -243,8 +248,22 @@ function resolveReturnSettlementBreakdown(record: ReturnRecord): {
 
 export function toReturnResponse(
   record: ReturnRecord,
-  options?: { canViewActors?: boolean },
+  options?: { canViewActors?: boolean; actorsMap?: ReadonlyMap<string, ResolvedActor> },
 ): ReturnResponse {
+  const resolvedCreator = options?.canViewActors
+    ? resolveActorFields({
+        uid: record.createdBy,
+        actorsMap: options.actorsMap,
+        fallbackName: record.createdByName,
+      })
+    : { correo: null, nombre: null };
+  const resolvedNotifier = record.holderNotificationSentBy
+    ? resolveActorFields({
+        uid: record.holderNotificationSentBy,
+        actorsMap: options?.actorsMap,
+        fallbackName: record.holderNotificationSentBy,
+      })
+    : { correo: null, nombre: null };
   const settlementBreakdown = resolveReturnSettlementBreakdown(record);
   const cargosAparte = (record.pendingCharges ?? []).map((c) => ({
     id: c.id,
@@ -351,11 +370,16 @@ export function toReturnResponse(
     notes: record.notes,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
-    createdByName: options?.canViewActors ? (record.createdByName ?? null) : null,
+    createdByEmail: options?.canViewActors ? resolvedCreator.correo : null,
+    createdByName: options?.canViewActors ? resolvedCreator.nombre : null,
     ...(options?.canViewActors
       ? {
           registradoPor: record.createdBy
-            ? { id: record.createdBy, nombre: record.createdByName?.trim() || record.createdBy }
+            ? {
+                id: record.createdBy,
+                correo: resolvedCreator.correo,
+                nombre: resolvedCreator.nombre ?? UNKNOWN_ACTOR_LABEL,
+              }
             : null,
           registradoEn: record.createdAt.toISOString(),
         }
@@ -378,6 +402,8 @@ export function toReturnResponse(
       sent: Boolean(record.holderNotificationSent),
       sentAt: record.holderNotificationSentAt ? record.holderNotificationSentAt.toISOString() : null,
       sentBy: record.holderNotificationSentBy ?? null,
+      sentByEmail: resolvedNotifier.correo,
+      sentByName: resolvedNotifier.nombre,
       channel: record.holderNotificationChannel ?? null,
       observations: record.holderNotificationNotes ?? null,
       pending: !record.holderNotificationSent,

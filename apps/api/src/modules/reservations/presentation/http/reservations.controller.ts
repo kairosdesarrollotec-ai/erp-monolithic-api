@@ -6,6 +6,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -22,6 +23,7 @@ import { WorkContextAuthorizationService } from '../../../users/application/serv
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { GetEntityTimelineHandler } from '../../../audit/application/queries/get-entity-timeline.handler';
 import { EntityTimelineQueryDto } from '../../../audit/presentation/http/dto/entity-timeline-query.dto';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { CreateReservationHandler } from '../../application/commands/create-reservation.handler';
 import { CreateReservationCommand } from '../../application/commands/create-reservation.command';
@@ -110,6 +112,7 @@ export class ReservationsController {
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly workContextAuth: WorkContextAuthorizationService,
     private readonly timelineHandler: GetEntityTimelineHandler,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   /**
@@ -184,7 +187,14 @@ export class ReservationsController {
         query.createdBy,
       ),
     );
-    return results.map((record) => toReservationResponse(record, { canViewActors }));
+    const creatorUids = canViewActors
+      ? results.map((r) => r.createdBy).filter((uid): uid is string => Boolean(uid))
+      : [];
+    const actorsMap =
+      canViewActors && this.actorNameResolver && creatorUids.length > 0
+        ? await this.actorNameResolver.resolveActors(creatorUids, query.companyId)
+        : undefined;
+    return results.map((record) => toReservationResponse(record, { canViewActors, actorsMap }));
   }
 
   @Get(':id')
@@ -203,7 +213,11 @@ export class ReservationsController {
       new GetReservationQuery(id, req.firebaseUid!, query.companyId, query.branchId),
     );
     const { saleResolution, ...record } = reservation;
-    return toReservationResponse(record, { saleResolution, canViewActors });
+    const actorsMap =
+      canViewActors && this.actorNameResolver && record.createdBy
+        ? await this.actorNameResolver.resolveActors([record.createdBy], query.companyId)
+        : undefined;
+    return toReservationResponse(record, { saleResolution, canViewActors, actorsMap });
   }
 
   @Get(':id/timeline')

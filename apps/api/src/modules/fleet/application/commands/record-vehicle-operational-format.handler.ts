@@ -45,9 +45,12 @@ export interface VehicleOperationalRecordResult {
   sourceZone?: string | null;
   subsanacionAction?: string | null;
   subsanatedBy?: string | null;
+  subsanatedByEmail?: string | null;
   subsanatedByName?: string | null;
   subsanatedAt?: Date | null;
   performedBy: string;
+  performedByEmail?: string | null;
+  performedByName?: string | null;
   performedAt: Date;
   createdAt: Date;
   documentUrl?: string | null;

@@ -158,13 +158,13 @@ export class EmployeesController {
             branchId: branchForActors,
           })
         : false;
-    const namesMap =
+    const actorsMap =
       canViewActors && this.registeredByAudit
-        ? await this.registeredByAudit.resolveNames(
-            result.items.map((e) => (!(e as { createdByName?: string | null }).createdByName ? (e as { createdBy?: string | null }).createdBy : null)),
+        ? await this.registeredByAudit.resolveActors(
+            result.items.map((e) => (e as { createdBy?: string | null }).createdBy ?? null),
             query.companyId,
           )
-        : new Map<string, string>();
+        : undefined;
 
     return {
       items: result.items.map((e) => ({
@@ -174,7 +174,7 @@ export class EmployeesController {
               createdBy: (e as { createdBy?: string | null }).createdBy ?? null,
               createdByName: (e as { createdByName?: string | null }).createdByName ?? null,
               createdAt: e.createdAt,
-              namesMap,
+              actorsMap,
             })
           : {}),
       })),
@@ -198,19 +198,23 @@ export class EmployeesController {
           branchId: detail.employee.branchId,
         })
       : false;
-    const namesMap =
-      canViewActors && this.registeredByAudit && !emp.createdByName && emp.createdBy
-        ? await this.registeredByAudit.resolveNames([emp.createdBy], detail.employee.operatingCompanyId)
-        : new Map<string, string>();
+    const detailActorUids = [
+      ...(canViewActors && emp.createdBy ? [emp.createdBy] : []),
+      ...detail.recentLeaves.map((l) => l.authorizedById),
+      ...detail.recentFieldTrips.flatMap((f) => [f.authorizedById, f.rejectedById]),
+    ];
+    const actorsMap = this.registeredByAudit
+      ? await this.registeredByAudit.resolveActors(detailActorUids, detail.employee.operatingCompanyId)
+      : undefined;
 
     return {
-      ...toEmployeeDetailResponse(detail, await this.scopeVisibility(req, detail.employee)),
+      ...toEmployeeDetailResponse(detail, await this.scopeVisibility(req, detail.employee), actorsMap),
       ...(canViewActors && this.registeredByAudit
         ? this.registeredByAudit.format({
             createdBy: emp.createdBy ?? null,
             createdByName: emp.createdByName ?? null,
             createdAt: detail.employee.createdAt,
-            namesMap,
+            actorsMap,
           })
         : {}),
     };

@@ -810,7 +810,7 @@ components:
 
     ReservationResponse:
       type: object
-      required: [id, status, channelMode, version, customer, vehicle, vehicleWarnings, startAt, endAt, requiredPayment, requirements, createdAt, createdBy, createdByName, holdExpiresAt, holdChannel, startDatePassed]
+      required: [id, status, channelMode, version, customer, vehicle, vehicleWarnings, startAt, endAt, requiredPayment, requirements, createdAt, createdBy, createdByEmail, createdByName, holdExpiresAt, holdChannel, startDatePassed]
       properties:
         id: { type: string, format: uuid }
         status: { $ref: '#/components/schemas/ReservationStatus' }
@@ -866,7 +866,17 @@ components:
         confirmedAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
+        createdByEmail: { type: [string, 'null'] }
         createdByName: { type: [string, 'null'] }
+        registradoPor:
+          type: object
+          nullable: true
+          description: 'Solo incluido cuando el actor cuenta con AUDIT.VIEW_ACTORS.'
+          properties:
+            id: { type: string }
+            correo: { type: [string, 'null'] }
+            nombre: { type: string }
+        registradoEn: { type: string, format: date-time, nullable: true }
         holdExpiresAt:
           type: string
           format: date-time

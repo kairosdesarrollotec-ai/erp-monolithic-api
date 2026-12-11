@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
-import { UserActorNameResolverService } from '../services/user-actor-name-resolver.service';
+import {
+  UNKNOWN_ACTOR_LABEL,
+  UserActorNameResolverService,
+} from '../services/user-actor-name-resolver.service';
 
 export interface UserActivitySessionDto {
   id: string;
@@ -26,6 +29,7 @@ export interface UserProcessAveragesDto {
 
 export interface UserActivityItemDto {
   userId: string;
+  userEmail: string | null;
   userName: string;
   lastLoginAt: string | null;
   lastActivityAt: string | null;
@@ -125,8 +129,15 @@ export class GetUserActivityHandler {
       sessionsByUser.set(session.userId, list);
     }
 
-    // 3. Resolver nombres legibles para la página
-    const namesMap = await this.nameResolver.resolveNames(pagedUserIds, query.companyId);
+    // 3. Resolver correo y nombre legible para la página
+    const actorsMap =
+      typeof this.nameResolver.resolveActors === 'function'
+        ? await this.nameResolver.resolveActors(pagedUserIds, query.companyId)
+        : new Map(
+            Array.from((await this.nameResolver.resolveNames(pagedUserIds, query.companyId)).entries()).map(
+              ([uid, nombre]) => [uid, { correo: nombre.includes('@') ? nombre : null, nombre }],
+            ),
+          );
 
     // 4. Consultas agrupadas para toda la página en lugar de N consultas por usuario
     const [allInquiries, allReservations, allRentals, allReturns] = await Promise.all([
@@ -278,9 +289,11 @@ export class GetUserActivityHandler {
         returnDurationMinutes: returnClosedCount > 0 ? Math.round(returnDurationsSum / returnClosedCount) : null,
       };
 
+      const resolvedActor = actorsMap.get(uid);
       items.push({
         userId: uid,
-        userName: namesMap.get(uid) || `Usuario ${uid.slice(0, 8)}`,
+        userEmail: resolvedActor?.correo ?? null,
+        userName: resolvedActor?.nombre ?? UNKNOWN_ACTOR_LABEL,
         lastLoginAt,
         lastActivityAt,
         sessionsCount: uSessions.length,

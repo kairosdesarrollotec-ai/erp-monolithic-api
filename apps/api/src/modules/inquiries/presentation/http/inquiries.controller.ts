@@ -6,6 +6,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -60,6 +61,7 @@ import { MatrixAuthorizationService } from '../../../authorization/matrix-author
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { GetEntityTimelineHandler } from '../../../audit/application/queries/get-entity-timeline.handler';
 import { EntityTimelineQueryDto } from '../../../audit/presentation/http/dto/entity-timeline-query.dto';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 
 /** travelStartDate es una fecha calendario (@db.Date): se guarda como medianoche UTC del mismo dia. */
 function toUtcDate(dateOnly: string | undefined): Date | undefined {
@@ -102,6 +104,7 @@ export class InquiriesController {
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly workContextAuth: WorkContextAuthorizationService,
     private readonly timelineHandler: GetEntityTimelineHandler,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   @Post('quick')
@@ -235,7 +238,14 @@ export class InquiriesController {
         query.createdBy,
       ),
     );
-    return results.map((r) => toInquirySummaryResponse(r, { canViewActors }));
+    const creatorUids = canViewActors
+      ? results.map((r) => r.createdBy).filter((uid): uid is string => Boolean(uid))
+      : [];
+    const actorsMap =
+      canViewActors && this.actorNameResolver && creatorUids.length > 0
+        ? await this.actorNameResolver.resolveActors(creatorUids, query.companyId)
+        : undefined;
+    return results.map((r) => toInquirySummaryResponse(r, { canViewActors, actorsMap }));
   }
 
   @Get(':id')
@@ -251,7 +261,11 @@ export class InquiriesController {
     });
     const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', { companyId: query.companyId, branchId: query.branchId });
     const inquiry = await this.getInquiry.execute(new GetInquiryQuery(id, req.firebaseUid!, query.companyId, query.branchId));
-    return toInquiryResponse(inquiry, { canViewActors });
+    const actorsMap =
+      canViewActors && this.actorNameResolver && inquiry.createdBy
+        ? await this.actorNameResolver.resolveActors([inquiry.createdBy], query.companyId)
+        : undefined;
+    return toInquiryResponse(inquiry, { canViewActors, actorsMap });
   }
 
   @Get(':id/timeline')

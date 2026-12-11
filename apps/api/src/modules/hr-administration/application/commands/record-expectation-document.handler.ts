@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import { HrAdministrationAccessService } from '../services/hr-administration-access.service';
 import { EmployeeRepositoryPort } from '../ports/employee-repository.port';
@@ -24,6 +25,7 @@ export class RecordExpectationDocumentHandler {
     private readonly transactionManager: TransactionManagerPort,
     private readonly auditRepository: AuditEventRepositoryPort,
     private readonly outboxRepository: OutboxEventRepositoryPort,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: RecordExpectationDocumentCommand): Promise<ExpectationDocumentResponse> {
@@ -102,6 +104,11 @@ export class RecordExpectationDocumentHandler {
         tx,
       );
 
+      const resolvedActor = this.actorNameResolver
+        ? await this.actorNameResolver.resolveActor(command.firebaseUid, context.companyId)
+        : null;
+      const isSystemReg = saved.registeredBy === 'RECLUTAMIENTO' || saved.registeredBy === 'SISTEMA';
+
       return {
         id: saved.id,
         employeeId: saved.employeeId,
@@ -112,7 +119,11 @@ export class RecordExpectationDocumentHandler {
         fileUrl: saved.fileUrl,
         signedAt: saved.signedAt ? saved.signedAt.toISOString() : null,
         registeredBy: saved.registeredBy,
+        registeredByEmail: isSystemReg ? null : (resolvedActor?.correo ?? null),
+        registeredByName: isSystemReg ? saved.registeredBy : (resolvedActor?.nombre ?? null),
         signedRegisteredBy: saved.signedRegisteredBy,
+        signedRegisteredByEmail: resolvedActor?.correo ?? null,
+        signedRegisteredByName: resolvedActor?.nombre ?? null,
         notes: saved.notes,
         createdAt: saved.createdAt.toISOString(),
         updatedAt: saved.updatedAt.toISOString(),

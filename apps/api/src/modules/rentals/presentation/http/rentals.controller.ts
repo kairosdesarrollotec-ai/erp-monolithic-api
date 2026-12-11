@@ -225,22 +225,15 @@ export class RentalsController {
       ),
     );
 
-    const missingNameUids = canViewActors
-      ? results.filter((r) => !r.createdByName && r.createdBy).map((r) => r.createdBy)
+    const creatorUids = canViewActors
+      ? results.map((r) => r.createdBy).filter((uid): uid is string => Boolean(uid))
       : [];
-    const resolvedNames =
-      canViewActors && this.actorNameResolver && missingNameUids.length > 0
-        ? await this.actorNameResolver.resolveNames(missingNameUids, query.companyId)
-        : new Map<string, string>();
+    const actorsMap =
+      canViewActors && this.actorNameResolver && creatorUids.length > 0
+        ? await this.actorNameResolver.resolveActors(creatorUids, query.companyId)
+        : undefined;
 
-    return results.map((r) =>
-      toRentalResponse(
-        !r.createdByName && resolvedNames.has(r.createdBy)
-          ? { ...r, createdByName: resolvedNames.get(r.createdBy) ?? null }
-          : r,
-        { canViewActors },
-      ),
-    );
+    return results.map((r) => toRentalResponse(r, { canViewActors, actorsMap }));
   }
 
   @Get(':id')
@@ -258,15 +251,11 @@ export class RentalsController {
     const rental = await this.getRental.execute(
       new GetRentalQuery(id, req.firebaseUid!, query.companyId, query.branchId),
     );
-    const resolvedNames =
-      canViewActors && this.actorNameResolver && !rental.createdByName && rental.createdBy
-        ? await this.actorNameResolver.resolveNames([rental.createdBy], query.companyId)
-        : new Map<string, string>();
-    const enriched =
-      !rental.createdByName && resolvedNames.has(rental.createdBy)
-        ? { ...rental, createdByName: resolvedNames.get(rental.createdBy) ?? null }
-        : rental;
-    return toRentalResponse(enriched, { canViewActors });
+    const actorsMap =
+      canViewActors && this.actorNameResolver && rental.createdBy
+        ? await this.actorNameResolver.resolveActors([rental.createdBy], query.companyId)
+        : undefined;
+    return toRentalResponse(rental, { canViewActors, actorsMap });
   }
 
   @Get(':id/timeline')
