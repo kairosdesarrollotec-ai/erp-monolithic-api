@@ -219,6 +219,8 @@ export interface CreateCustomerInput {
   documentNumber: string;
   nationality: InquiryNationality;
   countryEntryDate?: Date;
+  createdBy?: string | null;
+  createdByName?: string | null;
 }
 
 /**

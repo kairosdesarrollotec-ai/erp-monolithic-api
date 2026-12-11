@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InquiryRepositoryPort, InquiryRecord } from '../ports/inquiry-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import {
   InquiryCustomerRedError,
@@ -24,6 +25,7 @@ export class CompleteQuickInquiryHandler {
     private readonly workContext: WorkContextAuthorizationService,
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly clock: ClockPort,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: CompleteQuickInquiryCommand): Promise<InquiryRecord> {
@@ -119,6 +121,9 @@ export class CompleteQuickInquiryHandler {
         }
         customerId = existingCustomer.id;
       } else {
+        const createdByName = this.nameResolver
+          ? await this.nameResolver.resolveName(command.firebaseUid, context.companyId)
+          : null;
         const created = await this.inquiries.createCustomer({
           organizationId: context.organizationId,
           operatingCompanyId: context.companyId,
@@ -127,6 +132,8 @@ export class CompleteQuickInquiryHandler {
           documentNumber: prospect.documentNumber,
           nationality: prospect.nationality,
           countryEntryDate: prospect.countryEntryDate,
+          createdBy: command.firebaseUid,
+          createdByName,
         });
         customerId = created.id;
       }

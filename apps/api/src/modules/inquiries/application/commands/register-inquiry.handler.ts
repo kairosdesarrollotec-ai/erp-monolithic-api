@@ -59,6 +59,8 @@ export class RegisterInquiryHandler {
 
     let customerId: string;
 
+    const createdByName = this.nameResolver ? await this.nameResolver.resolveName(command.firebaseUid, context.companyId) : null;
+
     if (command.customerId) {
       const customer = await this.inquiries.findCustomerById(command.customerId);
       if (
@@ -86,11 +88,11 @@ export class RegisterInquiryHandler {
         documentNumber: prospect.documentNumber,
         nationality: prospect.nationality,
         countryEntryDate: prospect.countryEntryDate,
+        createdBy: command.firebaseUid,
+        createdByName,
       });
       customerId = created.id;
     }
-
-    const createdByName = this.nameResolver ? await this.nameResolver.resolveName(command.firebaseUid, context.companyId) : null;
 
     return this.inquiries.create({
       organizationId: context.organizationId,

@@ -95,6 +95,12 @@ export class GetRentalHandler {
         lateFee: null,
         fuelPenalty: null,
       });
+      // C4 (10-dic-2026): si el alquiler ya fue formalizado sin línea persistida SERVICIO_CONDUCTOR (registro anterior a H-P1b),
+      // no proyectar el cargo del conductor como cobrado en el desglose.
+      const rentalAlreadyFormalized =
+        rental.status === 'PENDING_DELIVERY' ||
+        rental.status === 'ACTIVE' ||
+        rental.status === 'CLOSED';
       const driverForBreakdown = persistedDriverLine
         ? {
             dailyRate: Number(persistedDriverLine.dailyRate),
@@ -103,7 +109,7 @@ export class GetRentalHandler {
             registeredBy: persistedDriverLine.registeredBy,
             registeredAt: persistedDriverLine.registeredAt.toISOString(),
           }
-        : companyDriverCharge?.configured
+        : !rentalAlreadyFormalized && companyDriverCharge?.configured
           ? {
               dailyRate: Number(companyDriverCharge.dailyRate),
               days: companyDriverCharge.days,

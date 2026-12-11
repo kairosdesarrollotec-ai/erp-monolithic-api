@@ -59,6 +59,13 @@ describe('CreateVehicleDto - capacidad obligatoria en handler (DEC-FLT-CAP-001);
     expect(await createErrors({ ...CREATE_OK, passengerCapacity: 1, depositMinimum: 0, fuelPrice: 0 })).toEqual([]);
     expect(await createErrors({ ...CREATE_OK, passengerCapacity: 60 })).toEqual([]);
   });
+
+  it('rechaza con 400 (forbidNonWhitelisted) cualquier monto de reserva por vehículo (es parámetro global del sistema)', async () => {
+    expect(await createErrors({ ...CREATE_OK, reservationAmount: 300 })).toEqual(['reservationAmount']);
+    expect(await createErrors({ ...CREATE_OK, reservationDeposit: 300 })).toEqual(['reservationDeposit']);
+    expect(await createErrors({ ...CREATE_OK, reservationDepositAmount: 300 })).toEqual(['reservationDepositAmount']);
+    expect(await createErrors({ ...CREATE_OK, montoReserva: 300 })).toEqual(['montoReserva']);
+  });
 });
 
 const BASE_UPDATE = { ...BASE, fuelPenaltyPerLine: 35 };
@@ -83,5 +90,12 @@ describe('UpdateVehicleDto - combustible obligatorio (DEC-FLT-FUEL-001) y campos
     expect(await updateErrors({ ...BASE_UPDATE, passengerCapacity: 100, fuelPrice: -1, depositMinimum: -5 })).toEqual([
       'depositMinimum', 'fuelPrice', 'passengerCapacity',
     ]);
+  });
+
+  it('rechaza con 400 (forbidNonWhitelisted) cualquier monto de reserva por vehículo en edición', async () => {
+    expect(await updateErrors({ ...BASE_UPDATE, reservationAmount: 250 })).toEqual(['reservationAmount']);
+    expect(await updateErrors({ ...BASE_UPDATE, reservationDeposit: 250 })).toEqual(['reservationDeposit']);
+    expect(await updateErrors({ ...BASE_UPDATE, reservationDepositAmount: 250 })).toEqual(['reservationDepositAmount']);
+    expect(await updateErrors({ ...BASE_UPDATE, montoReserva: 250 })).toEqual(['montoReserva']);
   });
 });
