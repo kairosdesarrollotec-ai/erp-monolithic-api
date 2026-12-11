@@ -829,6 +829,13 @@ export class GetRentalFileHandler {
           expectedEndAt: scheduledReturnAt,
         })
       : null;
+    // C4 (10-dic-2026): si el alquiler ya fue formalizado/cobrado antes de H-P1b sin línea persistida SERVICIO_CONDUCTOR
+    // ni breakdownLines, no inventar una línea de conductor dentro del cobro (evita «Alquiler 600 · Conductor 160 · Total cobrado 600»).
+    const rentalAlreadyFormalized =
+      Boolean(latestRentPayment) ||
+      rental.status === 'PENDING_DELIVERY' ||
+      rental.status === 'ACTIVE' ||
+      rental.status === 'CLOSED';
     const companyDriverLineForBreakdown = driverLineRow
       ? {
           dailyRate: roundMoney(Number(driverLineRow.dailyRate)),
@@ -837,7 +844,7 @@ export class GetRentalFileHandler {
           registeredBy: driverLineRow.registeredBy ?? null,
           registeredAt: driverLineRow.registeredAt ? driverLineRow.registeredAt.toISOString() : null,
         }
-      : computedDriverCharge?.configured
+      : !rentalAlreadyFormalized && computedDriverCharge?.configured
         ? {
             dailyRate: roundMoney(Number(computedDriverCharge.dailyRate)),
             days: computedDriverCharge.days,

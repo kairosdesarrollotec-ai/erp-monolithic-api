@@ -55,6 +55,13 @@ import {
 } from '../../src/modules/returns/domain/return-errors';
 import { toReturnResponse } from '../../src/modules/returns/presentation/http/return.mapper';
 import { PrismaFleetVehicleRepository } from '../../src/modules/fleet/infrastructure/persistence/prisma-fleet-vehicle.repository';
+import { PrismaCustomerRepository } from '../../src/modules/customers/infrastructure/persistence/prisma-customer.repository';
+import { CreateCustomerHandler } from '../../src/modules/customers/application/commands/create-customer.handler';
+import { CreateCustomerCommand } from '../../src/modules/customers/application/commands/create-customer.command';
+import { CustomerAccessService } from '../../src/modules/customers/application/services/customer-access.service';
+import { PrismaInquiryRepository } from '../../src/modules/inquiries/infrastructure/persistence/prisma-inquiry.repository';
+import { CompleteQuickInquiryHandler } from '../../src/modules/inquiries/application/commands/complete-quick-inquiry.handler';
+import { CompleteQuickInquiryCommand } from '../../src/modules/inquiries/application/commands/complete-quick-inquiry.command';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 
 describe('Hallazgos re-test 10-dic-2026 — Integración Postgres real (H-P1, H-P1b, H-D2, H-D3, H-N21)', () => {
@@ -969,5 +976,81 @@ describe('Hallazgos re-test 10-dic-2026 — Integración Postgres real (H-P1, H-
       concepto: 'EXCEDENTE_GARANTIA',
       monto: 170,
     });
+  }, 60000);
+
+  it('C3 (Postgres real): alta directa y registro rápido de cliente persisten createdBy y createdByName', async () => {
+    const matrixAuth = buildMatrixAuth();
+    const customerRepo = new PrismaCustomerRepository(ps());
+    const nameResolver = { resolveName: async () => 'Operador QA Retest' } as any;
+
+    // 1. Alta directa (CreateCustomerHandler)
+    const createdDirect = await new CreateCustomerHandler(
+      customerRepo,
+      new CustomerAccessService(buildWorkContext('FRONT_OFFICE'), matrixAuth),
+      nameResolver,
+    ).execute(
+      new CreateCustomerCommand(
+        UID,
+        company,
+        branch,
+        'Cliente Alta Directa QA',
+        'DNI',
+        '76543211',
+        'PERUANO',
+        null,
+        null,
+        null,
+        null,
+      ),
+    );
+    const rowDirect = await prisma.customer.findUniqueOrThrow({ where: { id: createdDirect.id } });
+    expect(rowDirect.createdBy).toBe(UID);
+    expect(rowDirect.createdByName).toBe('Operador QA Retest');
+
+    // 2. Registro rápido desde consulta SOLO_PRECIO (CompleteQuickInquiryHandler)
+    const quickInquiryId = randomUUID();
+    await prisma.inquiry.create({
+      data: {
+        id: quickInquiryId,
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        channel: 'WHATSAPP',
+        status: 'SOLO_PRECIO',
+        touristUse: true,
+        contactName: 'Cliente Rápido QA',
+        contactPhone: '+51999111222',
+        inquiryDetails: 'Consulta rápida QA',
+        createdBy: UID,
+        createdByName: 'Operador QA Retest',
+      },
+    });
+    const completed = await new CompleteQuickInquiryHandler(
+      new PrismaInquiryRepository(ps()),
+      buildWorkContext('FRONT_OFFICE'),
+      matrixAuth,
+      new SystemClock(),
+      nameResolver,
+    ).execute(
+      new CompleteQuickInquiryCommand(
+        UID,
+        company,
+        branch,
+        quickInquiryId,
+        1,
+        { destination: 'Cusco', estimatedDays: 2 },
+        undefined,
+        {
+          fullName: 'Cliente Rápido QA',
+          documentType: 'DNI',
+          documentNumber: '76543222',
+          nationality: 'PERUANO',
+        },
+      ),
+    );
+    expect(completed.customerId).toBeTruthy();
+    const rowQuick = await prisma.customer.findUniqueOrThrow({ where: { id: completed.customerId! } });
+    expect(rowQuick.createdBy).toBe(UID);
+    expect(rowQuick.createdByName).toBe('Operador QA Retest');
   }, 60000);
 });

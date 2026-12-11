@@ -38,6 +38,12 @@ import { RecordReservationDocumentHandler } from '../../../reservations/applicat
 import { ListPaymentMovementsHandler } from '../../../payments/application/queries/list-payment-movements.handler';
 import { ListPaymentMovementsQuery } from '../../../payments/application/queries/list-payment-movements.query';
 import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
+import { GetRentalHandler } from '../queries/get-rental.handler';
+import { GetRentalQuery } from '../queries/get-rental.query';
+import { CreateCustomerHandler } from '../../../customers/application/commands/create-customer.handler';
+import { CreateCustomerCommand } from '../../../customers/application/commands/create-customer.command';
+import { CompleteQuickInquiryHandler } from '../../../inquiries/application/commands/complete-quick-inquiry.handler';
+import { CompleteQuickInquiryCommand } from '../../../inquiries/application/commands/complete-quick-inquiry.command';
 
 describe('Hallazgos re-test 10-dic-2026 (H-P1, H-P1b, H-D2, H-D3, H-X1, H-F1, H-N1b, H-N21, Video 360)', () => {
   const scope = { organizationId: 'org-1', operatingCompanyId: 'comp-1', branchId: 'branch-1' };
@@ -842,6 +848,121 @@ describe('Hallazgos re-test 10-dic-2026 (H-P1, H-P1b, H-D2, H-D3, H-X1, H-F1, H-
       expect(
         resolveGuaranteeResolution({ depositRequired: false, guaranteeAmount: null, refundedAmount: null }),
       ).toBe('SIN_GARANTIA');
+    });
+  });
+
+  describe('Ronda 3 post-deploy (C1, C3, C4)', () => {
+    it('C1 + C4: GetRentalHandler expone 2 líneas (ALQUILER 300 + SERVICIO_CONDUCTOR 160 = 460) si existe línea persistida, y omite conductor en alquileres antiguos formalizados sin línea', async () => {
+      const startAt = new Date('2026-12-10T10:00:00.000Z');
+      const expectedEndAt = new Date('2026-12-12T10:00:00.000Z');
+      const baseVehicle = { id: 'veh-1', dailyRate: 150, rateNormal: 150, ratePlus: 180, rateLibre: 220 };
+
+      // 1) Alquiler nuevo formalizado con línea SERVICIO_CONDUCTOR persistida (300 + 160 = 460)
+      const newRental: any = {
+        id: 'rent-c1',
+        ...scope,
+        vehicleId: 'veh-1',
+        customerId: 'cust-1',
+        planCode: 'NORMAL',
+        status: 'PENDING_DELIVERY',
+        startAt,
+        expectedEndAt,
+        companyDriverDailyRate: '80.00',
+        contract: { depositRequired: false, contractVariant: 'NATURAL_WITH_DRIVER' },
+        chargeLines: [
+          {
+            id: 'cl-1',
+            concept: 'SERVICIO_CONDUCTOR',
+            dailyRate: '80.00',
+            days: 2,
+            subtotal: '160.00',
+            currency: 'PEN',
+            registeredBy: 'uid-1',
+            registeredAt: startAt,
+          },
+        ],
+        createdAt: startAt,
+        createdBy: 'uid-1',
+        updatedAt: startAt,
+        updatedBy: 'uid-1',
+        version: 4,
+      };
+      const handlerNew = new GetRentalHandler(
+        {
+          findById: jest.fn().mockResolvedValue(newRental),
+          listExtensionsByRentalId: jest.fn().mockResolvedValue([]),
+          findVehicleById: jest.fn().mockResolvedValue(baseVehicle),
+        } as any,
+        { authorize: jest.fn().mockResolvedValue(baseContext) } as any,
+        { assertAllowed: jest.fn().mockResolvedValue(undefined) } as any,
+      );
+      const resNew = await handlerNew.execute(new GetRentalQuery('rent-c1', 'uid-1', 'comp-1', 'branch-1'));
+      expect(resNew.chargeBreakdown?.totalExpected).toBe(460);
+      expect(resNew.chargeBreakdown?.lines.map((l) => l.concepto)).toEqual(['ALQUILER', 'SERVICIO_CONDUCTOR']);
+      expect(resNew.chargeBreakdown?.summaryText).toBe(
+        'Alquiler S/ 300.00 · Servicio de conductor S/ 160.00 (S/ 80.00 × 2 días) · Total cobrado S/ 460.00',
+      );
+
+      // 2) C4: Alquiler antiguo formalizado (como CASA-000009) sin línea SERVICIO_CONDUCTOR persistida -> solo ALQUILER (600)
+      const legacyRental: any = {
+        ...newRental,
+        id: 'rent-c4-legacy',
+        status: 'CLOSED',
+        chargeLines: [],
+      };
+      const handlerLegacy = new GetRentalHandler(
+        {
+          findById: jest.fn().mockResolvedValue(legacyRental),
+          listExtensionsByRentalId: jest.fn().mockResolvedValue([]),
+          findVehicleById: jest.fn().mockResolvedValue({ ...baseVehicle, dailyRate: 300, rateNormal: 300 }),
+        } as any,
+        { authorize: jest.fn().mockResolvedValue(baseContext) } as any,
+        { assertAllowed: jest.fn().mockResolvedValue(undefined) } as any,
+      );
+      const resLegacy = await handlerLegacy.execute(new GetRentalQuery('rent-c4-legacy', 'uid-1', 'comp-1', 'branch-1'));
+      expect(resLegacy.chargeBreakdown?.totalExpected).toBe(600);
+      expect(resLegacy.chargeBreakdown?.lines.map((l) => l.concepto)).toEqual(['ALQUILER']);
+      expect(resLegacy.chargeBreakdown?.summaryText).toBe('Alquiler S/ 600.00 · Total cobrado S/ 600.00');
+    });
+
+    it('C3: alta directa y registro rápido de cliente guardan createdBy y createdByName', async () => {
+      const createDirect = jest.fn(async (d: any) => ({ id: 'cust-dir', ...d, createdAt: new Date(), updatedAt: new Date() }));
+      const directHandler = new CreateCustomerHandler(
+        { findByDocument: jest.fn().mockResolvedValue(null), create: createDirect } as any,
+        { authorize: jest.fn().mockResolvedValue({ context: baseContext }) } as any,
+        { resolveName: jest.fn().mockResolvedValue('Ana Operaciones') } as any,
+      );
+      await directHandler.execute(
+        new CreateCustomerCommand('uid-ana', 'comp-1', 'branch-1', 'Cliente Nuevo QA', 'DNI', '71234567', 'PERUANO', null, null, null, null),
+      );
+      expect(createDirect).toHaveBeenCalledWith(
+        expect.objectContaining({ createdBy: 'uid-ana', createdByName: 'Ana Operaciones' }),
+      );
+
+      const createQuickCustomer = jest.fn(async () => ({ id: 'cust-quick', organizationId: 'org-1', operatingCompanyId: 'comp-1', fullName: 'Cliente Rápido QA', nationality: 'PERUANO', countryEntryDate: null }));
+      const quickHandler = new CompleteQuickInquiryHandler(
+        {
+          findById: jest.fn().mockResolvedValue({ id: 'inq-1', status: 'SOLO_PRECIO', version: 1 }),
+          findCustomerByDocument: jest.fn().mockResolvedValue(null),
+          createCustomer: createQuickCustomer,
+          completeQuick: jest.fn().mockResolvedValue({ id: 'inq-1', status: 'REGISTRADA' }),
+        } as any,
+        { authorize: jest.fn().mockResolvedValue(baseContext) } as any,
+        { assertAllowed: jest.fn().mockResolvedValue(undefined) } as any,
+        { now: () => new Date('2026-12-10T18:00:00.000Z') } as any,
+        { resolveName: jest.fn().mockResolvedValue('Luis Rápido') } as any,
+      );
+      await quickHandler.execute(
+        new CompleteQuickInquiryCommand('uid-luis', 'comp-1', 'branch-1', 'inq-1', 1, { destination: 'Paracas', estimatedDays: 2 }, undefined, {
+          fullName: 'Cliente Rápido QA',
+          documentType: 'DNI',
+          documentNumber: '72345678',
+          nationality: 'PERUANO',
+        }),
+      );
+      expect(createQuickCustomer).toHaveBeenCalledWith(
+        expect.objectContaining({ createdBy: 'uid-luis', createdByName: 'Luis Rápido' }),
+      );
     });
   });
 });

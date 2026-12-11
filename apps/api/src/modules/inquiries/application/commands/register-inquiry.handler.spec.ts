@@ -41,6 +41,8 @@ describe('RegisterInquiryHandler', () => {
       documentNumber: '12345678',
       nationality: 'PERUANO',
       countryEntryDate: undefined,
+      createdBy: 'uid-1',
+      createdByName: null,
     });
     expect(inquiries.create).toHaveBeenCalledWith(
       expect.objectContaining({

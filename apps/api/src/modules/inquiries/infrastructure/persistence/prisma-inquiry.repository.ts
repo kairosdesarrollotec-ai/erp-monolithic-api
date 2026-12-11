@@ -392,6 +392,8 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         documentNumber: input.documentNumber,
         nationality: input.nationality,
         countryEntryDate: input.countryEntryDate,
+        ...(input.createdBy ? { createdBy: input.createdBy } : {}),
+        ...(input.createdByName ? { createdByName: input.createdByName } : {}),
       },
       select: { id: true, organizationId: true, operatingCompanyId: true, fullName: true, nationality: true, countryEntryDate: true },
     });
