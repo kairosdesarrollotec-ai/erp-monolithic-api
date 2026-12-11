@@ -10,7 +10,7 @@ export class ListPaymentMovementsQueryDto {
   branchId!: string;
 
   @IsOptional()
-  @IsIn(['RESERVATION', 'GUARANTEE', 'RENT'])
+  @IsIn(['RESERVATION', 'GUARANTEE', 'RENT', 'PENDING_CHARGE'])
   source?: PaymentMovementSource;
 
   @IsOptional()

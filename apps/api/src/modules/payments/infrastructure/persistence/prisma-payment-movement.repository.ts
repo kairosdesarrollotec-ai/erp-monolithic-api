@@ -11,6 +11,7 @@ import {
   formatBreakdownLinesSummary,
   type RentalChargeBreakdownLine,
 } from '../../../rentals/domain/rental-charge-breakdown';
+import { formatPendingChargeConcept } from '../../domain/pending-charge-rules';
 
 const PARTY = {
   customer: { select: { fullName: true } },
@@ -40,8 +41,24 @@ export class PrismaPaymentMovementRepository implements PaymentMovementRepositor
     };
     const depositWhere = { paymentAmount: { not: null }, rental: { operatingCompanyId: scope.companyId, ...branch } };
     const rentWhere = { rental: { operatingCompanyId: scope.companyId, ...branch } };
+    const pendingChargeWhere = {
+      organizationId: scope.organizationId,
+      operatingCompanyId: scope.companyId,
+      ...branch,
+      status: 'PAID',
+      paidAt: { not: null },
+    };
 
-    const [reservations, reservationTotal, deposits, depositTotal, rents, rentTotal] = await Promise.all([
+    const [
+      reservations,
+      reservationTotal,
+      deposits,
+      depositTotal,
+      rents,
+      rentTotal,
+      paidCharges,
+      paidChargeTotal,
+    ] = await Promise.all([
       wants('RESERVATION')
         ? this.prisma.reservation.findMany({
             where: reservationWhere,
@@ -69,6 +86,20 @@ export class PrismaPaymentMovementRepository implements PaymentMovementRepositor
           })
         : [],
       wants('RENT') ? this.prisma.rentalPayment.count({ where: rentWhere }) : 0,
+      wants('PENDING_CHARGE') && typeof this.prisma.returnPendingCharge?.findMany === 'function'
+        ? this.prisma.returnPendingCharge.findMany({
+            where: pendingChargeWhere,
+            orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
+            take,
+            include: {
+              customer: { select: { fullName: true } },
+              rental: { select: { vehicle: { select: { plate: true } } } },
+            },
+          })
+        : [],
+      wants('PENDING_CHARGE') && typeof this.prisma.returnPendingCharge?.count === 'function'
+        ? this.prisma.returnPendingCharge.count({ where: pendingChargeWhere })
+        : 0,
     ]);
 
     const movements: PaymentMovement[] = [
@@ -134,11 +165,35 @@ export class PrismaPaymentMovementRepository implements PaymentMovementRepositor
             : {}),
         };
       }),
+      ...paidCharges.map((c) => {
+        const conceptLabel = formatPendingChargeConcept(c.concept);
+        return {
+          id: c.id,
+          source: 'PENDING_CHARGE' as const,
+          amount: Number(c.paidAmount ?? c.amount),
+          currency: c.currency,
+          method: c.paymentMethod,
+          operationNumber: c.paymentOperationNumber,
+          payerName: c.payerName ?? c.customer?.fullName ?? null,
+          payerDocumentNumber: c.payerDocumentNumber,
+          voucherUrl: c.voucherDocumentId,
+          registeredAt: c.paidAt ?? c.updatedAt,
+          registeredBy: c.paidBy ?? c.createdBy,
+          reservationId: null,
+          rentalId: c.rentalId,
+          clientName: c.customer?.fullName ?? '',
+          vehiclePlate: c.rental?.vehicle?.plate ?? null,
+          breakdownSummary: c.description ? `${conceptLabel} — ${c.description}` : conceptLabel,
+        };
+      }),
     ];
 
     movements.sort((a, b) => b.registeredAt.getTime() - a.registeredAt.getTime() || b.id.localeCompare(a.id));
     const page = movements.slice(filters.offset, filters.offset + filters.limit);
-    return { data: await this.withVoucherUrls(page), total: reservationTotal + depositTotal + rentTotal };
+    return {
+      data: await this.withVoucherUrls(page),
+      total: reservationTotal + depositTotal + rentTotal + paidChargeTotal,
+    };
   }
 
   /** Reemplaza el id del voucher por la URL del archivo subido (reserva y alquiler guardan sus documentos aparte). */

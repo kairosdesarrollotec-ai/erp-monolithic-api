@@ -49,6 +49,8 @@ import { SubsanateOperationalObservationDto } from './dto/subsanate-operational-
 import { SubsanateOperationalObservationCommand } from '../../application/commands/subsanate-operational-observation.command';
 import { SubsanateOperationalObservationHandler } from '../../application/commands/subsanate-operational-observation.handler';
 import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
+import { FleetAccessService } from '../../application/services/fleet-access.service';
+import { ReservationDepositPolicyPort } from '../../../parameters/application/ports/reservation-deposit-policy.port';
 
 @Controller('fleet')
 @UseGuards(FirebaseAuthGuard)
@@ -68,6 +70,8 @@ export class FleetController {
     private readonly listVehicleOperationalRemindersHandler: ListVehicleOperationalRemindersHandler,
     private readonly subsanateOperationalObservationHandler: SubsanateOperationalObservationHandler,
     @Optional() private readonly registeredByAudit?: RegisteredByAuditService,
+    @Optional() private readonly fleetAccess?: FleetAccessService,
+    @Optional() private readonly reservationDepositPolicy?: ReservationDepositPolicyPort,
   ) {}
 
   private async withSignedPhotoUrl(response: VehicleResponse): Promise<VehicleResponse> {
@@ -419,5 +423,28 @@ export class FleetController {
         dto.actorName,
       ),
     );
+  }
+
+  /**
+   * C4 Ronda 4 (11-dic-2026): expone el monto de reserva vigente del sistema (parámetro versionado ADM-03)
+   * a cualquier rol con permiso FLEET.READ, sin exigir MANAGE_PARAMETERS, para el aviso F-01 en Flota.
+   */
+  @Get('reservation-deposit-policy')
+  async getReservationDepositPolicy(
+    @Req() req: AuthenticatedRequest,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+    @Query('branchId', ParseUUIDPipe) branchId: string,
+  ): Promise<{ amount: number; currency: string; version: number; effectiveFrom: string | null }> {
+    const { context } = await this.fleetAccess!.authorize(
+      { firebaseUid: req.firebaseUid!, companyId, branchId },
+      'READ',
+    );
+    const current = await this.reservationDepositPolicy!.getCurrent(context.organizationId);
+    return {
+      amount: Number(current.amount),
+      currency: current.currency,
+      version: current.version,
+      effectiveFrom: current.effectiveFrom ? current.effectiveFrom.toISOString() : null,
+    };
   }
 }

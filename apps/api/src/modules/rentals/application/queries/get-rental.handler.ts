@@ -95,27 +95,54 @@ export class GetRentalHandler {
         lateFee: null,
         fuelPenalty: null,
       });
-      // C4 (10-dic-2026): si el alquiler ya fue formalizado sin línea persistida SERVICIO_CONDUCTOR (registro anterior a H-P1b),
-      // no proyectar el cargo del conductor como cobrado en el desglose.
+      // C1 Ronda 4 + C4 (11-dic-2026):
+      // 1) Si existe línea persistida SERVICIO_CONDUCTOR con subtotal > 0, se usa directamente.
+      // 2) Si existe fila persistida con subtotal = 0 (alquiler directo afectado por el bug previo de setCompanyDriverDailyRate)
+      //    y hay tarifa configurada, se reconstruye con companyDriverCharge.
+      // 3) Si el pago de alquiler persistió breakdownLines con SERVICIO_CONDUCTOR > 0, se usa esa línea cobrada.
+      // 4) Si aún no fue formalizado y hay tarifa configurada, se proyecta el cargo esperado.
+      // 5) Solo se omite en alquileres antiguos formalizados antes de H-P1b (p. ej. CASA-000009) que no tienen
+      //    ni línea persistida ni SERVICIO_CONDUCTOR en breakdownLines del pago.
       const rentalAlreadyFormalized =
         rental.status === 'PENDING_DELIVERY' ||
         rental.status === 'ACTIVE' ||
         rental.status === 'CLOSED';
-      const driverForBreakdown = persistedDriverLine
-        ? {
-            dailyRate: Number(persistedDriverLine.dailyRate),
-            days: persistedDriverLine.days,
-            subtotal: Number(persistedDriverLine.subtotal),
-            registeredBy: persistedDriverLine.registeredBy,
-            registeredAt: persistedDriverLine.registeredAt.toISOString(),
-          }
-        : !rentalAlreadyFormalized && companyDriverCharge?.configured
+      const paidDriverLineFromPayment = (rental.payments ?? [])
+        .filter((p) => p.status !== 'VOIDED' && Array.isArray(p.breakdownLines))
+        .flatMap((p) => p.breakdownLines ?? [])
+        .find((l) => l.concepto === 'SERVICIO_CONDUCTOR' && Number(l.subtotal) > 0) ?? null;
+      const driverForBreakdown =
+        persistedDriverLine && Number(persistedDriverLine.subtotal) > 0
           ? {
-              dailyRate: Number(companyDriverCharge.dailyRate),
-              days: companyDriverCharge.days,
-              subtotal: Number(companyDriverCharge.total),
+              dailyRate: Number(persistedDriverLine.dailyRate),
+              days: persistedDriverLine.days,
+              subtotal: Number(persistedDriverLine.subtotal),
+              registeredBy: persistedDriverLine.registeredBy,
+              registeredAt: persistedDriverLine.registeredAt.toISOString(),
             }
-          : null;
+          : persistedDriverLine && companyDriverCharge?.configured && Number(companyDriverCharge.total) > 0
+            ? {
+                dailyRate: Number(companyDriverCharge.dailyRate),
+                days: companyDriverCharge.days,
+                subtotal: Number(companyDriverCharge.total),
+                registeredBy: persistedDriverLine.registeredBy,
+                registeredAt: persistedDriverLine.registeredAt.toISOString(),
+              }
+            : paidDriverLineFromPayment
+              ? {
+                  dailyRate: Number(paidDriverLineFromPayment.dailyRate ?? companyDriverCharge?.dailyRate ?? 0),
+                  days: Number(paidDriverLineFromPayment.days ?? companyDriverCharge?.days ?? 1),
+                  subtotal: Number(paidDriverLineFromPayment.subtotal),
+                  registeredBy: paidDriverLineFromPayment.registeredBy ?? null,
+                  registeredAt: paidDriverLineFromPayment.registeredAt ?? null,
+                }
+              : !rentalAlreadyFormalized && companyDriverCharge?.configured && Number(companyDriverCharge.total) > 0
+                ? {
+                    dailyRate: Number(companyDriverCharge.dailyRate),
+                    days: companyDriverCharge.days,
+                    subtotal: Number(companyDriverCharge.total),
+                  }
+                : null;
       const creditAppliedToRent =
         isCompanyDriver && reservationCredit?.applicable ? Number(reservationCredit.amount) : 0;
       chargeBreakdown = buildRentalChargeBreakdown({

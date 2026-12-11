@@ -1,8 +1,8 @@
 import type { DepositScope } from './deposit-repository.port';
 import type { RentalChargeBreakdownLine } from '../../../rentals/domain/rental-charge-breakdown';
 
-/** Origen del dinero recibido: monto de la reserva, cobro de la garantia o pago del alquiler. */
-export type PaymentMovementSource = 'RESERVATION' | 'GUARANTEE' | 'RENT';
+/** Origen del dinero recibido: reserva, garantía, alquiler o cobro de cargo pendiente de devolución. */
+export type PaymentMovementSource = 'RESERVATION' | 'GUARANTEE' | 'RENT' | 'PENDING_CHARGE';
 
 /**
  * Pago recibido tal como lo registro el personal: el sistema solo guarda los datos y el voucher; la cuenta a la que

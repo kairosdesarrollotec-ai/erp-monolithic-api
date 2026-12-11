@@ -215,7 +215,7 @@ paths:
       parameters:
         - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
-        - { name: source, in: query, required: false, schema: { type: string, enum: [RESERVATION, GUARANTEE, RENT] } }
+        - { name: source, in: query, required: false, schema: { type: string, enum: [RESERVATION, GUARANTEE, RENT, PENDING_CHARGE] } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: offset, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
@@ -280,6 +280,38 @@ paths:
         '403': { description: Permiso PAYMENT.READ_LIST requerido }
         '500': { description: Error interno del servidor }
 
+  /payments/pending-charges/{chargeId}/collect:
+    post:
+      operationId: collectPendingCharge
+      summary: Registrar cobro de un cargo pendiente de devolución (C5)
+      description: >
+        Registra el cobro de un cargo pendiente (multa de combustible, daños, paralización o saldo tras retención de garantía).
+        Exige voucher obligatorio para todos los medios de pago (incluido efectivo) y Nº de operación para medios distintos de efectivo.
+        Es idempotente ante reintentos y rechaza con 422 PENDING_CHARGE_OVERPAYMENT si el monto supera el saldo pendiente.
+        Al cobrarlo, el pago aparece en GET /payments/movements con origen PENDING_CHARGE.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: chargeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: false, schema: { type: string, maxLength: 128 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CollectPendingChargeRequest' }
+      responses:
+        '200':
+          description: Cargo pendiente cobrado (o respuesta idempotente si ya fue cobrado con el mismo comprobante)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PendingChargeItem' }
+        '400': { description: Parámetros inválidos }
+        '401': { description: Token ausente o inválido }
+        '403': { description: Permiso de cobro en Pagos requerido }
+        '404': { description: Cargo pendiente no encontrado }
+        '409': { description: PENDING_CHARGE_ALREADY_PAID — El cargo pendiente ya fue cobrado }
+        '422': { description: PAYMENT_PROOF_REQUIRED, PAYMENT_VOUCHER_NOT_FOUND o PENDING_CHARGE_OVERPAYMENT }
+        '500': { description: Error interno del servidor }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -293,7 +325,7 @@ components:
       required: [id, source, amount, currency, registeredAt, clientName]
       properties:
         id: { type: string, format: uuid, description: Id del registro de origen (reserva, garantía o pago de alquiler) }
-        source: { type: string, enum: [RESERVATION, GUARANTEE, RENT] }
+        source: { type: string, enum: [RESERVATION, GUARANTEE, RENT, PENDING_CHARGE] }
         amount: { type: number }
         currency: { type: string, example: PEN }
         method: { type: string, nullable: true }
@@ -330,9 +362,33 @@ components:
             nombre: { type: string }
         registradoEn: { type: string, format: date-time, nullable: true }
 
+    CollectPendingChargeRequest:
+      type: object
+      required: [companyId, branchId, method, voucherDocumentId]
+      properties:
+        companyId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        method:
+          type: string
+          enum: [EFECTIVO, TRANSFERENCIA, YAPE, PLIN, TARJETA, DEPOSITO]
+        amount:
+          type: number
+          minimum: 0.01
+          description: 'Opcional; si se omite cobra el saldo pendiente completo. No puede superar saldoPendiente.'
+        operationNumber:
+          type: string
+          maxLength: 100
+          description: 'Obligatorio para medios distintos de EFECTIVO.'
+        payerName: { type: string, maxLength: 200 }
+        payerDocumentNumber: { type: string, maxLength: 40 }
+        voucherDocumentId:
+          type: string
+          maxLength: 128
+          description: 'Obligatorio para todos los medios (incluido EFECTIVO). ID del RentalDocument (PAYMENT_VOUCHER).'
+
     PendingChargeItem:
       type: object
-      required: [id, returnId, rentalId, customerId, clientName, concepto, descripcion, monto, moneda, estado, createdAt]
+      required: [id, returnId, rentalId, customerId, clientName, concepto, conceptoLabel, descripcion, monto, montoPagado, saldoPendiente, moneda, estado, createdAt]
       properties:
         id: { type: string, format: uuid }
         returnId: { type: string, format: uuid }
@@ -342,12 +398,21 @@ components:
         vehiclePlate: { type: string, nullable: true }
         concepto:
           type: string
-          description: 'Concepto del cargo pendiente (p. ej. MULTA_COMBUSTIBLE, DANO, RETRASO, PARALIZACION, EXCEDENTE_GARANTIA).'
+          description: 'Concepto del cargo pendiente (p. ej. MULTA_COMBUSTIBLE, DANOS, RETRASO, PARALIZACION, EXCEDENTE_GARANTIA).'
+        conceptoLabel: { type: string, description: 'Etiqueta legible en español del concepto.' }
         descripcion: { type: string }
         monto: { type: number }
+        montoPagado: { type: number }
+        saldoPendiente: { type: number }
         moneda: { type: string }
         estado: { type: string, enum: [PENDING, PAID, WAIVED] }
         createdAt: { type: string, format: date-time }
+        paymentMethod: { type: string, nullable: true }
+        operationNumber: { type: string, nullable: true }
+        payerName: { type: string, nullable: true }
+        payerDocumentNumber: { type: string, nullable: true }
+        voucherUrl: { type: string, nullable: true }
+        paidAt: { type: string, format: date-time, nullable: true }
         registradoPor:
           type: object
           nullable: true
@@ -355,6 +420,13 @@ components:
             id: { type: string }
             nombre: { type: string }
         registradoEn: { type: string, format: date-time, nullable: true }
+        cobradoPor:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string }
+            nombre: { type: string }
+        cobradoEn: { type: string, format: date-time, nullable: true }
 
     DepositStatus:
       type: string
