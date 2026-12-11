@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { PrismaClient } from '@prisma/client';
 import { ensureSystemRoles } from '../../src/modules/admin/infrastructure/persistence/system-roles-seeder';
 import { PrismaService } from '../../src/common/persistence/prisma.service';
@@ -62,6 +64,15 @@ import { CustomerAccessService } from '../../src/modules/customers/application/s
 import { PrismaInquiryRepository } from '../../src/modules/inquiries/infrastructure/persistence/prisma-inquiry.repository';
 import { CompleteQuickInquiryHandler } from '../../src/modules/inquiries/application/commands/complete-quick-inquiry.handler';
 import { CompleteQuickInquiryCommand } from '../../src/modules/inquiries/application/commands/complete-quick-inquiry.command';
+import { ConvertToReservationHandler } from '../../src/modules/inquiries/application/commands/convert-to-reservation.handler';
+import { ConvertToReservationCommand } from '../../src/modules/inquiries/application/commands/convert-to-reservation.command';
+import { ProvisionalQuotingGuard } from '../../src/modules/inquiries/application/services/provisional-quoting.guard';
+import { CreateVehicleHandler } from '../../src/modules/fleet/application/commands/create-vehicle.handler';
+import { CreateVehicleCommand } from '../../src/modules/fleet/application/commands/create-vehicle.command';
+import { FleetAccessService } from '../../src/modules/fleet/application/services/fleet-access.service';
+import { PrismaReservationRepository } from '../../src/modules/reservations/infrastructure/persistence/prisma-reservation.repository';
+import { PrismaReservationDepositPolicyRepository } from '../../src/modules/parameters/infrastructure/persistence/prisma-reservation-deposit-policy.repository';
+import { ReservationExceedsGuaranteeError } from '../../src/modules/reservations/domain/reservation-errors';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 
 describe('Hallazgos re-test 10-dic-2026 — Integración Postgres real (H-P1, H-P1b, H-D2, H-D3, H-N21)', () => {
@@ -1052,5 +1063,608 @@ describe('Hallazgos re-test 10-dic-2026 — Integración Postgres real (H-P1, H-
     const rowQuick = await prisma.customer.findUniqueOrThrow({ where: { id: completed.customerId! } });
     expect(rowQuick.createdBy).toBe(UID);
     expect(rowQuick.createdByName).toBe('Operador QA Retest');
+  }, 60000);
+
+  it('Flota sin monto de reserva por vehículo (Postgres real): crea unidad sin monto de reserva, reserva toma el valor del parámetro global (S/ 350) y F-01 rechaza garantía menor', async () => {
+    const matrixAuth = buildMatrixAuth();
+    const audit = new PrismaAuditEventRepository(ps());
+    const outbox = new PrismaOutboxEventRepository(ps());
+    const txManager = new PrismaTransactionManager(ps());
+    const clock = new SystemClock();
+    const fleetRepo = new PrismaFleetVehicleRepository(ps());
+    const inquiryRepo = new PrismaInquiryRepository(ps());
+    const reservationRepo = new PrismaReservationRepository(ps());
+    const depositPolicyRepo = new PrismaReservationDepositPolicyRepository(ps());
+
+    // 1. Fijar el parámetro único del sistema (RESERVA_MONTO) en S/ 350.00
+    const policy = await depositPolicyRepo.createVersion({
+      organizationId: org,
+      amount: '350.00',
+      currency: 'PEN',
+      createdBy: UID,
+    });
+    expect(Number(policy.amount)).toBe(350);
+
+    // 2. Crear vehículo en Flota SIN monto de reserva (solo garantía S/ 500)
+    const createVehicleHandler = new CreateVehicleHandler(
+      fleetRepo,
+      new FleetAccessService(buildWorkContext('GERENCIA'), matrixAuth),
+      audit,
+    );
+    const vehicleOk = await createVehicleHandler.execute(
+      new CreateVehicleCommand(
+        UID,
+        company,
+        branch,
+        'QAR-350',
+        'Toyota',
+        'Yaris QA',
+        5,
+        2025,
+        'Blanco',
+        'SEDAN',
+        'AVAILABLE',
+        200,
+        undefined,
+        branch,
+        500, // depositMinimum (garantía >= 350)
+        18,
+        false,
+        200,
+        230,
+        280,
+        35,
+        16,
+      ),
+    );
+    expect(vehicleOk.depositMinimum).toBe(500);
+    expect('reservationAmount' in vehicleOk).toBe(false);
+    expect('reservationDeposit' in vehicleOk).toBe(false);
+
+    // 3. Crear consulta cotizada para vehicleOk y convertir a reserva
+    const rateCardId = randomUUID();
+    const futureStart = new Date(Date.now() + 72 * 60 * 60 * 1000);
+    const validUntil = new Date(Date.now() + 48 * 60 * 60 * 1000);
+    const inqOkId = randomUUID();
+    await prisma.inquiry.create({
+      data: {
+        id: inqOkId,
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId,
+        channel: 'WHATSAPP',
+        touristUse: true,
+        status: 'COTIZADA',
+        destination: 'Paracas QA',
+        estimatedDays: 2,
+        travelStartDate: futureStart,
+        createdBy: UID,
+        quotations: {
+          create: {
+            id: randomUUID(),
+            vehicleId: vehicleOk.id,
+            rateCardVersionId: rateCardId,
+            destination: 'Paracas QA',
+            estimatedDays: 2,
+            amount: 400,
+            currency: 'PEN',
+            validUntil,
+          },
+        },
+      },
+    });
+
+    const convertHandler = new ConvertToReservationHandler(
+      inquiryRepo,
+      reservationRepo,
+      buildWorkContext('FRONT_OFFICE'),
+      audit,
+      outbox,
+      txManager,
+      new ProvisionalQuotingGuard(
+        { productionReady: true } as any,
+        { production: false, allowProvisional: true },
+      ),
+      clock,
+      depositPolicyRepo,
+      matrixAuth,
+      new VehicleOperationalAvailabilityService(ps(), clock),
+    );
+    const converted = await convertHandler.execute(
+      new ConvertToReservationCommand(inqOkId, UID, company, branch, 1, 'PRESENCIAL', futureStart),
+    );
+    expect(Number(converted.reservation.requiredPaymentAmount)).toBe(350);
+    const reservationRow = await prisma.reservation.findUniqueOrThrow({ where: { id: converted.reservation.id } });
+    expect(Number(reservationRow.requiredPaymentAmount)).toBe(350);
+
+    // 4. Regla F-01: vehículo con garantía S/ 250 (< parámetro S/ 350) -> 422 RESERVATION_EXCEEDS_GUARANTEE
+    const vehicleLow = await createVehicleHandler.execute(
+      new CreateVehicleCommand(
+        UID,
+        company,
+        branch,
+        'QAR-250',
+        'Suzuki',
+        'Alto QA',
+        4,
+        2025,
+        'Gris',
+        'COMPACTO',
+        'AVAILABLE',
+        150,
+        undefined,
+        branch,
+        250, // depositMinimum < 350
+        16,
+        false,
+        150,
+        180,
+        210,
+        30,
+        12,
+      ),
+    );
+    const inqLowId = randomUUID();
+    await prisma.inquiry.create({
+      data: {
+        id: inqLowId,
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId,
+        channel: 'WHATSAPP',
+        touristUse: true,
+        status: 'COTIZADA',
+        destination: 'Ica QA',
+        estimatedDays: 2,
+        travelStartDate: futureStart,
+        createdBy: UID,
+        quotations: {
+          create: {
+            id: randomUUID(),
+            vehicleId: vehicleLow.id,
+            rateCardVersionId: rateCardId,
+            destination: 'Ica QA',
+            estimatedDays: 2,
+            amount: 300,
+            currency: 'PEN',
+            validUntil,
+          },
+        },
+      },
+    });
+    await expect(
+      convertHandler.execute(
+        new ConvertToReservationCommand(inqLowId, UID, company, branch, 1, 'PRESENCIAL', futureStart),
+      ),
+    ).rejects.toBeInstanceOf(ReservationExceedsGuaranteeError);
+  }, 60000);
+
+  it('Migración 20261210190000_backfill_customer_created_by (Postgres real): (a) no modifica created_by existente, (b) no rellena si hay >1 consulta en ±30s, (c) rellena coincidencia única resolviendo empleado o NULL, (d) idempotente en 2ª ejecución', async () => {
+    const migrationPath = join(
+      process.cwd(),
+      'prisma',
+      'migrations',
+      '20261210190000_backfill_customer_created_by',
+      'migration.sql',
+    );
+    const rawSql = readFileSync(migrationPath, 'utf8');
+    // Verificación estructural: cada UPDATE de la migración exige `created_by` IS NULL
+    const statements = rawSql
+      .split(';')
+      .map((s) =>
+        s
+          .split('\n')
+          .filter((line) => !line.trim().startsWith('--'))
+          .join('\n')
+          .trim(),
+      )
+      .filter((s) => s.length > 0);
+    expect(statements.length).toBeGreaterThanOrEqual(2);
+    for (const stmt of statements) {
+      expect(stmt).toMatch(/c\."created_by"\s+IS\s+NULL/i);
+    }
+
+    const runMigration = async (): Promise<number> => {
+      let totalAffected = 0;
+      for (const stmt of statements) {
+        const affected = await prisma.$executeRawUnsafe(stmt);
+        totalAffected += Number(affected);
+      }
+      return totalAffected;
+    };
+
+    const empUid = `uid-backfill-emp-${randomUUID().slice(0, 6)}`;
+    const auditEmpUid = `uid-backfill-audit-${randomUUID().slice(0, 6)}`;
+    const noEmpUid = `uid-backfill-noemp-${randomUUID().slice(0, 6)}`;
+    const existingUid = `uid-backfill-existing-${randomUUID().slice(0, 6)}`;
+    const existingNoNameUid = `uid-backfill-exist-noname-${randomUUID().slice(0, 6)}`;
+
+    // Crear empleados reales para los UIDs que deben resolver nombre desde `employees`
+    for (const [firebaseUid, fullName, docNum] of [
+      [empUid, 'Operador Backfill QA', `71${randomUUID().replace(/-/g, '').slice(0, 6)}`],
+      [auditEmpUid, 'Auditor Backfill QA', `72${randomUUID().replace(/-/g, '').slice(0, 6)}`],
+      [existingNoNameUid, 'No Debe Sobrescribir QA', `73${randomUUID().replace(/-/g, '').slice(0, 6)}`],
+    ] as const) {
+      await prisma.employee.create({
+        data: {
+          id: randomUUID(),
+          organizationId: org,
+          operatingCompanyId: company,
+          branchId: branch,
+          documentType: 'DNI',
+          documentNumber: docNum,
+          fullName,
+          areaId: 'operaciones',
+          areaName: 'Operaciones',
+          jobTitle: 'Asesor QA',
+          hireDate: new Date('2026-01-10T00:00:00.000Z'),
+          firebaseUid,
+        },
+      });
+    }
+
+    const baseTime = new Date('2026-11-28T15:00:00.000Z');
+    const sec = (delta: number) => new Date(baseTime.getTime() + delta * 1000);
+    const makeDoc = (prefix: string) => `${prefix}${randomUUID().replace(/-/g, '').slice(0, 6)}`;
+
+    // (a1) Cliente con created_by y created_by_name ya definidos (NO debe modificarse)
+    const custExisting = randomUUID();
+    await prisma.customer.create({
+      data: {
+        id: custExisting,
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Cliente Existente QA',
+        documentType: 'DNI',
+        documentNumber: makeDoc('E1'),
+        nationality: 'PERUANO',
+        status: 'VERDE',
+        createdAt: baseTime,
+        createdBy: existingUid,
+        createdByName: 'Nombre Original QA',
+      },
+    });
+    await prisma.inquiry.create({
+      data: {
+        id: randomUUID(),
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId: custExisting,
+        channel: 'WHATSAPP',
+        touristUse: true,
+        status: 'REGISTRADA',
+        destination: 'Paracas QA',
+        estimatedDays: 2,
+        createdAt: sec(5),
+        createdBy: empUid,
+      },
+    });
+    await prisma.auditEvent.create({
+      data: {
+        id: randomUUID(),
+        organizationId: org,
+        actorUserId: auditEmpUid,
+        entityType: 'customer',
+        entityId: custExisting,
+        action: 'CUSTOMER_CREATED',
+        createdAt: sec(2),
+      },
+    });
+
+    // (a2) Cliente con created_by ya definido y created_by_name NULL (tampoco debe tocarse)
+    const custExistingNoName = randomUUID();
+    await prisma.customer.create({
+      data: {
+        id: custExistingNoName,
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Cliente Existente Sin Nombre QA',
+        documentType: 'DNI',
+        documentNumber: makeDoc('E2'),
+        nationality: 'PERUANO',
+        status: 'VERDE',
+        createdAt: baseTime,
+        createdBy: existingNoNameUid,
+        createdByName: null,
+      },
+    });
+
+    // (b1) Cliente con DOS consultas candidatas dentro de ±30 s (ambiguo -> NO se rellena)
+    const custTwoInquiries = randomUUID();
+    await prisma.customer.create({
+      data: {
+        id: custTwoInquiries,
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Cliente Ambiguo Dos Consultas QA',
+        documentType: 'DNI',
+        documentNumber: makeDoc('B1'),
+        nationality: 'PERUANO',
+        status: 'VERDE',
+        createdAt: baseTime,
+        createdBy: null,
+        createdByName: null,
+      },
+    });
+    await prisma.inquiry.create({
+      data: {
+        id: randomUUID(),
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId: custTwoInquiries,
+        channel: 'WHATSAPP',
+        touristUse: true,
+        status: 'REGISTRADA',
+        destination: 'Paracas QA',
+        estimatedDays: 2,
+        createdAt: sec(5),
+        createdBy: empUid,
+      },
+    });
+    await prisma.inquiry.create({
+      data: {
+        id: randomUUID(),
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId: custTwoInquiries,
+        channel: 'LLAMADA',
+        touristUse: true,
+        status: 'REGISTRADA',
+        destination: 'Ica QA',
+        estimatedDays: 3,
+        createdAt: sec(20),
+        createdBy: auditEmpUid,
+      },
+    });
+
+    // (b2) Cliente con consulta fuera de la ventana ±30 s (+60 s -> NO se rellena)
+    const custOutsideWindow = randomUUID();
+    await prisma.customer.create({
+      data: {
+        id: custOutsideWindow,
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Cliente Fuera Ventana 30s QA',
+        documentType: 'DNI',
+        documentNumber: makeDoc('B2'),
+        nationality: 'PERUANO',
+        status: 'VERDE',
+        createdAt: baseTime,
+        createdBy: null,
+        createdByName: null,
+      },
+    });
+    await prisma.inquiry.create({
+      data: {
+        id: randomUUID(),
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId: custOutsideWindow,
+        channel: 'WHATSAPP',
+        touristUse: true,
+        status: 'REGISTRADA',
+        destination: 'Paracas QA',
+        estimatedDays: 2,
+        createdAt: sec(60),
+        createdBy: empUid,
+      },
+    });
+
+    // (b3) Cliente con DOS eventos de creación en audit_events (ambiguo -> NO se rellena)
+    const custTwoAudits = randomUUID();
+    await prisma.customer.create({
+      data: {
+        id: custTwoAudits,
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Cliente Ambiguo Dos Audit QA',
+        documentType: 'DNI',
+        documentNumber: makeDoc('B3'),
+        nationality: 'PERUANO',
+        status: 'VERDE',
+        createdAt: baseTime,
+        createdBy: null,
+        createdByName: null,
+      },
+    });
+    await prisma.auditEvent.createMany({
+      data: [
+        {
+          id: randomUUID(),
+          organizationId: org,
+          actorUserId: empUid,
+          entityType: 'customer',
+          entityId: custTwoAudits,
+          action: 'CUSTOMER_CREATED',
+          createdAt: sec(1),
+        },
+        {
+          id: randomUUID(),
+          organizationId: org,
+          actorUserId: auditEmpUid,
+          entityType: 'customer',
+          entityId: custTwoAudits,
+          action: 'CUSTOMER_CREATED',
+          createdAt: sec(3),
+        },
+      ],
+    });
+
+    // (c1) Cliente con UNA sola consulta en ±30 s y actor con empleado -> rellena created_by y created_by_name
+    const custUniqueInqWithEmp = randomUUID();
+    await prisma.customer.create({
+      data: {
+        id: custUniqueInqWithEmp,
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Cliente Unico Consulta Con Empleado QA',
+        documentType: 'DNI',
+        documentNumber: makeDoc('C1'),
+        nationality: 'PERUANO',
+        status: 'VERDE',
+        createdAt: baseTime,
+        createdBy: null,
+        createdByName: null,
+      },
+    });
+    await prisma.inquiry.create({
+      data: {
+        id: randomUUID(),
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId: custUniqueInqWithEmp,
+        channel: 'WHATSAPP',
+        touristUse: true,
+        status: 'REGISTRADA',
+        destination: 'Paracas QA',
+        estimatedDays: 2,
+        createdAt: sec(12),
+        createdBy: empUid,
+      },
+    });
+    // Consulta adicional muy posterior (+10 min) fuera de ±30 s no invalida la coincidencia única
+    await prisma.inquiry.create({
+      data: {
+        id: randomUUID(),
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId: custUniqueInqWithEmp,
+        channel: 'WHATSAPP',
+        touristUse: true,
+        status: 'REGISTRADA',
+        destination: 'Ica QA',
+        estimatedDays: 2,
+        createdAt: sec(600),
+        createdBy: auditEmpUid,
+      },
+    });
+
+    // (c2) Cliente con UNA sola consulta en ±30 s y actor SIN empleado -> rellena created_by y deja created_by_name NULL
+    const custUniqueInqNoEmp = randomUUID();
+    await prisma.customer.create({
+      data: {
+        id: custUniqueInqNoEmp,
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Cliente Unico Sin Empleado QA',
+        documentType: 'DNI',
+        documentNumber: makeDoc('C2'),
+        nationality: 'PERUANO',
+        status: 'VERDE',
+        createdAt: baseTime,
+        createdBy: null,
+        createdByName: null,
+      },
+    });
+    await prisma.inquiry.create({
+      data: {
+        id: randomUUID(),
+        organizationId: org,
+        operatingCompanyId: company,
+        branchId: branch,
+        customerId: custUniqueInqNoEmp,
+        channel: 'PRESENCIAL',
+        touristUse: true,
+        status: 'REGISTRADA',
+        destination: 'Paracas QA',
+        estimatedDays: 2,
+        createdAt: sec(8),
+        createdBy: noEmpUid,
+      },
+    });
+
+    // (c3) Cliente sin consultas pero con UN único evento de creación en audit_events -> rellena desde audit + employees
+    const custUniqueAudit = randomUUID();
+    await prisma.customer.create({
+      data: {
+        id: custUniqueAudit,
+        organizationId: org,
+        operatingCompanyId: company,
+        fullName: 'Cliente Unico Audit QA',
+        documentType: 'DNI',
+        documentNumber: makeDoc('C3'),
+        nationality: 'PERUANO',
+        status: 'VERDE',
+        createdAt: baseTime,
+        createdBy: null,
+        createdByName: null,
+      },
+    });
+    await prisma.auditEvent.createMany({
+      data: [
+        {
+          id: randomUUID(),
+          organizationId: org,
+          actorUserId: auditEmpUid,
+          entityType: 'customer',
+          entityId: custUniqueAudit,
+          action: 'CUSTOMER_CREATED',
+          createdAt: sec(1),
+        },
+        {
+          id: randomUUID(),
+          organizationId: org,
+          actorUserId: empUid,
+          entityType: 'customer',
+          entityId: custUniqueAudit,
+          action: 'CUSTOMER_UPDATED',
+          createdAt: sec(10),
+        },
+      ],
+    });
+
+    const testCustomerIds = [
+      custExisting,
+      custExistingNoName,
+      custTwoInquiries,
+      custOutsideWindow,
+      custTwoAudits,
+      custUniqueInqWithEmp,
+      custUniqueInqNoEmp,
+      custUniqueAudit,
+    ];
+
+    // 1ª ejecución de la migración
+    const affectedFirst = await runMigration();
+    expect(affectedFirst).toBe(3);
+
+    const readSnapshot = async () => {
+      const rows = await prisma.customer.findMany({
+        where: { id: { in: testCustomerIds } },
+        select: { id: true, createdBy: true, createdByName: true },
+        orderBy: { id: 'asc' },
+      });
+      return Object.fromEntries(rows.map((r) => [r.id, { createdBy: r.createdBy, createdByName: r.createdByName }]));
+    };
+
+    const afterFirst = await readSnapshot();
+
+    // (a) Clientes con created_by ya definido NO se modifican
+    expect(afterFirst[custExisting]).toEqual({ createdBy: existingUid, createdByName: 'Nombre Original QA' });
+    expect(afterFirst[custExistingNoName]).toEqual({ createdBy: existingNoNameUid, createdByName: null });
+
+    // (b) Ambiguos o fuera de ±30 s NO se rellenan
+    expect(afterFirst[custTwoInquiries]).toEqual({ createdBy: null, createdByName: null });
+    expect(afterFirst[custOutsideWindow]).toEqual({ createdBy: null, createdByName: null });
+    expect(afterFirst[custTwoAudits]).toEqual({ createdBy: null, createdByName: null });
+
+    // (c) Coincidencia única SÍ se rellena; nombre solo si existe empleado, si no NULL
+    expect(afterFirst[custUniqueInqWithEmp]).toEqual({ createdBy: empUid, createdByName: 'Operador Backfill QA' });
+    expect(afterFirst[custUniqueInqNoEmp]).toEqual({ createdBy: noEmpUid, createdByName: null });
+    expect(afterFirst[custUniqueAudit]).toEqual({ createdBy: auditEmpUid, createdByName: 'Auditor Backfill QA' });
+
+    // (d) 2ª ejecución de la migración: 0 filas afectadas y exactamente los mismos datos
+    const affectedSecond = await runMigration();
+    expect(affectedSecond).toBe(0);
+    const afterSecond = await readSnapshot();
+    expect(afterSecond).toEqual(afterFirst);
   }, 60000);
 });

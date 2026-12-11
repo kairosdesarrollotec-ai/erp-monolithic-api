@@ -44,6 +44,8 @@ import { CreateCustomerHandler } from '../../../customers/application/commands/c
 import { CreateCustomerCommand } from '../../../customers/application/commands/create-customer.command';
 import { CompleteQuickInquiryHandler } from '../../../inquiries/application/commands/complete-quick-inquiry.handler';
 import { CompleteQuickInquiryCommand } from '../../../inquiries/application/commands/complete-quick-inquiry.command';
+import { assertReservationWithinGuarantee } from '../../../reservations/domain/reservation-guarantee';
+import { ReservationExceedsGuaranteeError } from '../../../reservations/domain/reservation-errors';
 
 describe('Hallazgos re-test 10-dic-2026 (H-P1, H-P1b, H-D2, H-D3, H-X1, H-F1, H-N1b, H-N21, Video 360)', () => {
   const scope = { organizationId: 'org-1', operatingCompanyId: 'comp-1', branchId: 'branch-1' };
@@ -963,6 +965,13 @@ describe('Hallazgos re-test 10-dic-2026 (H-P1, H-P1b, H-D2, H-D3, H-X1, H-F1, H-
       expect(createQuickCustomer).toHaveBeenCalledWith(
         expect.objectContaining({ createdBy: 'uid-luis', createdByName: 'Luis Rápido' }),
       );
+    });
+
+    it('Flota sin monto de reserva por unidad: F-01 valida siempre contra el parámetro global del sistema (p. ej. S/ 350)', () => {
+      expect(() => assertReservationWithinGuarantee('350.00', 500)).not.toThrow();
+      expect(() => assertReservationWithinGuarantee('350.00', 350)).not.toThrow();
+      expect(() => assertReservationWithinGuarantee('350.00', 300)).toThrow(ReservationExceedsGuaranteeError);
+      expect(() => assertReservationWithinGuarantee('350.00', 200)).toThrow(ReservationExceedsGuaranteeError);
     });
   });
 });
