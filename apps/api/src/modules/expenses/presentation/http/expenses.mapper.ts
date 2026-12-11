@@ -1,4 +1,8 @@
 import { calendarDateToString } from '../../../../common/time/lima-time';
+import {
+  resolveActorFields,
+  type ResolvedActor,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import { ExpenseCategoryRecord, ExpenseRecord } from '../../domain/expense.types';
 import { ExpenseCategoryResponse } from './dto/expense-category.response';
 import { ExpenseResponse } from './dto/expense.response';
@@ -22,7 +26,23 @@ export function toExpenseCategoryResponse(
 export function toExpenseResponse(
   record: ExpenseRecord,
   voucherUrl: string,
+  actorsMap?: ReadonlyMap<string, ResolvedActor>,
 ): ExpenseResponse {
+  const createdActor = resolveActorFields({
+    uid: record.createdBy,
+    actorsMap,
+    fallbackName: record.createdByName,
+  });
+  const updatedActor = resolveActorFields({
+    uid: record.updatedBy,
+    actorsMap,
+    fallbackName: record.updatedByName,
+  });
+  const voidedActor = resolveActorFields({
+    uid: record.voidedBy,
+    actorsMap,
+    fallbackName: record.voidedByName,
+  });
   return {
     id: record.id,
     companyId: record.operatingCompanyId,
@@ -44,14 +64,17 @@ export function toExpenseResponse(
     status: record.status,
     voidReason: record.voidReason,
     voidedBy: record.voidedBy,
-    voidedByName: record.voidedByName ?? null,
+    voidedByEmail: voidedActor.correo,
+    voidedByName: voidedActor.nombre,
     voidedAt: record.voidedAt ? record.voidedAt.toISOString() : null,
     version: record.version,
     createdBy: record.createdBy,
-    createdByName: record.createdByName ?? null,
+    createdByEmail: createdActor.correo,
+    createdByName: createdActor.nombre,
     createdAt: record.createdAt.toISOString(),
     updatedBy: record.updatedBy,
-    updatedByName: record.updatedByName ?? null,
+    updatedByEmail: updatedActor.correo,
+    updatedByName: updatedActor.nombre,
     updatedAt: record.updatedAt.toISOString(),
   };
 }

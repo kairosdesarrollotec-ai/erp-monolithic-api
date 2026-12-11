@@ -5,6 +5,8 @@ export interface IncidentActionEntryResponse {
   kind: IncidentActionKind;
   description: string;
   authorUserId: string;
+  authorEmail?: string | null;
+  authorName?: string | null;
   createdAt: string;
 }
 
@@ -24,13 +26,15 @@ export interface IncidentResponse {
   suggestion: string | null;
   reportedAt: string;
   responsibleUserId: string;
+  responsibleUserEmail?: string | null;
+  responsibleUserName?: string | null;
   resolutionSummary: string | null;
   resolvedAt: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;
   /** H-N21 (10-dic-2026): solo incluido cuando el actor tiene AUDIT.VIEW_ACTORS (Gerencia / Admin). */
-  registradoPor?: { id: string; nombre: string } | null;
+  registradoPor?: { id: string; correo?: string | null; nombre: string } | null;
   registradoEn?: string | null;
 }
 

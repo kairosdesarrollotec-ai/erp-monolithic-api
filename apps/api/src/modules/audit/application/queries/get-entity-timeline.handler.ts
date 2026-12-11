@@ -1,13 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
-import { UserActorNameResolverService } from '../services/user-actor-name-resolver.service';
+import {
+  UNKNOWN_ACTOR_LABEL,
+  UserActorNameResolverService,
+} from '../services/user-actor-name-resolver.service';
 
 export interface TimelineItem {
   id: string;
   action: string;
   rawAction: string;
   actorUserId: string | null;
+  actorEmail: string | null;
   actorName: string | null;
   occurredAt: string;
   details?: Record<string, unknown> | null;
@@ -274,24 +278,35 @@ export class GetEntityTimelineHandler {
       }),
     ]);
 
-    // 3. Resolver nombres de actores
+    // 3. Resolver correo y nombre de actores
     const actorIds = pagedEvents.map((e) => e.actorUserId).filter(Boolean) as string[];
-    const namesMap = await this.nameResolver.resolveNames(actorIds, query.companyId);
+    const actorsMap =
+      typeof this.nameResolver.resolveActors === 'function'
+        ? await this.nameResolver.resolveActors(actorIds, query.companyId)
+        : new Map(
+            Array.from((await this.nameResolver.resolveNames(actorIds, query.companyId)).entries()).map(
+              ([uid, nombre]) => [uid, { correo: nombre.includes('@') ? nombre : null, nombre }],
+            ),
+          );
 
     let durationMinutes: number | null = null;
     if (startedAt && completedAt) {
       durationMinutes = Math.round((completedAt.getTime() - startedAt.getTime()) / 60000);
     }
 
-    const items: TimelineItem[] = pagedEvents.map((e) => ({
-      id: e.id,
-      action: getActionDescription(e.action),
-      rawAction: e.action,
-      actorUserId: e.actorUserId,
-      actorName: e.actorUserId ? namesMap.get(e.actorUserId) || `Usuario ${e.actorUserId.slice(0, 8)}` : 'Sistema',
-      occurredAt: e.createdAt.toISOString(),
-      details: (e.changes as Record<string, unknown> | null) ?? null,
-    }));
+    const items: TimelineItem[] = pagedEvents.map((e) => {
+      const actor = e.actorUserId ? actorsMap.get(e.actorUserId) : null;
+      return {
+        id: e.id,
+        action: getActionDescription(e.action),
+        rawAction: e.action,
+        actorUserId: e.actorUserId,
+        actorEmail: e.actorUserId ? (actor?.correo ?? null) : null,
+        actorName: e.actorUserId ? (actor?.nombre ?? UNKNOWN_ACTOR_LABEL) : 'Sistema',
+        occurredAt: e.createdAt.toISOString(),
+        details: (e.changes as Record<string, unknown> | null) ?? null,
+      };
+    });
 
     return {
       entityType: query.entityType,

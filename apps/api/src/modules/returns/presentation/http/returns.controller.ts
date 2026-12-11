@@ -225,21 +225,15 @@ export class ReturnsController {
         query.createdBy,
       ),
     );
-    const missingNameUids = canViewActors
-      ? results.filter((r) => !r.createdByName && r.createdBy).map((r) => r.createdBy)
-      : [];
-    const resolvedNames =
-      canViewActors && this.actorNameResolver && missingNameUids.length > 0
-        ? await this.actorNameResolver.resolveNames(missingNameUids, query.companyId)
-        : new Map<string, string>();
-    return results.map((r) =>
-      toReturnResponse(
-        !r.createdByName && resolvedNames.has(r.createdBy)
-          ? { ...r, createdByName: resolvedNames.get(r.createdBy) ?? null }
-          : r,
-        { canViewActors },
-      ),
-    );
+    const uidsToResolve = [
+      ...(canViewActors ? results.map((r) => r.createdBy) : []),
+      ...results.map((r) => r.holderNotificationSentBy),
+    ].filter((uid): uid is string => Boolean(uid));
+    const actorsMap =
+      this.actorNameResolver && uidsToResolve.length > 0
+        ? await this.actorNameResolver.resolveActors(uidsToResolve, query.companyId)
+        : undefined;
+    return results.map((r) => toReturnResponse(r, { canViewActors, actorsMap }));
   }
 
   @Post('receive-provisional')
@@ -337,15 +331,15 @@ export class ReturnsController {
     const found = await this.getReturn.execute(
       new GetReturnQuery(id, req.firebaseUid!, query.companyId, query.branchId),
     );
-    const resolvedNames =
-      canViewActors && this.actorNameResolver && !found.createdByName && found.createdBy
-        ? await this.actorNameResolver.resolveNames([found.createdBy], query.companyId)
-        : new Map<string, string>();
-    const enriched =
-      !found.createdByName && resolvedNames.has(found.createdBy)
-        ? { ...found, createdByName: resolvedNames.get(found.createdBy) ?? null }
-        : found;
-    return toReturnResponse(enriched, { canViewActors });
+    const uidsToResolve = [
+      canViewActors ? found.createdBy : null,
+      found.holderNotificationSentBy,
+    ].filter((uid): uid is string => Boolean(uid));
+    const actorsMap =
+      this.actorNameResolver && uidsToResolve.length > 0
+        ? await this.actorNameResolver.resolveActors(uidsToResolve, query.companyId)
+        : undefined;
+    return toReturnResponse(found, { canViewActors, actorsMap });
   }
 
   @Get(':id/timeline')
@@ -787,6 +781,10 @@ export class ReturnsController {
         dto.observations,
       ),
     );
-    return toReturnResponse(updated);
+    const actorsMap =
+      this.actorNameResolver && updated.holderNotificationSentBy
+        ? await this.actorNameResolver.resolveActors([updated.holderNotificationSentBy], dto.companyId)
+        : undefined;
+    return toReturnResponse(updated, { actorsMap });
   }
 }

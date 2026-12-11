@@ -1,4 +1,8 @@
 import { buildVehicleDataWarnings } from '../../../../common/domain/vehicle-data-warnings';
+import {
+  resolveActorFields,
+  type ResolvedActor,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import { RentalRecord } from '../../application/ports/rental-repository.port';
 import {
   GuaranteePaymentResponse,
@@ -22,9 +26,16 @@ import { requiredGuarantee } from '../../domain/guarantee-requirement';
 
 export function toRentalResponse(
   record: RentalRecord,
-  options?: { canViewActors?: boolean },
+  options?: { canViewActors?: boolean; actorsMap?: ReadonlyMap<string, ResolvedActor> },
 ): RentalResponse {
   const nationality = resolveNationality(record.customerNationality, record.customerDocumentType);
+  const resolvedCreator = options?.canViewActors
+    ? resolveActorFields({
+        uid: record.createdBy,
+        actorsMap: options.actorsMap,
+        fallbackName: record.createdByName,
+      })
+    : { correo: null, nombre: null };
   return {
     id: record.id,
     organizationId: record.organizationId,
@@ -76,7 +87,8 @@ export function toRentalResponse(
     alcoholTestResult: record.alcoholTestResult,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
-    createdByName: options?.canViewActors ? (record.createdByName ?? null) : null,
+    createdByEmail: options?.canViewActors ? resolvedCreator.correo : null,
+    createdByName: options?.canViewActors ? resolvedCreator.nombre : null,
     updatedAt: record.updatedAt.toISOString(),
     updatedBy: record.updatedBy,
     version: record.version,
@@ -188,7 +200,11 @@ export function toRentalResponse(
     ...(options?.canViewActors
       ? {
           registradoPor: record.createdBy
-            ? { id: record.createdBy, nombre: record.createdByName?.trim() || record.createdBy }
+            ? {
+                id: record.createdBy,
+                correo: resolvedCreator.correo,
+                nombre: resolvedCreator.nombre ?? 'Usuario no identificado',
+              }
             : null,
           registradoEn: record.createdAt.toISOString(),
         }

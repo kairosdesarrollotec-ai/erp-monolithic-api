@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -13,6 +14,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { AuthenticatedRequest, FirebaseAuthGuard } from '../../../users/infrastructure/auth/firebase-auth.guard';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
 import { RequestFieldTripCommand } from '../../application/commands/request-field-trip.command';
 import { RequestFieldTripHandler } from '../../application/commands/request-field-trip.handler';
@@ -47,6 +49,7 @@ export class FieldTripsController {
     private readonly evaluateReturn: EvaluateFieldTripReturnHandler,
     private readonly listFieldTrips: ListFieldTripsHandler,
     private readonly getFieldTrip: GetFieldTripHandler,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   @Post('employees/:id/field-trips')
@@ -78,13 +81,29 @@ export class FieldTripsController {
     const items = await this.listFieldTrips.execute(
       new ListFieldTripsQuery(req.firebaseUid!, query.companyId, query.branchId, query.status, query.employeeId),
     );
-    return items.map((f) => toFieldTripResponse(f, { employeeName: f.employee.fullName, message: messageFor(f) }));
+    const actorUids = items.flatMap((f) => [f.authorizedById, f.rejectedById]);
+    const actorsMap =
+      this.actorNameResolver && actorUids.some(Boolean)
+        ? await this.actorNameResolver.resolveActors(actorUids, query.companyId)
+        : undefined;
+    return items.map((f) =>
+      toFieldTripResponse(f, { employeeName: f.employee.fullName, message: messageFor(f), actorsMap }),
+    );
   }
 
   @Get('field-trips/:id')
   async detail(@Req() req: AuthenticatedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FieldTripResponse> {
     const fieldTrip = await this.getFieldTrip.execute(new GetFieldTripQuery(req.firebaseUid!, id));
-    return toFieldTripResponse(fieldTrip, { employeeName: fieldTrip.employee.fullName, message: messageFor(fieldTrip) });
+    const actorUids = [fieldTrip.authorizedById, fieldTrip.rejectedById];
+    const actorsMap =
+      this.actorNameResolver && actorUids.some(Boolean)
+        ? await this.actorNameResolver.resolveActors(actorUids)
+        : undefined;
+    return toFieldTripResponse(fieldTrip, {
+      employeeName: fieldTrip.employee.fullName,
+      message: messageFor(fieldTrip),
+      actorsMap,
+    });
   }
 
   @Post('field-trips/:id/authorize')
@@ -97,7 +116,11 @@ export class FieldTripsController {
     const authorized = await this.authorizeFieldTrip.execute(
       new AuthorizeFieldTripCommand(req.firebaseUid!, id, dto.authorizationLevel, dto.notes),
     );
-    return toFieldTripResponse(authorized);
+    const actorsMap =
+      this.actorNameResolver && authorized.authorizedById
+        ? await this.actorNameResolver.resolveActors([authorized.authorizedById])
+        : undefined;
+    return toFieldTripResponse(authorized, { actorsMap });
   }
 
   @Post('field-trips/:id/reject')
@@ -108,7 +131,11 @@ export class FieldTripsController {
     @Body() dto: RejectFieldTripDto,
   ): Promise<FieldTripResponse> {
     const rejected = await this.rejectFieldTrip.execute(new RejectFieldTripCommand(req.firebaseUid!, id, dto.reason));
-    return toFieldTripResponse(rejected, { message: REJECTED_MESSAGE });
+    const actorsMap =
+      this.actorNameResolver && rejected.rejectedById
+        ? await this.actorNameResolver.resolveActors([rejected.rejectedById])
+        : undefined;
+    return toFieldTripResponse(rejected, { message: REJECTED_MESSAGE, actorsMap });
   }
 
   @Post('field-trips/:id/advance-timeout')

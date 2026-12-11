@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { AuditEventQueryPort } from '../../../audit/application/ports/audit-event-query.port';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { IdentityLookupPort } from '../ports/identity-lookup.port';
 import { AdminMatrixAuthorizationService } from '../services/admin-matrix-authorization.service';
 import { ListAuditEventsQuery } from './list-audit-events.query';
@@ -39,6 +40,7 @@ export class ListAuditEventsHandler {
     private readonly adminAuthorization: AdminMatrixAuthorizationService,
     private readonly auditEvents: AuditEventQueryPort,
     private readonly identity: IdentityLookupPort,
+    @Optional() private readonly actorResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(query: ListAuditEventsQuery): Promise<AuditEventResult[]> {
@@ -59,18 +61,38 @@ export class ListAuditEventsHandler {
     if (events.length === 0) return [];
 
     const uniqueActorUids = [...new Set(events.map((event) => event.actorUserId).filter((uid): uid is string => Boolean(uid)))];
-    const usersByUid = uniqueActorUids.length > 0 ? await this.identity.findUsersByUids(uniqueActorUids) : {};
+    let usersByUid: Record<string, { email: string | null; name: string | null }> = {};
+    if (uniqueActorUids.length > 0) {
+      try {
+        usersByUid = await this.identity.findUsersByUids(uniqueActorUids);
+      } catch {
+        usersByUid = {};
+      }
+    }
+    const resolvedActors =
+      uniqueActorUids.length > 0 && this.actorResolver
+        ? await this.actorResolver.resolveActors(uniqueActorUids, context.companyId)
+        : new Map<string, { correo: string | null; nombre: string }>();
 
-    return events.map((event) => ({
-      id: event.id,
-      actorFirebaseUid: event.actorUserId,
-      actorEmail: event.actorUserId ? (usersByUid[event.actorUserId]?.email ?? null) : null,
-      actorName: event.actorUserId ? (usersByUid[event.actorUserId]?.name ?? null) : null,
-      entityType: event.entityType,
-      entityId: event.entityId,
-      action: event.action,
-      changes: event.changes,
-      createdAt: event.createdAt.toISOString(),
-    }));
+    return events.map((event) => {
+      const uid = event.actorUserId;
+      const fromIdentity = uid ? usersByUid[uid] : undefined;
+      const fromResolver = uid ? resolvedActors.get(uid) : undefined;
+      const actorEmail = uid ? (fromIdentity?.email ?? fromResolver?.correo ?? null) : null;
+      const actorName = uid
+        ? (fromResolver?.nombre ?? fromIdentity?.name ?? actorEmail ?? null)
+        : null;
+      return {
+        id: event.id,
+        actorFirebaseUid: uid,
+        actorEmail,
+        actorName,
+        entityType: event.entityType,
+        entityId: event.entityId,
+        action: event.action,
+        changes: event.changes,
+        createdAt: event.createdAt.toISOString(),
+      };
+    });
   }
 }

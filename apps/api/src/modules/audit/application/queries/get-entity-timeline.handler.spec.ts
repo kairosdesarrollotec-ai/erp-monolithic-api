@@ -134,6 +134,7 @@ describe('GetEntityTimelineHandler', () => {
       action: 'Alquiler creado',
       rawAction: 'RENTAL_CREATED',
       actorUserId: 'user-asesor',
+      actorEmail: null,
       actorName: 'Rosa Ramos',
       occurredAt: now.toISOString(),
       details: null,

@@ -207,6 +207,7 @@ export interface RentalResponse {
   alcoholTestResult: AlcoholTestResult | null;
   createdAt: string;
   createdBy: string;
+  createdByEmail?: string | null;
   createdByName?: string | null;
   updatedAt: string;
   updatedBy: string;
@@ -240,7 +241,7 @@ export interface RentalResponse {
   /** H-P1b (10-dic-2026): desglose unificado de cargos (alquiler + servicio de conductor - reserva = total). */
   chargeBreakdown?: RentalChargeBreakdown | null;
   /** H-N21 (10-dic-2026): solo incluido cuando el actor tiene permiso AUDIT.VIEW_ACTORS (Gerencia / Admin). */
-  registradoPor?: { id: string; nombre: string } | null;
+  registradoPor?: { id: string; correo?: string | null; nombre: string } | null;
   registradoEn?: string | null;
   /** Solo en GET /rentals/{id}: ampliaciones, la mas reciente primero. */
   extensions?: RentalExtensionResponse[];

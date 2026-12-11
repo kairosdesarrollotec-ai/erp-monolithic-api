@@ -230,11 +230,13 @@ components:
     EvidenceDeletionEvidence:
       type: object
       description: Foto fija del registro al solicitar (el archivo/URL no se expone aqui).
-      required: [type, zone, uploadedBy, uploadedAt]
+      required: [type, zone, uploadedBy, uploadedByEmail, uploadedByName, uploadedAt]
       properties:
         type: { type: string, description: PHOTO | VIDEO }
         zone: { type: string }
         uploadedBy: { type: string }
+        uploadedByEmail: { type: [string, 'null'] }
+        uploadedByName: { type: [string, 'null'] }
         uploadedAt: { type: string, format: date-time }
     EvidenceDeletionViewer:
       type: object
@@ -256,14 +258,22 @@ components:
         - reason
         - status
         - requestedBy
+        - requestedByEmail
+        - requestedByName
         - requestedAt
         - firstApprovedBy
+        - firstApprovedByEmail
+        - firstApprovedByName
         - firstApprovedAt
         - firstApprovalNote
         - secondApprovedBy
+        - secondApprovedByEmail
+        - secondApprovedByName
         - secondApprovedAt
         - secondApprovalNote
         - rejectedBy
+        - rejectedByEmail
+        - rejectedByName
         - rejectedAt
         - rejectionReason
         - executedAt
@@ -282,14 +292,22 @@ components:
         reason: { type: string }
         status: { $ref: '#/components/schemas/EvidenceDeletionStatus' }
         requestedBy: { type: string, description: firebaseUid del solicitante }
+        requestedByEmail: { type: [string, 'null'] }
+        requestedByName: { type: [string, 'null'] }
         requestedAt: { type: string, format: date-time }
         firstApprovedBy: { type: [string, 'null'] }
+        firstApprovedByEmail: { type: [string, 'null'] }
+        firstApprovedByName: { type: [string, 'null'] }
         firstApprovedAt: { type: [string, 'null'], format: date-time }
         firstApprovalNote: { type: [string, 'null'] }
         secondApprovedBy: { type: [string, 'null'] }
+        secondApprovedByEmail: { type: [string, 'null'] }
+        secondApprovedByName: { type: [string, 'null'] }
         secondApprovedAt: { type: [string, 'null'], format: date-time }
         secondApprovalNote: { type: [string, 'null'] }
         rejectedBy: { type: [string, 'null'] }
+        rejectedByEmail: { type: [string, 'null'] }
+        rejectedByName: { type: [string, 'null'] }
         rejectedAt: { type: [string, 'null'], format: date-time }
         rejectionReason: { type: [string, 'null'] }
         executedAt: { type: [string, 'null'], format: date-time }

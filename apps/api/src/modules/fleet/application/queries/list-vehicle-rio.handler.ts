@@ -2,6 +2,11 @@ import { BadRequestException, Injectable, NotFoundException, Optional } from '@n
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { isDateOnlyString, limaDateEndToUtc, parseBusinessInstant } from '../../../../common/time/lima-time';
+import {
+  resolveActorFields,
+  type ResolvedActor,
+  UserActorNameResolverService,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { VehiclePhotoStoragePort } from '../ports/vehicle-photo-storage.port';
 import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
@@ -42,9 +47,12 @@ export interface VehicleRioItem {
   severityGrade: string | null;
   subsanacionAction: string | null;
   subsanatedBy: string | null;
+  subsanatedByEmail?: string | null;
   subsanatedByName: string | null;
   subsanatedAt: string | null;
   performedBy: string;
+  performedByEmail?: string | null;
+  performedByName?: string | null;
   performedAt: string;
   createdAt: string;
   documentUrl: string | null;
@@ -68,6 +76,7 @@ export class ListVehicleRioHandler {
     private readonly access: FleetAccessService,
     private readonly prisma: PrismaService,
     @Optional() private readonly photoStorage?: VehiclePhotoStoragePort,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(query: ListVehicleRioQuery): Promise<ListVehicleRioResult> {
@@ -191,6 +200,14 @@ export class ListVehicleRioHandler {
     const page = hasMore ? rows.slice(0, limit) : rows;
     const last = page.length > 0 ? page[page.length - 1] : null;
 
+    const actorUids = page
+      .flatMap((r) => [r.subsanatedBy, r.performedBy])
+      .filter((u): u is string => Boolean(u));
+    const actorsMap: Map<string, ResolvedActor> | undefined =
+      this.actorNameResolver && actorUids.length > 0
+        ? await this.actorNameResolver.resolveActors(actorUids, scope.operatingCompanyId)
+        : undefined;
+
     const items: VehicleRioItem[] = await Promise.all(
       page.map(async (r) => {
         const data = (r.data ?? {}) as Record<string, unknown>;
@@ -200,6 +217,16 @@ export class ListVehicleRioHandler {
           documentUrl = this.photoStorage ? await this.photoStorage.generateSignedReadUrl(rawUrl) : rawUrl;
         }
         const sourceItem = typeof data.sourceItem === 'string' ? data.sourceItem : null;
+        const subsanatedActor = resolveActorFields({
+          uid: r.subsanatedBy,
+          actorsMap,
+          fallbackName: r.subsanatedByName,
+        });
+        const performedActor = resolveActorFields({
+          uid: r.performedBy,
+          actorsMap,
+          fallbackName: r.performedBy,
+        });
 
         return {
           id: r.id,
@@ -217,9 +244,12 @@ export class ListVehicleRioHandler {
           severityGrade: r.severityGrade,
           subsanacionAction: r.subsanacionAction,
           subsanatedBy: r.subsanatedBy,
-          subsanatedByName: r.subsanatedByName,
+          subsanatedByEmail: subsanatedActor.correo,
+          subsanatedByName: subsanatedActor.nombre,
           subsanatedAt: r.subsanatedAt ? r.subsanatedAt.toISOString() : null,
           performedBy: r.performedBy,
+          performedByEmail: performedActor.correo,
+          performedByName: performedActor.nombre,
           performedAt: r.performedAt.toISOString(),
           createdAt: r.createdAt.toISOString(),
           documentUrl,

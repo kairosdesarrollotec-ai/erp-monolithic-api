@@ -112,13 +112,10 @@ export class ExpensesController {
             branchId: firstBranch,
           })
         : false;
-    const namesMap =
-      canViewActors && this.registeredByAudit
-        ? await this.registeredByAudit.resolveNames(
-            result.items.map((r) => (!r.createdByName ? r.createdBy : null)),
-            query.companyId,
-          )
-        : new Map<string, string>();
+    const allActorUids = result.items.flatMap((r) => [r.createdBy, r.updatedBy, r.voidedBy]);
+    const actorsMap = this.registeredByAudit
+      ? await this.registeredByAudit.resolveActors(allActorUids, query.companyId)
+      : undefined;
 
     const items = await Promise.all(
       result.items.map(async (record) => {
@@ -128,13 +125,13 @@ export class ExpensesController {
           fileType: record.voucherFileType,
         });
         return {
-          ...toExpenseResponse(record, voucherUrl),
+          ...toExpenseResponse(record, voucherUrl, actorsMap),
           ...(canViewActors && this.registeredByAudit
             ? this.registeredByAudit.format({
                 createdBy: record.createdBy,
                 createdByName: record.createdByName,
                 createdAt: record.createdAt,
-                namesMap,
+                actorsMap,
               })
             : {}),
         };
@@ -184,7 +181,14 @@ export class ExpensesController {
       fileType: created.voucherFileType,
     });
 
-    return toExpenseResponse(created, voucherUrl);
+    const actorsMap = this.registeredByAudit
+      ? await this.registeredByAudit.resolveActors(
+          [created.createdBy, created.updatedBy, created.voidedBy],
+          created.operatingCompanyId,
+        )
+      : undefined;
+
+    return toExpenseResponse(created, voucherUrl, actorsMap);
   }
 
   @Get(':id')
@@ -211,19 +215,21 @@ export class ExpensesController {
           branchId: found.branchId,
         })
       : false;
-    const namesMap =
-      canViewActors && this.registeredByAudit && !found.createdByName && found.createdBy
-        ? await this.registeredByAudit.resolveNames([found.createdBy], found.operatingCompanyId)
-        : new Map<string, string>();
+    const actorsMap = this.registeredByAudit
+      ? await this.registeredByAudit.resolveActors(
+          [found.createdBy, found.updatedBy, found.voidedBy],
+          found.operatingCompanyId,
+        )
+      : undefined;
 
     return {
-      ...toExpenseResponse(found, voucherUrl),
+      ...toExpenseResponse(found, voucherUrl, actorsMap),
       ...(canViewActors && this.registeredByAudit
         ? this.registeredByAudit.format({
             createdBy: found.createdBy,
             createdByName: found.createdByName,
             createdAt: found.createdAt,
-            namesMap,
+            actorsMap,
           })
         : {}),
     };
@@ -263,7 +269,14 @@ export class ExpensesController {
       fileType: updated.voucherFileType,
     });
 
-    return toExpenseResponse(updated, voucherUrl);
+    const actorsMap = this.registeredByAudit
+      ? await this.registeredByAudit.resolveActors(
+          [updated.createdBy, updated.updatedBy, updated.voidedBy],
+          updated.operatingCompanyId,
+        )
+      : undefined;
+
+    return toExpenseResponse(updated, voucherUrl, actorsMap);
   }
 
   @Post(':id/commands/void')
@@ -298,6 +311,13 @@ export class ExpensesController {
       fileType: voided.voucherFileType,
     });
 
-    return toExpenseResponse(voided, voucherUrl);
+    const actorsMap = this.registeredByAudit
+      ? await this.registeredByAudit.resolveActors(
+          [voided.createdBy, voided.updatedBy, voided.voidedBy],
+          voided.operatingCompanyId,
+        )
+      : undefined;
+
+    return toExpenseResponse(voided, voucherUrl, actorsMap);
   }
 }

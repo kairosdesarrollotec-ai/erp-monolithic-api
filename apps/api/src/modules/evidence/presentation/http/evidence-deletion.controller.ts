@@ -1,5 +1,6 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Optional, Param, ParseUUIDPipe, Post, Query, Req, UseGuards, UseInterceptors } from '@nestjs/common';
 import { AuthenticatedRequest, FirebaseAuthGuard } from '../../../users/infrastructure/auth/firebase-auth.guard';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
 import { RequestEvidenceDeletionHandler } from '../../application/commands/request-evidence-deletion.handler';
 import { RequestEvidenceDeletionCommand } from '../../application/commands/request-evidence-deletion.command';
@@ -34,7 +35,33 @@ export class EvidenceDeletionController {
     private readonly rejectDeletion: RejectEvidenceDeletionHandler,
     private readonly listRequests: ListEvidenceDeletionRequestsHandler,
     private readonly getRequest: GetEvidenceDeletionRequestHandler,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
+
+  private async resolveViewsActors(
+    views: ReadonlyArray<{
+      request: {
+        operatingCompanyId: string;
+        requestedBy: string;
+        firstApprovedBy: string | null;
+        secondApprovedBy: string | null;
+        rejectedBy: string | null;
+        evidenceSnapshot: { uploadedBy: string };
+      };
+    }>,
+    companyId: string,
+  ) {
+    if (!this.actorNameResolver || views.length === 0) return undefined;
+    const uids = views.flatMap((v) => [
+      v.request.requestedBy,
+      v.request.firstApprovedBy,
+      v.request.secondApprovedBy,
+      v.request.rejectedBy,
+      v.request.evidenceSnapshot.uploadedBy,
+    ]);
+    if (!uids.some(Boolean)) return undefined;
+    return this.actorNameResolver.resolveActors(uids, companyId);
+  }
 
   @Post()
   @HttpCode(201)
@@ -43,7 +70,9 @@ export class EvidenceDeletionController {
     const record = await this.requestDeletion.execute(
       new RequestEvidenceDeletionCommand(req.firebaseUid!, dto.companyId, dto.branchId, dto.targetKind, dto.targetId, dto.evidenceId, dto.reason),
     );
-    return toEvidenceDeletionResponse(toDeletionView(record, req.firebaseUid!, false, new Date()));
+    const view = toDeletionView(record, req.firebaseUid!, false, new Date());
+    const actorsMap = await this.resolveViewsActors([view], dto.companyId);
+    return toEvidenceDeletionResponse(view, actorsMap);
   }
 
   @Get()
@@ -51,7 +80,8 @@ export class EvidenceDeletionController {
     const views = await this.listRequests.execute(
       new ListEvidenceDeletionRequestsQuery(req.firebaseUid!, query.companyId, query.branchId, query.status, query.targetKind, query.limit),
     );
-    return views.map(toEvidenceDeletionResponse);
+    const actorsMap = await this.resolveViewsActors(views, query.companyId);
+    return views.map((view) => toEvidenceDeletionResponse(view, actorsMap));
   }
 
   @Get(':id')
@@ -61,7 +91,8 @@ export class EvidenceDeletionController {
     @Query() query: EvidenceDeletionScopeQueryDto,
   ): Promise<EvidenceDeletionRequestResponse> {
     const view = await this.getRequest.execute(new GetEvidenceDeletionRequestQuery(req.firebaseUid!, query.companyId, query.branchId, id));
-    return toEvidenceDeletionResponse(view);
+    const actorsMap = await this.resolveViewsActors([view], query.companyId);
+    return toEvidenceDeletionResponse(view, actorsMap);
   }
 
   /** 1a aprobacion -> APPROVED_1; 2a aprobacion (persona distinta del solicitante y del 1o) -> EXECUTED y borra la evidencia. */
@@ -74,7 +105,9 @@ export class EvidenceDeletionController {
     @Body() dto: ApproveEvidenceDeletionDto,
   ): Promise<EvidenceDeletionRequestResponse> {
     const record = await this.approveDeletion.execute(new ApproveEvidenceDeletionCommand(req.firebaseUid!, dto.companyId, dto.branchId, id, dto.note));
-    return toEvidenceDeletionResponse(toDeletionView(record, req.firebaseUid!, true, new Date()));
+    const view = toDeletionView(record, req.firebaseUid!, true, new Date());
+    const actorsMap = await this.resolveViewsActors([view], dto.companyId);
+    return toEvidenceDeletionResponse(view, actorsMap);
   }
 
   @Post(':id/reject')
@@ -86,6 +119,8 @@ export class EvidenceDeletionController {
     @Body() dto: RejectEvidenceDeletionDto,
   ): Promise<EvidenceDeletionRequestResponse> {
     const record = await this.rejectDeletion.execute(new RejectEvidenceDeletionCommand(req.firebaseUid!, dto.companyId, dto.branchId, id, dto.reason));
-    return toEvidenceDeletionResponse(toDeletionView(record, req.firebaseUid!, true, new Date()));
+    const view = toDeletionView(record, req.firebaseUid!, true, new Date());
+    const actorsMap = await this.resolveViewsActors([view], dto.companyId);
+    return toEvidenceDeletionResponse(view, actorsMap);
   }
 }

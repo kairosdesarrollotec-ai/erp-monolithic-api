@@ -1,4 +1,8 @@
 import { ReservationRecord } from '../../application/ports/reservation-repository.port';
+import {
+  resolveActorFields,
+  type ResolvedActor,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import { isRemoteReservation } from '../../domain/channel-mode';
 import { getReservationHoldConfig, resolveHoldChannel } from '../../domain/reservation-hold';
 import {
@@ -19,6 +23,7 @@ export interface ReservationResponseExtras {
   airportService?: AirportServiceRecord | null;
   now?: Date;
   canViewActors?: boolean;
+  actorsMap?: ReadonlyMap<string, ResolvedActor>;
 }
 
 export function toReservationReminderResponse(record: ReservationReminderRecord): ReservationReminderResponse {
@@ -132,6 +137,14 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
       : null;
   const holdExtensionsUsed = hasActiveHold ? (record.holdExtendedCount ?? 0) : null;
 
+  const resolvedCreator = extras.canViewActors
+    ? resolveActorFields({
+        uid: record.createdBy,
+        actorsMap: extras.actorsMap,
+        fallbackName: record.createdByName,
+      })
+    : { correo: null, nombre: null };
+
   return {
     id: record.id,
     status: record.status,
@@ -167,7 +180,20 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
     confirmedAt: record.confirmedAt ? record.confirmedAt.toISOString() : null,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
-    createdByName: extras.canViewActors ? (record.createdByName ?? null) : null,
+    createdByEmail: extras.canViewActors ? resolvedCreator.correo : null,
+    createdByName: extras.canViewActors ? resolvedCreator.nombre : null,
+    ...(extras.canViewActors
+      ? {
+          registradoPor: record.createdBy
+            ? {
+                id: record.createdBy,
+                correo: resolvedCreator.correo,
+                nombre: resolvedCreator.nombre ?? 'Usuario no identificado',
+              }
+            : null,
+          registradoEn: record.createdAt.toISOString(),
+        }
+      : {}),
     holdExpiresAt: hasActiveHold ? record.holdExpiresAt!.toISOString() : null,
     holdChannel: hasActiveHold ? (record.holdChannel ?? null) : null,
     holdReleasedReason,

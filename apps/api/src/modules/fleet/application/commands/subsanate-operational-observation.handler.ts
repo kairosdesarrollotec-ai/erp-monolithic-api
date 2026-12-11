@@ -1,7 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
+import {
+  UNKNOWN_ACTOR_LABEL,
+  UserActorNameResolverService,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { SubsanateOperationalObservationCommand } from './subsanate-operational-observation.command';
 
@@ -12,6 +16,7 @@ export interface SubsanateOperationalObservationResult {
   observationStatus: string | null;
   subsanacionAction: string | null;
   subsanatedBy: string | null;
+  subsanatedByEmail: string | null;
   subsanatedByName: string | null;
   subsanatedAt: Date | null;
 }
@@ -23,6 +28,7 @@ export class SubsanateOperationalObservationHandler {
     private readonly prisma: PrismaService,
     private readonly clock: ClockPort,
     private readonly audit: AuditEventRepositoryPort,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: SubsanateOperationalObservationCommand): Promise<SubsanateOperationalObservationResult> {
@@ -80,20 +86,28 @@ export class SubsanateOperationalObservationHandler {
     const now = this.clock.now();
     const subsanacionAction = command.subsanacionAction.trim();
 
-    const employee = await this.prisma.employee.findFirst({
-      where: {
-        firebaseUid: command.firebaseUid,
-        operatingCompanyId: scope.operatingCompanyId,
-      },
-      select: { fullName: true },
-    });
-    const actorDisplayName = command.actorName?.trim() || employee?.fullName?.trim();
-    if (!actorDisplayName) {
-      throw new BadRequestException({
-        code: 'ACTOR_NAME_RESOLUTION_FAILED',
-        detail: 'No se pudo resolver el nombre del colaborador que subsana la observación.',
+    // No confiar en el actorName enviado por el navegador: resolver siempre desde command.firebaseUid
+    let actorEmail: string | null = null;
+    let actorDisplayName: string | null = null;
+    if (this.actorNameResolver) {
+      const resolved = await this.actorNameResolver.resolveActor(
+        command.firebaseUid,
+        scope.operatingCompanyId,
+      );
+      actorEmail = resolved?.correo ?? null;
+      actorDisplayName = resolved?.nombre ?? null;
+    } else if (typeof this.prisma.employee?.findFirst === 'function') {
+      const employee = await this.prisma.employee.findFirst({
+        where: {
+          firebaseUid: command.firebaseUid,
+          operatingCompanyId: scope.operatingCompanyId,
+        },
+        select: { fullName: true, email: true },
       });
+      actorEmail = employee?.email?.trim() || null;
+      actorDisplayName = employee?.fullName?.trim() || actorEmail || null;
     }
+    const finalActorName = actorDisplayName || actorEmail || UNKNOWN_ACTOR_LABEL;
 
     const updated = await this.prisma.vehicleOperationalRecord.update({
       where: { id: record.id },
@@ -101,7 +115,7 @@ export class SubsanateOperationalObservationHandler {
         observationStatus: 'SUBSANADA',
         subsanacionAction,
         subsanatedBy: command.firebaseUid,
-        subsanatedByName: actorDisplayName,
+        subsanatedByName: finalActorName,
         subsanatedAt: now,
       },
     });
@@ -116,7 +130,8 @@ export class SubsanateOperationalObservationHandler {
           ? `Observación de Formato 05 (RIO) subsanada · ${subsanacionAction}`
           : 'Observación de Formato 05 (RIO) subsanada',
         subsanacionAction,
-        subsanatedByName: actorDisplayName,
+        subsanatedByEmail: actorEmail,
+        subsanatedByName: finalActorName,
         subsanatedAt: now.toISOString(),
       },
     });
@@ -128,7 +143,8 @@ export class SubsanateOperationalObservationHandler {
       observationStatus: updated.observationStatus,
       subsanacionAction: updated.subsanacionAction,
       subsanatedBy: updated.subsanatedBy,
-      subsanatedByName: updated.subsanatedByName,
+      subsanatedByEmail: actorEmail,
+      subsanatedByName: finalActorName,
       subsanatedAt: updated.subsanatedAt,
     };
   }

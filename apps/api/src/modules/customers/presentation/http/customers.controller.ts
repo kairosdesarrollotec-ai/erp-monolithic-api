@@ -123,13 +123,13 @@ export class CustomersController {
           branchId: query.branchId,
         })
       : false;
-    const namesMap =
+    const actorsMap =
       canViewActors && this.registeredByAudit
-        ? await this.registeredByAudit.resolveNames(
-            result.items.map((c) => (!c.createdByName ? c.createdBy : null)),
+        ? await this.registeredByAudit.resolveActors(
+            result.items.map((c) => c.createdBy),
             query.companyId,
           )
-        : new Map<string, string>();
+        : undefined;
 
     return {
       items: result.items.map((c) => ({
@@ -139,7 +139,7 @@ export class CustomersController {
               createdBy: c.createdBy,
               createdByName: c.createdByName,
               createdAt: c.createdAt,
-              namesMap,
+              actorsMap,
             })
           : {}),
       })),
@@ -163,10 +163,10 @@ export class CustomersController {
           branchId: query.branchId,
         })
       : false;
-    const namesMap =
-      canViewActors && this.registeredByAudit && !customer.createdByName && customer.createdBy
-        ? await this.registeredByAudit.resolveNames([customer.createdBy], query.companyId)
-        : new Map<string, string>();
+    const actorsMap =
+      canViewActors && this.registeredByAudit && customer.createdBy
+        ? await this.registeredByAudit.resolveActors([customer.createdBy], query.companyId)
+        : undefined;
 
     return {
       ...toCustomerResponse(customer),
@@ -175,7 +175,7 @@ export class CustomersController {
             createdBy: customer.createdBy,
             createdByName: customer.createdByName,
             createdAt: customer.createdAt,
-            namesMap,
+            actorsMap,
           })
         : {}),
     };
