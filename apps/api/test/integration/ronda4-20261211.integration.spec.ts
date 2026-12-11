@@ -449,24 +449,31 @@ describe('Ronda 4 (11-dic-2026) — Integración Postgres real (C1, C2, C3, C5)'
       },
     });
 
-    const firstAffected = await runMigration();
-    expect(firstAffected).toBe(2);
+    const testIds = [custFromInq, custFromRental, custWithoutDirectEvidence, custExisting];
+    const readSnapshot = async () => {
+      const rows = await prisma.customer.findMany({
+        where: { id: { in: testIds } },
+        select: { id: true, createdBy: true, createdByName: true },
+        orderBy: { id: 'asc' },
+      });
+      return Object.fromEntries(rows.map((r) => [r.id, { createdBy: r.createdBy, createdByName: r.createdByName }]));
+    };
 
-    const rows = await prisma.customer.findMany({
-      where: { id: { in: [custFromInq, custFromRental, custWithoutDirectEvidence, custExisting] } },
-      select: { id: true, createdBy: true, createdByName: true },
-    });
-    const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
-    expect(byId[custFromInq]).toMatchObject({ createdBy: UID, createdByName: 'QA Persona Prueba' });
-    expect(byId[custFromRental]).toMatchObject({ createdBy: UID, createdByName: 'QA Persona Prueba' });
-    expect(byId[custWithoutDirectEvidence]).toMatchObject({ createdBy: null, createdByName: null });
-    expect(byId[custExisting]).toMatchObject({ createdBy: 'uid-previo-qa', createdByName: 'Actor Previo QA' });
+    // 1ª ejecución: verificar únicamente los 4 clientes aislados de esta prueba (sin depender de conteo global en BD compartida)
+    await runMigration();
+    const afterFirst = await readSnapshot();
+    expect(afterFirst[custFromInq]).toEqual({ createdBy: UID, createdByName: 'QA Persona Prueba' });
+    expect(afterFirst[custFromRental]).toEqual({ createdBy: UID, createdByName: 'QA Persona Prueba' });
+    expect(afterFirst[custWithoutDirectEvidence]).toEqual({ createdBy: null, createdByName: null });
+    expect(afterFirst[custExisting]).toEqual({ createdBy: 'uid-previo-qa', createdByName: 'Actor Previo QA' });
 
-    const withoutRecordCount = rows.filter((r) => r.createdBy === null).length;
+    const withoutRecordCount = testIds.filter((id) => afterFirst[id]?.createdBy === null).length;
     expect(withoutRecordCount).toBe(1);
 
-    // Idempotencia: 2ª ejecución afecta 0 filas
-    expect(await runMigration()).toBe(0);
+    // Idempotencia: 2ª ejecución deja exactamente el mismo estado en los 4 clientes de la prueba
+    await runMigration();
+    const afterSecond = await readSnapshot();
+    expect(afterSecond).toEqual(afterFirst);
   }, 60000);
 
   it('C5 (Postgres real): cobrar cargo pendiente rechaza sobrepago, es idempotente y aparece en Pagos recibidos con origen PENDING_CHARGE y actor solo para Gerencia', async () => {
