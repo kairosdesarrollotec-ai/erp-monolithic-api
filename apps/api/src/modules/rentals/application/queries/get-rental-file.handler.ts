@@ -829,28 +829,51 @@ export class GetRentalFileHandler {
           expectedEndAt: scheduledReturnAt,
         })
       : null;
-    // C4 (10-dic-2026): si el alquiler ya fue formalizado/cobrado antes de H-P1b sin línea persistida SERVICIO_CONDUCTOR
-    // ni breakdownLines, no inventar una línea de conductor dentro del cobro (evita «Alquiler 600 · Conductor 160 · Total cobrado 600»).
+    // C1 Ronda 4 + C4 (11-dic-2026): usa línea persistida > 0, recupera línea con subtotal=0 o breakdownLines
+    // del pago en alquileres nuevos, y solo omite conductor en alquileres antiguos previos a H-P1b (p. ej. CASA-000009).
     const rentalAlreadyFormalized =
       Boolean(latestRentPayment) ||
       rental.status === 'PENDING_DELIVERY' ||
       rental.status === 'ACTIVE' ||
       rental.status === 'CLOSED';
-    const companyDriverLineForBreakdown = driverLineRow
-      ? {
-          dailyRate: roundMoney(Number(driverLineRow.dailyRate)),
-          days: driverLineRow.days,
-          subtotal: roundMoney(Number(driverLineRow.subtotal)),
-          registeredBy: driverLineRow.registeredBy ?? null,
-          registeredAt: driverLineRow.registeredAt ? driverLineRow.registeredAt.toISOString() : null,
-        }
-      : !rentalAlreadyFormalized && computedDriverCharge?.configured
-        ? {
-            dailyRate: roundMoney(Number(computedDriverCharge.dailyRate)),
-            days: computedDriverCharge.days,
-            subtotal: roundMoney(Number(computedDriverCharge.total)),
-          }
+    const paymentDriverLine =
+      latestRentPayment && Array.isArray(latestRentPayment.breakdownLines)
+        ? (latestRentPayment.breakdownLines as unknown as RentalChargeBreakdownLine[]).find(
+            (l) => l.concepto === 'SERVICIO_CONDUCTOR' && Number(l.subtotal) > 0,
+          ) ?? null
         : null;
+    const companyDriverLineForBreakdown =
+      driverLineRow && Number(driverLineRow.subtotal) > 0
+        ? {
+            dailyRate: roundMoney(Number(driverLineRow.dailyRate)),
+            days: driverLineRow.days,
+            subtotal: roundMoney(Number(driverLineRow.subtotal)),
+            registeredBy: driverLineRow.registeredBy ?? null,
+            registeredAt: driverLineRow.registeredAt ? driverLineRow.registeredAt.toISOString() : null,
+          }
+        : driverLineRow && computedDriverCharge?.configured && Number(computedDriverCharge.total) > 0
+          ? {
+              dailyRate: roundMoney(Number(computedDriverCharge.dailyRate)),
+              days: computedDriverCharge.days,
+              subtotal: roundMoney(Number(computedDriverCharge.total)),
+              registeredBy: driverLineRow.registeredBy ?? null,
+              registeredAt: driverLineRow.registeredAt ? driverLineRow.registeredAt.toISOString() : null,
+            }
+          : paymentDriverLine
+            ? {
+                dailyRate: roundMoney(Number(paymentDriverLine.dailyRate ?? computedDriverCharge?.dailyRate ?? 0)),
+                days: Number(paymentDriverLine.days ?? computedDriverCharge?.days ?? 1),
+                subtotal: roundMoney(Number(paymentDriverLine.subtotal)),
+                registeredBy: paymentDriverLine.registeredBy ?? null,
+                registeredAt: paymentDriverLine.registeredAt ?? null,
+              }
+            : !rentalAlreadyFormalized && computedDriverCharge?.configured && Number(computedDriverCharge.total) > 0
+              ? {
+                  dailyRate: roundMoney(Number(computedDriverCharge.dailyRate)),
+                  days: computedDriverCharge.days,
+                  subtotal: roundMoney(Number(computedDriverCharge.total)),
+                }
+              : null;
     const reservationCreditAppliedToRent =
       !depositRequired && rental.reservation?.paymentValidatedAt && rental.reservation.paymentAmount != null
         ? Math.min(

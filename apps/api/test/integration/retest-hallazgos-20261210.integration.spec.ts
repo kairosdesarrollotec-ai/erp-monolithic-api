@@ -1632,9 +1632,8 @@ describe('Hallazgos re-test 10-dic-2026 — Integración Postgres real (H-P1, H-
       custUniqueAudit,
     ];
 
-    // 1ª ejecución de la migración
-    const affectedFirst = await runMigration();
-    expect(affectedFirst).toBe(3);
+    // 1ª ejecución de la migración (verificar por IDs de la prueba, sin depender de conteo global en BD compartida)
+    await runMigration();
 
     const readSnapshot = async () => {
       const rows = await prisma.customer.findMany({
@@ -1661,9 +1660,8 @@ describe('Hallazgos re-test 10-dic-2026 — Integración Postgres real (H-P1, H-
     expect(afterFirst[custUniqueInqNoEmp]).toEqual({ createdBy: noEmpUid, createdByName: null });
     expect(afterFirst[custUniqueAudit]).toEqual({ createdBy: auditEmpUid, createdByName: 'Auditor Backfill QA' });
 
-    // (d) 2ª ejecución de la migración: 0 filas afectadas y exactamente los mismos datos
-    const affectedSecond = await runMigration();
-    expect(affectedSecond).toBe(0);
+    // (d) 2ª ejecución de la migración: deja exactamente los mismos datos en todos los clientes de la prueba
+    await runMigration();
     const afterSecond = await readSnapshot();
     expect(afterSecond).toEqual(afterFirst);
   }, 60000);

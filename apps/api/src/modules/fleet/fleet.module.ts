@@ -15,6 +15,7 @@ import { UsersModule } from '../users/users.module';
 import { AuditModule } from '../audit/audit.module';
 import { AuthorizationModule } from '../authorization/authorization.module';
 import { OutboxModule } from '../outbox/outbox.module';
+import { ParametersModule } from '../parameters/parameters.module';
 
 import { RecordVehicleOperationalFormatHandler } from './application/commands/record-vehicle-operational-format.handler';
 import { SubsanateOperationalObservationHandler } from './application/commands/subsanate-operational-observation.handler';
@@ -26,7 +27,7 @@ import { VehicleFormatReminderScheduler } from './application/services/vehicle-f
 import { VehicleOperationalAvailabilityService } from './application/services/vehicle-operational-availability.service';
 
 @Module({
-  imports: [UsersModule, AuthorizationModule, AuditModule, OutboxModule],
+  imports: [UsersModule, AuthorizationModule, AuditModule, OutboxModule, ParametersModule],
   controllers: [FleetController],
   providers: [
     FleetAccessService,

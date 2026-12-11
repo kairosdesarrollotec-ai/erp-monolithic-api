@@ -26,6 +26,9 @@ import { ListPaymentMovementsQueryDto } from './dto/list-payment-movements-query
 import { ListPendingChargesHandler } from '../../application/queries/list-pending-charges.handler';
 import { ListPendingChargesQuery } from '../../application/queries/list-pending-charges.query';
 import { ListPendingChargesQueryDto } from './dto/list-pending-charges-query.dto';
+import { CollectPendingChargeHandler } from '../../application/commands/collect-pending-charge.handler';
+import { CollectPendingChargeCommand } from '../../application/commands/collect-pending-charge.command';
+import { CollectPendingChargeDto } from './dto/collect-pending-charge.dto';
 import { RegisterAdjustmentHandler } from '../../application/commands/register-adjustment.handler';
 import { RegisterAdjustmentCommand } from '../../application/commands/register-adjustment.command';
 import { ApproveRefundHandler } from '../../application/commands/approve-refund.handler';
@@ -57,6 +60,7 @@ export class PaymentsController {
     private readonly getDepositsSummary: GetDepositsSummaryHandler,
     private readonly listPaymentMovements: ListPaymentMovementsHandler,
     private readonly listPendingCharges: ListPendingChargesHandler,
+    private readonly collectPendingCharge: CollectPendingChargeHandler,
     private readonly registerAdjustment: RegisterAdjustmentHandler,
     private readonly approveRefund: ApproveRefundHandler,
     private readonly closeFinancial: CloseFinancialHandler,
@@ -112,7 +116,7 @@ export class PaymentsController {
   }
 
   /**
-   * H-D2 (10-dic-2026): cargos pendientes a cobrar aparte generados en devoluciones sin garantía (PAYMENT.READ_LIST).
+   * H-D2 + C5 Ronda 4 (11-dic-2026): cargos pendientes a cobrar aparte generados en devoluciones (PAYMENT.READ_LIST).
    */
   @Get('pending-charges')
   async pendingCharges(@Req() req: AuthenticatedRequest, @Query() query: ListPendingChargesQueryDto) {
@@ -125,6 +129,34 @@ export class PaymentsController {
       data,
       meta: { total, limit, offset },
     };
+  }
+
+  /**
+   * C5 Ronda 4 (11-dic-2026): registrar cobro de un cargo pendiente (medio, N° operación y voucher obligatorio).
+   * Idempotente y sin permitir cobrar más del monto pendiente. Al cobrar aparece en Pagos recibidos.
+   */
+  @Post('pending-charges/:chargeId/collect')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async collectPendingChargeCommand(
+    @Req() req: AuthenticatedRequest,
+    @Param('chargeId', ParseUUIDPipe) chargeId: string,
+    @Body() dto: CollectPendingChargeDto,
+  ) {
+    return this.collectPendingCharge.execute(
+      new CollectPendingChargeCommand(
+        chargeId,
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        dto.method,
+        dto.voucherDocumentId ?? '',
+        dto.amount,
+        dto.operationNumber,
+        dto.payerName,
+        dto.payerDocumentNumber,
+      ),
+    );
   }
 
   /** PAG-01 — resumen agregado por estado para tarjetas (PAYMENT.READ_LIST). */

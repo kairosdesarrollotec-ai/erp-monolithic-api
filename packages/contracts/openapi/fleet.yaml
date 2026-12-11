@@ -887,6 +887,55 @@ paths:
         '403':
           description: Permiso insuficiente
 
+  /fleet/reservation-deposit-policy:
+    get:
+      operationId: getFleetReservationDepositPolicy
+      summary: Obtener monto de reserva vigente para avisos de Flota (permiso FLEET.READ)
+      description: >
+        C4 Ronda 4 (11-dic-2026): devuelve el monto de reserva vigente del parámetro versionado
+        (ADM-03) para cualquier rol con permiso FLEET.READ, sin exigir MANAGE_PARAMETERS.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Política vigente de monto de reserva
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [amount, currency, version, effectiveFrom]
+                properties:
+                  amount:
+                    type: number
+                    example: 300
+                  currency:
+                    type: string
+                    example: PEN
+                  version:
+                    type: integer
+                    example: 1
+                  effectiveFrom:
+                    type: string
+                    format: date-time
+                    nullable: true
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente
+
 components:
   securitySchemes:
     bearerAuth:
