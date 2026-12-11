@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -39,11 +40,17 @@ import { VehiclePhotoStoragePort } from '../../application/ports/vehicle-photo-s
 
 import { RecordVehicleOperationalFormatHandler } from '../../application/commands/record-vehicle-operational-format.handler';
 import { ListVehicleOperationalRecordsHandler } from '../../application/queries/list-vehicle-operational-records.handler';
+import { ListVehicleRioHandler } from '../../application/queries/list-vehicle-rio.handler';
+import { GetVehicleOperationalRecordDocumentHandler } from '../../application/queries/get-vehicle-operational-record-document.handler';
 import { ListVehicleOperationalRemindersHandler } from '../../application/queries/list-vehicle-operational-reminders.handler';
+import { ListVehicleRioQueryDto } from './dto/list-vehicle-rio-query.dto';
 import { RecordVehicleOperationalFormatDto } from './dto/record-vehicle-operational-format.dto';
 import { SubsanateOperationalObservationDto } from './dto/subsanate-operational-observation.dto';
 import { SubsanateOperationalObservationCommand } from '../../application/commands/subsanate-operational-observation.command';
 import { SubsanateOperationalObservationHandler } from '../../application/commands/subsanate-operational-observation.handler';
+import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
+import { FleetAccessService } from '../../application/services/fleet-access.service';
+import { ReservationDepositPolicyPort } from '../../../parameters/application/ports/reservation-deposit-policy.port';
 
 @Controller('fleet')
 @UseGuards(FirebaseAuthGuard)
@@ -58,8 +65,13 @@ export class FleetController {
     private readonly photoStorage: VehiclePhotoStoragePort,
     private readonly recordVehicleOperationalFormatHandler: RecordVehicleOperationalFormatHandler,
     private readonly listVehicleOperationalRecordsHandler: ListVehicleOperationalRecordsHandler,
+    private readonly listVehicleRioHandler: ListVehicleRioHandler,
+    private readonly getVehicleOperationalRecordDocumentHandler: GetVehicleOperationalRecordDocumentHandler,
     private readonly listVehicleOperationalRemindersHandler: ListVehicleOperationalRemindersHandler,
     private readonly subsanateOperationalObservationHandler: SubsanateOperationalObservationHandler,
+    @Optional() private readonly registeredByAudit?: RegisteredByAuditService,
+    @Optional() private readonly fleetAccess?: FleetAccessService,
+    @Optional() private readonly reservationDepositPolicy?: ReservationDepositPolicyPort,
   ) {}
 
   private async withSignedPhotoUrl(response: VehicleResponse): Promise<VehicleResponse> {
@@ -112,6 +124,7 @@ export class FleetController {
         dto.ratePlus,
         dto.rateLibre,
         dto.fuelPenaltyPerLine,
+        dto.fuelMaxLines,
       ),
     );
 
@@ -138,8 +151,36 @@ export class FleetController {
       ),
     );
 
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: query.companyId,
+          branchId: query.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit
+        ? await this.registeredByAudit.resolveNames(
+            result.items.map((v) => (!v.createdByName ? v.createdBy : null)),
+            query.companyId,
+          )
+        : new Map<string, string>();
+
     const items = await Promise.all(
-      result.items.map((v) => this.withSignedPhotoUrl(toVehicleResponse(v))),
+      result.items.map(async (v) => {
+        const base = await this.withSignedPhotoUrl(toVehicleResponse(v));
+        return {
+          ...base,
+          ...(canViewActors && this.registeredByAudit
+            ? this.registeredByAudit.format({
+                createdBy: v.createdBy,
+                createdByName: v.createdByName,
+                createdAt: v.createdAt,
+                namesMap,
+              })
+            : {}),
+        };
+      }),
     );
 
     return { items, total: result.total };
@@ -154,8 +195,30 @@ export class FleetController {
     const vehicle = await this.getVehicleHandler.execute(
       new GetVehicleQuery(req.firebaseUid!, id, query.companyId, query.branchId),
     );
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: query.companyId,
+          branchId: query.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit && !vehicle.createdByName && vehicle.createdBy
+        ? await this.registeredByAudit.resolveNames([vehicle.createdBy], query.companyId)
+        : new Map<string, string>();
 
-    return this.withSignedPhotoUrl(toVehicleResponse(vehicle));
+    const base = await this.withSignedPhotoUrl(toVehicleResponse(vehicle));
+    return {
+      ...base,
+      ...(canViewActors && this.registeredByAudit
+        ? this.registeredByAudit.format({
+            createdBy: vehicle.createdBy,
+            createdByName: vehicle.createdByName,
+            createdAt: vehicle.createdAt,
+            namesMap,
+          })
+        : {}),
+    };
   }
 
   @Patch('vehicles/:id/status')
@@ -208,6 +271,7 @@ export class FleetController {
         dto.ratePlus,
         dto.rateLibre,
         dto.fuelPenaltyPerLine,
+        dto.fuelMaxLines,
       ),
     );
 
@@ -216,6 +280,7 @@ export class FleetController {
 
   @Post('vehicles/:id/operational-records')
   @HttpCode(HttpStatus.CREATED)
+  @UseInterceptors(IdempotencyInterceptor)
   async recordOperationalFormat(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
@@ -245,6 +310,8 @@ export class FleetController {
     @Query('companyId', ParseUUIDPipe) companyId: string,
     @Query('branchId', ParseUUIDPipe) branchId: string,
     @Query('formatType') formatType?: string,
+    @Query('observationStatus') observationStatus?: string,
+    @Query('severityGrade') severityGrade?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
@@ -254,8 +321,57 @@ export class FleetController {
       branchId,
       vehicleId: id,
       formatType,
+      observationStatus,
+      severityGrade,
       limit: limit ? Number(limit) : undefined,
       offset: offset ? Number(offset) : undefined,
+    });
+  }
+
+  @Get('vehicles/:id/operational-observations')
+  async listOperationalObservations(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+    @Query('branchId', ParseUUIDPipe) branchId: string,
+    @Query('observationStatus') observationStatus?: string,
+    @Query('severityGrade') severityGrade?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.listVehicleOperationalRecordsHandler.execute({
+      firebaseUid: req.firebaseUid!,
+      companyId,
+      branchId,
+      vehicleId: id,
+      formatType: 'FORMATO_05_RIO',
+      observationStatus: observationStatus ?? 'PENDIENTE',
+      severityGrade,
+      limit: limit ? Number(limit) : undefined,
+      offset: offset ? Number(offset) : undefined,
+    });
+  }
+
+  @Get('vehicles/:id/rio')
+  async listVehicleRio(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListVehicleRioQueryDto,
+  ) {
+    return this.listVehicleRioHandler.execute({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+      vehicleId: id,
+      processType: query.processType,
+      processId: query.processId,
+      from: query.from,
+      to: query.to,
+      severityGrade: query.severityGrade,
+      observationStatus: query.observationStatus,
+      limit: query.limit,
+      cursorPerformedAt: query.cursorPerformedAt,
+      cursorId: query.cursorId,
     });
   }
 
@@ -271,6 +387,21 @@ export class FleetController {
       companyId,
       branchId,
       status,
+    });
+  }
+
+  @Get('operational-records/:id/document')
+  async getOperationalRecordDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+    @Query('branchId', ParseUUIDPipe) branchId: string,
+  ) {
+    return this.getVehicleOperationalRecordDocumentHandler.execute({
+      firebaseUid: req.firebaseUid!,
+      companyId,
+      branchId,
+      recordId: id,
     });
   }
 
@@ -292,5 +423,28 @@ export class FleetController {
         dto.actorName,
       ),
     );
+  }
+
+  /**
+   * C4 Ronda 4 (11-dic-2026): expone el monto de reserva vigente del sistema (parámetro versionado ADM-03)
+   * a cualquier rol con permiso FLEET.READ, sin exigir MANAGE_PARAMETERS, para el aviso F-01 en Flota.
+   */
+  @Get('reservation-deposit-policy')
+  async getReservationDepositPolicy(
+    @Req() req: AuthenticatedRequest,
+    @Query('companyId', ParseUUIDPipe) companyId: string,
+    @Query('branchId', ParseUUIDPipe) branchId: string,
+  ): Promise<{ amount: number; currency: string; version: number; effectiveFrom: string | null }> {
+    const { context } = await this.fleetAccess!.authorize(
+      { firebaseUid: req.firebaseUid!, companyId, branchId },
+      'READ',
+    );
+    const current = await this.reservationDepositPolicy!.getCurrent(context.organizationId);
+    return {
+      amount: Number(current.amount),
+      currency: current.currency,
+      version: current.version,
+      effectiveFrom: current.effectiveFrom ? current.effectiveFrom.toISOString() : null,
+    };
   }
 }

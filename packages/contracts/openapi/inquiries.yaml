@@ -1,8 +1,10 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Inquiries API
-  version: 0.9.0
+  version: 0.10.0
   description: >
+    0.10.0 — Ola 2 (T5, 2-dic-2026):
+    - `POST /inquiries/{id}/commands/convert-to-reservation` crea un bloqueo suave temporal sobre el vehículo (30 min presencial, 2 h remoto) y responde 409 `VEHICLE_HELD_BY_DRAFT` (con `heldUntil` y `holdingReservationId`, sin datos personales) si otro borrador mantiene un bloqueo vigente sobre el mismo vehículo y fechas.
     0.9.0 — DEC-R1-FIX-001 (23-oct-2026, R1):
     - 422 PLAN_RATE_NOT_CONFIGURED: si el vehiculo elegido no tiene tarifa configurada para el plan especificado (NORMAL, PLUS o LIBRE).
     0.8.0 — DEC-CON-TROCHA-001 / DEC-CON-PLANS-001 (23-oct-2026, ADITIVO):
@@ -120,6 +122,7 @@ paths:
         - { name: createdFrom, in: query, required: false, schema: { type: string, format: date-time } }
         - { name: createdTo, in: query, required: false, schema: { type: string, format: date-time } }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: createdBy, in: query, required: false, schema: { type: string }, description: 'Filtro por responsable (exige AUDIT.VIEW_ACTORS)' }
         - name: cursorCreatedAt
           in: query
           required: false
@@ -158,6 +161,31 @@ paths:
         '400': { description: 'id, companyId o branchId no son UUID' }
         '403': { description: 'Empresa/sede no autorizada, o ROLE_NOT_ALLOWED' }
         '404': { description: 'Consulta no encontrada en el scope (una consulta de otra sede/empresa tambien responde 404)' }
+    patch:
+      operationId: updateInquiry
+      summary: Edita una consulta activa (SOLO_PRECIO, REGISTRADA, COTIZADA)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/InquiryId' }
+        - { $ref: '#/components/parameters/IfMatch' }
+        - { $ref: '#/components/parameters/IdempotencyKey' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateInquiryRequest' }
+      responses:
+        '200':
+          description: Consulta actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InquiryResponse' }
+        '400': { description: 'DESTINATION_REQUIRED, INVALID_ESTIMATED_DAYS o validación' }
+        '403': { description: 'ROLE_NOT_ALLOWED' }
+        '404': { description: 'INQUIRY_NOT_FOUND, CUSTOMER_NOT_FOUND' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '412': { description: 'INQUIRY_VERSION_CONFLICT' }
+        '422': { description: 'INQUIRY_NOT_TRANSITIONABLE (estados terminales), CUSTOMER_BLOCKED' }
   /inquiries/{id}/commands/quote:
     post:
       operationId: quoteInquiry
@@ -267,6 +295,9 @@ paths:
           description: >
             QUOTATION_EXPIRED (volver a cotizar), INQUIRY_ALREADY_CONVERTED
             (la base ya tiene una reserva para esta consulta),
+            VEHICLE_HELD_BY_DRAFT (otro borrador mantiene un bloqueo temporal vigente
+            sobre el vehículo y fechas; incluye heldUntil y holdingReservationId sin
+            datos personales), VEHICLE_NOT_AVAILABLE (compromiso o reserva pagada/confirmada),
             TRANSACTION_CONFLICT (conflicto concurrente persistente,
             reintentar), IDEMPOTENCY_KEY_REUSED o IDEMPOTENCY_KEY_IN_PROGRESS
           content:
@@ -327,6 +358,25 @@ paths:
         '422': { description: 'INQUIRY_NOT_TRANSITIONABLE (la consulta no esta COTIZADA), INQUIRY_NOT_TOURIST_USE o CUSTOMER_BLOCKED (cliente ROJO)' }
         '428': { description: IF_MATCH_REQUIRED }
         '503': { $ref: '#/components/responses/QuotingNotProductionReady' }
+  /inquiries/{id}/timeline:
+    get:
+      operationId: getInquiryTimeline
+      summary: Línea de tiempo cronológica de acciones sobre la consulta (exige AUDIT.VIEW_ACTORS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/InquiryId' }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Línea de tiempo de la consulta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityTimelineResponse' }
+        '403': { description: 'ROLE_NOT_ALLOWED - exige permiso AUDIT.VIEW_ACTORS' }
+        '404': { description: 'INQUIRY_NOT_FOUND' }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: 'Firebase ID token' }
@@ -451,6 +501,43 @@ components:
             travelStartDate: { type: string, format: date }
             partySize: { type: integer, minimum: 1 }
             isDirtRoad: { type: boolean }
+    UpdateInquiryRequest:
+      allOf:
+        - { $ref: '#/components/schemas/CommandScopeRequest' }
+        - type: object
+          properties:
+            channel: { $ref: '#/components/schemas/InquiryChannel' }
+            customerId: { type: string, format: uuid }
+            touristUse: { type: boolean }
+            destination:
+              type: string
+              minLength: 1
+              maxLength: 200
+              description: No admite null ni cadena vacía (si se omite conserva el valor actual).
+            estimatedDays:
+              type: integer
+              minimum: 1
+              description: Entero positivo; no admite null (si se omite conserva el valor actual).
+            travelStartDate:
+              type: [string, 'null']
+              format: date
+              description: Enviar null explícito borra la fecha; omitir el campo conserva el valor actual.
+            partySize:
+              type: [integer, 'null']
+              minimum: 1
+              description: Enviar null explícito borra el valor; omitir el campo conserva el valor actual.
+            isDirtRoad: { type: boolean }
+            contactName:
+              type: [string, 'null']
+              maxLength: 150
+              description: Enviar null explícito borra el nombre de contacto; omitir conserva el valor actual.
+            contactPhone:
+              type: [string, 'null']
+              maxLength: 40
+              description: Enviar null explícito borra el teléfono de contacto; omitir conserva el valor actual.
+            inquiryDetails:
+              type: [string, 'null']
+              description: Enviar null explícito borra el detalle; omitir conserva el valor actual.
     QuoteRequest:
       allOf:
         - { $ref: '#/components/schemas/CommandScopeRequest' }
@@ -491,7 +578,7 @@ components:
         [id, companyId, branchId, status, channel, touristUse, customerId,
          destination, estimatedDays, isDirtRoad, travelStartDate, partySize,
          dataOrigin, closedReason, contactName, contactPhone, inquiryDetails,
-         quickCompletedAt, version, createdAt]
+         quickCompletedAt, version, createdAt, createdBy, createdByName]
       properties:
         id: { type: string, format: uuid }
         companyId: { type: string, format: uuid }
@@ -515,6 +602,8 @@ components:
         quickCompletedAt: { type: [string, 'null'], format: date-time }
         version: { type: integer }
         createdAt: { type: string, format: date-time }
+        createdBy: { type: string }
+        createdByName: { type: [string, 'null'] }
     InquiryResponse:
       allOf:
         - { $ref: '#/components/schemas/InquirySummaryResponse' }
@@ -524,15 +613,21 @@ components:
             requiredDocuments:
               type: array
               description: >
-                BR-CON-004 / CON-P06. Documentos que se informan al cliente segun su
-                nacionalidad (solo informativo; Consulta no recibe documentos). Vacio
+                BR-CON-004 / CON-P06 / H-X1 (10-dic-2026). Fuente única de documentos y datos requeridos
+                según nacionalidad y tipo de documento (compartida con Paso 1 de Alquiler). Vacío
                 si el cliente no tiene nacionalidad registrada.
               items:
                 type: object
-                required: [code, label]
+                required: [code, label, kind, tipo, requerido]
                 properties:
-                  code: { type: string, enum: [DNI, PASAPORTE_O_CE, LICENCIA_CONDUCIR, RECIBO_AGUA_O_LUZ, CONSTANCIA_HOSPEDAJE, FICHA_RUC, DNI_CONDUCTOR, ADENDA] }
+                  code:
+                    type: string
+                    enum: [DNI, PASAPORTE, CARNE_EXTRANJERIA, PASAPORTE_O_CE, LICENCIA_CONDUCIR, RECIBO_AGUA_LUZ, RECIBO_AGUA_O_LUZ, CONSTANCIA_HOSPEDAJE, FECHA_INGRESO, FICHA_RUC, DNI_CONDUCTOR, ADENDA]
                   label: { type: string }
+                  kind: { type: string, enum: [DOCUMENT, DATA] }
+                  tipo: { type: string, enum: [archivo, dato] }
+                  requerido: { type: boolean }
+                  field: { type: string, nullable: true }
             latestQuotationId:
               type: [string, 'null']
               format: uuid
@@ -582,3 +677,27 @@ components:
         rental:
           description: 'Ver packages/contracts/openapi/rentals.yaml#/components/schemas/RentalResponse (status DRAFT, startAt/expectedEndAt null, inquiryId = id de la consulta)'
           type: object
+    TimelineItemResponse:
+      type: object
+      required: [id, action, rawAction, actorUserId, actorName, occurredAt]
+      properties:
+        id: { type: string }
+        action: { type: string }
+        rawAction: { type: string }
+        actorUserId: { type: [string, 'null'] }
+        actorName: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+        details: { type: [object, 'null'], additionalProperties: true }
+    EntityTimelineResponse:
+      type: object
+      required: [entityType, entityId, total, startedAt, completedAt, durationMinutes, items]
+      properties:
+        entityType: { type: string }
+        entityId: { type: string }
+        total: { type: integer }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        durationMinutes: { type: [integer, 'null'] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineItemResponse' }

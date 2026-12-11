@@ -1,12 +1,29 @@
 import { buildVehicleDataWarnings } from '../../../../common/domain/vehicle-data-warnings';
 import { RentalRecord } from '../../application/ports/rental-repository.port';
-import { GuaranteePaymentResponse, RentalResponse } from './dto/rental.response';
+import {
+  GuaranteePaymentResponse,
+  RentalContractLifecycleStatus,
+  RentalResponse,
+} from './dto/rental.response';
+
+/** T1 (1-dic-2026): estado visible del contrato (borrador / emitido / anulado). */
+export function deriveContractLifecycleStatus(
+  contract: { correlativeNumber?: string | null; isVoided?: boolean } | null | undefined,
+): RentalContractLifecycleStatus {
+  if (!contract) return 'DRAFT';
+  if (contract.isVoided) return 'VOIDED';
+  if (contract.correlativeNumber) return 'ISSUED';
+  return 'DRAFT';
+}
 import { fromCents, toCents } from '../../domain/reservation-credit';
 import { evaluateExtensionRequirements } from '../../domain/extension-requirements';
 import { requiredDocumentsFor, resolveNationality } from '../../domain/required-documents';
 import { requiredGuarantee } from '../../domain/guarantee-requirement';
 
-export function toRentalResponse(record: RentalRecord): RentalResponse {
+export function toRentalResponse(
+  record: RentalRecord,
+  options?: { canViewActors?: boolean },
+): RentalResponse {
   const nationality = resolveNationality(record.customerNationality, record.customerDocumentType);
   return {
     id: record.id,
@@ -30,6 +47,8 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
       code: doc.code,
       label: doc.label,
       kind: doc.kind,
+      tipo: doc.tipo,
+      requerido: doc.requerido,
       field: doc.field,
     })),
     requiredGuarantee: requiredGuarantee(record.vehicleDepositMinimum, record.notaryEvaluation?.result ?? null),
@@ -43,6 +62,7 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
       : null,
     vehiclePassengerCapacity: record.vehiclePassengerCapacity ?? null,
     vehicleFuelPrice: record.vehicleFuelPrice ?? null,
+    fuelMaxLines: record.vehicleFuelMaxLines ?? null,
     vehicleWarnings: buildVehicleDataWarnings({
       passengerCapacity: record.vehiclePassengerCapacity,
       depositMinimum: record.vehicleDepositMinimum,
@@ -56,6 +76,7 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
     alcoholTestResult: record.alcoholTestResult,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
+    createdByName: options?.canViewActors ? (record.createdByName ?? null) : null,
     updatedAt: record.updatedAt.toISOString(),
     updatedBy: record.updatedBy,
     version: record.version,
@@ -82,6 +103,17 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
           pendingApproval:
             (record.notaryEvaluation.result === 'THIRD_PATH_ELIGIBLE' || record.notaryEvaluation.result === 'MANUAL_REVIEW') &&
             !record.notaryEvaluation.approvedBy,
+          identityMode: record.notaryEvaluation.identityMode ?? null,
+          reniecVerified: record.notaryEvaluation.reniecVerified ?? null,
+          reniecVerifiedBy: record.notaryEvaluation.reniecVerifiedBy ?? null,
+          reniecVerifiedAt: record.notaryEvaluation.reniecVerifiedAt
+            ? record.notaryEvaluation.reniecVerifiedAt.toISOString()
+            : null,
+          reniecExceptionReason: record.notaryEvaluation.reniecExceptionReason ?? null,
+          reniecExceptionApprovedBy: record.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+          reniecVerifierName: record.notaryEvaluation.reniecVerifierName ?? null,
+          reniecResult: record.notaryEvaluation.reniecResult ?? null,
+          backgroundCheckReviewed: record.notaryEvaluation.backgroundCheckReviewed ?? null,
         }
       : null,
     contract: record.contract
@@ -97,6 +129,12 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
           fingerprintTaken: record.contract.fingerprintTaken ?? false,
           fingerprintMarkedBy: record.contract.fingerprintMarkedBy ?? null,
           fingerprintMarkedAt: record.contract.fingerprintMarkedAt ? record.contract.fingerprintMarkedAt.toISOString() : null,
+          contractNumber: record.contract.correlativeNumber ?? null,
+          contractStatus: deriveContractLifecycleStatus(record.contract),
+          contractVoidedAt: record.contract.voidedAt ? record.contract.voidedAt.toISOString() : null,
+          contractVoidReason: record.contract.voidReason ?? null,
+          contractPrintCount: record.contract.printCount ?? 0,
+          contractLastPrintedAt: record.contract.printedAt ? record.contract.printedAt.toISOString() : null,
           createdAt: record.contract.createdAt.toISOString(),
         }
       : null,
@@ -131,7 +169,37 @@ export function toRentalResponse(record: RentalRecord): RentalResponse {
     reservationCreditExcess: record.deposit?.reservationCreditExcess ?? record.contract?.reservationCreditExcess ?? '0.00',
     ...(record.reservationCredit !== undefined ? { reservationCredit: record.reservationCredit } : {}),
     ...(record.companyDriverCharge !== undefined ? { companyDriverCharge: record.companyDriverCharge } : {}),
+    ...(record.chargeLines && record.chargeLines.length > 0
+      ? {
+          chargeLines: record.chargeLines.map((l) => ({
+            id: l.id,
+            concepto: l.concept,
+            dailyRate: Number(l.dailyRate),
+            days: l.days,
+            subtotal: Number(l.subtotal),
+            currency: l.currency,
+            registeredBy: l.registeredBy,
+            registeredAt: l.registeredAt.toISOString(),
+            notes: l.notes ?? null,
+          })),
+        }
+      : {}),
+    ...(record.chargeBreakdown !== undefined ? { chargeBreakdown: record.chargeBreakdown } : {}),
+    ...(options?.canViewActors
+      ? {
+          registradoPor: record.createdBy
+            ? { id: record.createdBy, nombre: record.createdByName?.trim() || record.createdBy }
+            : null,
+          registradoEn: record.createdAt.toISOString(),
+        }
+      : {}),
     ...(record.hasExtensionBreach !== undefined ? { hasExtensionBreach: record.hasExtensionBreach } : {}),
+    contractNumber: record.contract?.correlativeNumber ?? null,
+    contractStatus: deriveContractLifecycleStatus(record.contract),
+    contractVoidedAt: record.contract?.voidedAt ? record.contract.voidedAt.toISOString() : null,
+    contractVoidReason: record.contract?.voidReason ?? null,
+    contractPrintCount: record.contract?.printCount ?? 0,
+    contractLastPrintedAt: record.contract?.printedAt ? record.contract.printedAt.toISOString() : null,
     ...(record.extensions
       ? {
           extensions: record.extensions.map((e) => ({

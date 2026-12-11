@@ -48,6 +48,22 @@ describe('CompleteDeliveryHandler', () => {
     updatedAt: new Date(),
     updatedBy: 'uid-user',
     version: 4,
+    contract: {
+      id: 'cont-1',
+      rentalId: 'rent-1',
+      templateId: 'tpl-1',
+      documentRef: 'CONTRATO-rent-1',
+      status: 'SIGNED',
+      signedAt: new Date(),
+      correlativeNumber: 'LIMA-000001',
+      sequenceNumber: 1,
+      printCount: 1,
+      isVoided: false,
+      voidReason: null,
+      voidedBy: null,
+      voidedAt: null,
+      createdAt: new Date(),
+    },
   };
 
   const fakeTx = {} as any;
@@ -331,7 +347,7 @@ describe('CompleteDeliveryHandler', () => {
       ({
         ...fakeRental,
         companyDriverDailyRate: rate,
-        contract: { id: 'c', rentalId: 'rent-1', templateId: null, documentRef: 'd', status: 'SIGNED', signedAt: null, contractVariant: 'NATURAL_WITH_DRIVER', createdAt: new Date() },
+        contract: { id: 'c', rentalId: 'rent-1', templateId: null, documentRef: 'd', status: 'SIGNED', signedAt: null, contractVariant: 'NATURAL_WITH_DRIVER', correlativeNumber: 'LIMA-000001', sequenceNumber: 1, isVoided: false, createdAt: new Date() },
       }) as unknown as RentalRecord;
     const run = (deps: ReturnType<typeof buildDeps>) =>
       new CompleteDeliveryHandler(
@@ -366,7 +382,7 @@ describe('CompleteDeliveryHandler', () => {
       const deps = buildDeps();
       deps.rentals.findById.mockResolvedValue({
         ...fakeRental,
-        contract: { id: 'c', rentalId: 'rent-1', templateId: null, documentRef: 'd', status: 'SIGNED', signedAt: null, contractVariant: 'NATURAL_NO_DRIVER', createdAt: new Date() },
+        contract: { id: 'c', rentalId: 'rent-1', templateId: null, documentRef: 'd', status: 'SIGNED', signedAt: null, contractVariant: 'NATURAL_NO_DRIVER', correlativeNumber: 'LIMA-000001', sequenceNumber: 1, isVoided: false, createdAt: new Date() },
       } as unknown as RentalRecord);
       await expect(run(deps)).resolves.toMatchObject({ status: 'ACTIVE' });
     });
@@ -407,6 +423,193 @@ describe('CompleteDeliveryHandler', () => {
       deps.rentals.findById.mockResolvedValue({ ...fakeRental, expectedEndAt: null });
       await expect(run(deps)).rejects.toThrow(ExpectedEndDateRequiredError);
       expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
+    });
+
+    it('TAREA 4: con garantia requerida y sin pago registrado -> rechaza con 422 GUARANTEE_PAYMENT_REQUIRED', async () => {
+      const deps = buildDeps();
+      deps.rentals.findById.mockResolvedValue({
+        ...fakeRental,
+        contract: { id: 'c1', rentalId: 'rent-1', templateId: null, documentRef: 'doc', status: 'SIGNED', signedAt: new Date(), depositRequired: true, createdAt: new Date() },
+        deposit: { id: 'd1', rentalId: 'rent-1', originalAmount: '500.00', currency: 'PEN', status: 'HELD', reservationCreditAmount: '0.00', payment: null, createdAt: new Date() },
+      });
+      await expect(run(deps)).rejects.toMatchObject({
+        response: { code: 'GUARANTEE_PAYMENT_REQUIRED' },
+        status: 422,
+      });
+      expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
+    });
+
+    it('TAREA 4: con garantia pagada y pago de alquiler pendiente -> entrega con exito (el pago de alquiler no bloquea)', async () => {
+      const deps = buildDeps();
+      deps.rentals.findById.mockResolvedValue({
+        ...fakeRental,
+        contract: {
+          ...fakeRental.contract!,
+          depositRequired: true,
+        },
+        deposit: {
+          id: 'd1',
+          rentalId: 'rent-1',
+          originalAmount: '500.00',
+          currency: 'PEN',
+          status: 'HELD',
+          reservationCreditAmount: '0.00',
+          payment: { amount: '500.00', method: 'EFECTIVO', operationNumber: '123', payerName: 'Juan', payerDocumentNumber: null, payerIsExternalAgent: false, externalAgentVerifiedBy: null, voucherDocumentId: null, registeredBy: 'u' },
+          createdAt: new Date(),
+        },
+        payments: [], // Sin pago de alquiler
+      });
+      const res = await run(deps);
+      expect(res.status).toBe('ACTIVE');
+      expect(deps.rentals.completeDelivery).toHaveBeenCalled();
+    });
+
+    it('A1: contrato con número anulado (isVoided=true) -> rechaza confirmar entrega con 422 CONTRACT_NUMBER_REQUIRED', async () => {
+      const deps = buildDeps();
+      deps.rentals.findById.mockResolvedValue({
+        ...fakeRental,
+        contract: {
+          ...fakeRental.contract!,
+          correlativeNumber: 'LIMA-000001',
+          sequenceNumber: 1,
+          isVoided: true,
+          voidReason: 'Hoja dañada QA',
+          voidedBy: 'uid-qa',
+          voidedAt: new Date(),
+        },
+      });
+      await expect(run(deps)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'CONTRACT_NUMBER_REQUIRED' }),
+        status: 422,
+      });
+      expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
+    });
+
+    it('A1: contrato sin correlativo asignado -> rechaza confirmar entrega con 422 CONTRACT_NUMBER_REQUIRED', async () => {
+      const deps = buildDeps();
+      deps.rentals.findById.mockResolvedValue({
+        ...fakeRental,
+        contract: {
+          ...fakeRental.contract!,
+          correlativeNumber: null,
+          sequenceNumber: null,
+          isVoided: false,
+        },
+      });
+      await expect(run(deps)).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'CONTRACT_NUMBER_REQUIRED', retryable: false }),
+        status: 422,
+      });
+      expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        label: 'persona natural con notaría',
+        variant: 'NATURAL_NO_DRIVER',
+        depositRequired: true,
+        companyDriverDailyRate: null,
+        reservationId: null,
+        identityMode: 'NOTARY',
+      },
+      {
+        label: 'persona jurídica sin notaría (RENIEC)',
+        variant: 'LEGAL_NO_DRIVER',
+        depositRequired: true,
+        companyDriverDailyRate: null,
+        reservationId: null,
+        identityMode: 'RENIEC',
+      },
+      {
+        label: 'conductor de la empresa (sin garantía)',
+        variant: 'NATURAL_WITH_COMPANY_DRIVER',
+        depositRequired: false,
+        companyDriverDailyRate: '120.00',
+        reservationId: null,
+        identityMode: 'NOTARY',
+      },
+      {
+        label: 'alquiler originado desde reserva',
+        variant: 'NATURAL_NO_DRIVER',
+        depositRequired: true,
+        companyDriverDailyRate: null,
+        reservationId: 'res-qa-r3',
+        identityMode: 'RENIEC',
+      },
+    ])('R3: modo "$label" exige correlativo vigente y completa entrega sin quedar atrapado', async (mode) => {
+      const baseModeRental = {
+        ...fakeRental,
+        reservationId: mode.reservationId,
+        companyDriverDailyRate: mode.companyDriverDailyRate,
+        notaryEvaluation: {
+          id: 'not-r3',
+          policyVersion: 1,
+          result: mode.identityMode === 'NOTARY' ? 'REQUIRED' : 'EXEMPT',
+          reason: 'Evaluación QA',
+          evaluatedAt: new Date(),
+          approvedBy: null,
+          justification: null,
+          identityMode: mode.identityMode as 'NOTARY' | 'RENIEC',
+        },
+        deposit: mode.depositRequired
+          ? {
+              id: 'dep-r3',
+              rentalId: 'rent-1',
+              originalAmount: '500.00',
+              currency: 'PEN',
+              status: 'HELD',
+              reservationCreditAmount: mode.reservationId ? '500.00' : '0.00',
+              payment: mode.reservationId
+                ? null
+                : {
+                    amount: '500.00',
+                    method: 'EFECTIVO',
+                    operationNumber: 'OP-QA-R3',
+                    payerName: 'Cliente QA',
+                    payerDocumentNumber: null,
+                    payerIsExternalAgent: false,
+                    externalAgentVerifiedBy: null,
+                    voucherDocumentId: null,
+                    registeredBy: 'uid-1',
+                  },
+              createdAt: new Date(),
+            }
+          : null,
+      };
+
+      // Sin correlativo -> 422 CONTRACT_NUMBER_REQUIRED (retryable: false)
+      const depsBlocked = buildDeps();
+      depsBlocked.rentals.findById.mockResolvedValue({
+        ...baseModeRental,
+        contract: {
+          ...fakeRental.contract!,
+          contractVariant: mode.variant,
+          depositRequired: mode.depositRequired,
+          correlativeNumber: null,
+          sequenceNumber: null,
+          isVoided: false,
+        },
+      });
+      await expect(run(depsBlocked)).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CONTRACT_NUMBER_REQUIRED', retryable: false }),
+      });
+
+      // Con correlativo vigente -> completa entrega correctamente (ACTIVE)
+      const depsAllowed = buildDeps();
+      depsAllowed.rentals.findById.mockResolvedValue({
+        ...baseModeRental,
+        contract: {
+          ...fakeRental.contract!,
+          contractVariant: mode.variant,
+          depositRequired: mode.depositRequired,
+          correlativeNumber: 'LIMA-000010',
+          sequenceNumber: 10,
+          isVoided: false,
+        },
+      });
+      const delivered = await run(depsAllowed);
+      expect(delivered.status).toBe('ACTIVE');
     });
   });
 });

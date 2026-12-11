@@ -21,12 +21,16 @@ import {
   ReportExtensionBreachInput,
   RentalInquiryRecord,
   CancelRentalInput,
+  CompanyBankAccountRecord,
+  UpsertRentalChargeLineInput,
+  RentalChargeLineRecord,
 } from '../../application/ports/rental-repository.port';
 import { RentalStatus } from '../../domain/rental-status';
 import type { ReservationCreditSource } from '../../domain/reservation-credit';
 import { RentalVersionConflictError } from '../../domain/rental-errors';
 import {
   toRentalRecord,
+  toRentalChargeLineRecord,
   RentalWithRelations,
 } from './rental-persistence.mapper';
 import { PrismaRentalExtensionPersistence } from './prisma-rental-extension.persistence';
@@ -48,6 +52,8 @@ const RENTAL_RELATIONS_INCLUDE = {
   notaryEvaluation: true,
   contract: true,
   deposit: true,
+  payments: true,
+  chargeLines: true,
 } as const;
 
 @Injectable()
@@ -74,6 +80,7 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
           reservationId: input.reservationId,
           inquiryId: input.inquiryId,
           createdBy: input.createdBy,
+          createdByName: input.createdByName,
           updatedBy: input.createdBy,
           parties: {
             create: {
@@ -147,6 +154,10 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
     status: string;
     depositMinimum?: number | null;
     thirdPathEligible?: boolean;
+    dailyRate?: number | null;
+    rateNormal?: number | null;
+    ratePlus?: number | null;
+    rateLibre?: number | null;
   } | null> {
     const client = tx ?? this.prisma;
     const row = await client.vehicle.findUnique({
@@ -162,10 +173,21 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
         status: true,
         depositMinimum: true,
         thirdPathEligible: true,
+        dailyRate: true,
+        rateNormal: true,
+        ratePlus: true,
+        rateLibre: true,
       },
     });
     if (!row) return null;
-    return { ...row, depositMinimum: row.depositMinimum != null ? Number(row.depositMinimum) : null };
+    return {
+      ...row,
+      depositMinimum: row.depositMinimum != null ? Number(row.depositMinimum) : null,
+      dailyRate: row.dailyRate != null ? Number(row.dailyRate) : null,
+      rateNormal: row.rateNormal != null ? Number(row.rateNormal) : null,
+      ratePlus: row.ratePlus != null ? Number(row.ratePlus) : null,
+      rateLibre: row.rateLibre != null ? Number(row.rateLibre) : null,
+    };
   }
 
   async findInquiryForRental(id: string, organizationId: string, tx?: Prisma.TransactionClient): Promise<RentalInquiryRecord | null> {
@@ -277,10 +299,15 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
     reservationId: string,
     rentalId: string,
     tx: Prisma.TransactionClient,
+    realDates?: { startsAt: Date; endsAt: Date },
   ): Promise<number> {
     const result = await tx.vehicleCommitment.updateMany({
       where: { sourceType: 'RESERVATION', sourceId: reservationId, status: { in: ['ACTIVE', 'CONSOLIDATED'] } },
-      data: { sourceType: 'RENTAL', sourceId: rentalId },
+      data: {
+        sourceType: 'RENTAL',
+        sourceId: rentalId,
+        ...(realDates ? { startsAt: realDates.startsAt, endsAt: realDates.endsAt } : {}),
+      },
     });
     return result.count;
   }
@@ -444,6 +471,7 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
       operatingCompanyId: filter.operatingCompanyId,
       branchId: filter.branchId,
       ...(filter.status ? { status: filter.status } : {}),
+      ...(filter.createdBy ? { createdBy: filter.createdBy } : {}),
       ...(filter.cursor
         ? {
             OR: [
@@ -567,10 +595,41 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
       input.expectedVersion,
       {
         status: 'PENDING_DELIVERY',
+        ...(input.companyDriverDailyRate ? { companyDriverDailyRate: input.companyDriverDailyRate } : {}),
         updatedBy: input.updatedBy,
       },
       tx,
     );
+  }
+
+  async upsertChargeLine(
+    input: UpsertRentalChargeLineInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<RentalChargeLineRecord> {
+    const client = tx ?? this.prisma;
+    const row = await client.rentalChargeLine.upsert({
+      where: { rentalId_concept: { rentalId: input.rentalId, concept: input.concept } },
+      create: {
+        rentalId: input.rentalId,
+        concept: input.concept,
+        dailyRate: new Prisma.Decimal(input.dailyRate),
+        days: input.days,
+        subtotal: new Prisma.Decimal(input.subtotal),
+        currency: input.currency ?? 'PEN',
+        registeredBy: input.registeredBy,
+        updatedBy: input.registeredBy,
+        notes: input.notes ?? null,
+      },
+      update: {
+        dailyRate: new Prisma.Decimal(input.dailyRate),
+        days: input.days,
+        subtotal: new Prisma.Decimal(input.subtotal),
+        currency: input.currency ?? 'PEN',
+        updatedBy: input.registeredBy,
+        notes: input.notes ?? null,
+      },
+    });
+    return toRentalChargeLineRecord(row);
   }
 
   async completeDelivery(
@@ -731,5 +790,58 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
     });
 
     return toRentalRecord(updated as RentalWithRelations);
+  }
+
+  async listCompanyBankAccounts(
+    companyId: string,
+    organizationId?: string,
+  ): Promise<CompanyBankAccountRecord[]> {
+    const where: Prisma.CompanyBankAccountWhereInput = {
+      operatingCompanyId: companyId,
+      active: true,
+    };
+    if (organizationId) {
+      where.organizationId = organizationId;
+    }
+    const rows = await this.prisma.companyBankAccount.findMany({
+      where,
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      organizationId: r.organizationId,
+      operatingCompanyId: r.operatingCompanyId,
+      bankName: r.bankName,
+      accountNumber: r.accountNumber,
+      cci: r.cci,
+      currency: r.currency,
+      alias: r.alias,
+      active: r.active,
+      createdAt: r.createdAt,
+    }));
+  }
+
+  async findCompanyBankAccountById(
+    id: string,
+    companyId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<CompanyBankAccountRecord | null> {
+    const client = tx ?? this.prisma;
+    const row = await client.companyBankAccount.findFirst({
+      where: { id, operatingCompanyId: companyId },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      organizationId: row.organizationId,
+      operatingCompanyId: row.operatingCompanyId,
+      bankName: row.bankName,
+      accountNumber: row.accountNumber,
+      cci: row.cci,
+      currency: row.currency,
+      alias: row.alias,
+      active: row.active,
+      createdAt: row.createdAt,
+    };
   }
 }

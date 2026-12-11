@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
-import { findFirstVehicleConflict } from '../../../../common/persistence/vehicle-overlap';
+import { findFirstVehicleConflict, type VehicleConflict } from '../../../../common/persistence/vehicle-overlap';
+import { computeInitialHoldExpiry, resolveHoldChannel } from '../../domain/reservation-hold';
 import { ReservationRecord, ReservationScope } from '../../application/ports/reservation-repository.port';
 import {
   AcceptSaleInput,
@@ -56,9 +57,8 @@ export class PrismaReservationSaleResolutionRepository implements ReservationSal
     to: Date,
     excludeReservationId: string,
     tx?: Prisma.TransactionClient,
-  ): Promise<{ from: Date; to: Date } | null> {
-    const conflict = await findFirstVehicleConflict(tx ?? this.prisma, vehicleId, from, to, { excludeReservationId });
-    return conflict ? { from: conflict.from, to: conflict.to } : null;
+  ): Promise<VehicleConflict | null> {
+    return findFirstVehicleConflict(tx ?? this.prisma, vehicleId, from, to, { excludeReservationId });
   }
 
   async findLatestByReservationId(
@@ -120,6 +120,9 @@ export class PrismaReservationSaleResolutionRepository implements ReservationSal
     if (result.count !== 1) throw new ReservationVersionConflictError();
 
     await this.releaseCommitment(input.id, tx);
+    if (tx.reservationVehicleHold) {
+      await tx.reservationVehicleHold.deleteMany({ where: { reservationId: input.id } });
+    }
     const refundStatus: SaleRefundStatus = 'PENDING_TRANSFER';
     await this.closeResolution(open.id, tx, {
       customerDecision: 'REJECTED',
@@ -153,6 +156,9 @@ export class PrismaReservationSaleResolutionRepository implements ReservationSal
     if (result.count !== 1) throw new ReservationVersionConflictError();
 
     await this.releaseCommitment(input.id, tx);
+    if (tx.reservationVehicleHold) {
+      await tx.reservationVehicleHold.deleteMany({ where: { reservationId: input.id } });
+    }
     await this.closeResolution(open.id, tx, {
       customerDecision: 'ACCEPTED',
       alternativeVehicleId: input.alternativeVehicleId,
@@ -163,11 +169,72 @@ export class PrismaReservationSaleResolutionRepository implements ReservationSal
   }
 
   async changeVehicle(input: ChangeVehicleInput, tx: Prisma.TransactionClient): Promise<ReservationRecord> {
+    if (typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
+      await tx.$executeRaw`SELECT id FROM "vehicles" WHERE id = ${input.vehicleId} FOR UPDATE`;
+    }
     const result = await tx.reservation.updateMany({
       where: { ...scopeWhere(input.id, input), version: input.expectedVersion, status: 'DRAFT' },
       data: { vehicleId: input.vehicleId, documentsCompletedAt: null, version: { increment: 1 } },
     });
     if (result.count !== 1) throw new ReservationVersionConflictError();
+
+    // T5: cambiar de vehiculo en borrador libera el bloqueo anterior y crea uno nuevo sobre el vehiculo elegido
+    // (si la reserva aun no tiene pago registrado; con pago registrado se comporta como hoy).
+    if (tx.reservationVehicleHold) {
+      const updatedRow = await tx.reservation.findFirstOrThrow({
+        where: scopeWhere(input.id, input),
+        select: {
+          id: true,
+          organizationId: true,
+          operatingCompanyId: true,
+          vehicleId: true,
+          startAt: true,
+          endAt: true,
+          channelMode: true,
+          canComeToOffice: true,
+          customerLocation: true,
+          paymentValidatedAt: true,
+        },
+      });
+      await tx.reservationVehicleHold.deleteMany({ where: { reservationId: input.id } });
+      if (updatedRow.paymentValidatedAt === null && updatedRow.vehicleId && updatedRow.startAt && updatedRow.endAt) {
+        const now = new Date();
+        await tx.reservationVehicleHold.deleteMany({
+          where: {
+            vehicleId: updatedRow.vehicleId,
+            startsAt: { lt: updatedRow.endAt },
+            endsAt: { gt: updatedRow.startAt },
+            expiresAt: { lte: now },
+          },
+        });
+        const holdChannel = resolveHoldChannel({
+          channelMode: updatedRow.channelMode,
+          canComeToOffice: updatedRow.canComeToOffice,
+          customerLocation: updatedRow.customerLocation,
+        });
+        const expiresAt = computeInitialHoldExpiry(holdChannel, now);
+        await tx.reservationVehicleHold.create({
+          data: {
+            organizationId: updatedRow.organizationId,
+            operatingCompanyId: updatedRow.operatingCompanyId,
+            reservationId: updatedRow.id,
+            vehicleId: updatedRow.vehicleId,
+            startsAt: updatedRow.startAt,
+            endsAt: updatedRow.endAt,
+            channel: holdChannel,
+            expiresAt,
+            createdAt: now,
+          },
+        });
+        if (typeof tx.reservation?.updateMany === 'function') {
+          await tx.reservation.updateMany({
+            where: { id: updatedRow.id, holdExpiredAt: { not: null } },
+            data: { holdExpiredAt: null },
+          });
+        }
+      }
+    }
+
     return this.reload(input.id, input, tx);
   }
 

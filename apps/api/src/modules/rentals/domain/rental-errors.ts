@@ -330,6 +330,50 @@ export class AlcoholTestPhotoRequiredError extends DomainUnprocessableError {
   }
 }
 
+/** T3 (27-nov-2026): video del alcoholímetro obligatorio en paso 2. */
+export class AlcoholTestVideoRequiredError extends DomainUnprocessableError {
+  readonly code = 'ALCOHOL_TEST_VIDEO_REQUIRED';
+
+  constructor() {
+    super(
+      'El video de la prueba de alcolímetro es obligatorio (video/mp4 o video/webm en zona ALCOHOL_TEST). Súbalo antes de registrar el resultado.',
+    );
+  }
+}
+
+/** T3 (27-nov-2026): adjunto de consulta al MTC obligatorio en paso 2. */
+export class MtcAttachmentRequiredError extends DomainUnprocessableError {
+  readonly code = 'MTC_ATTACHMENT_REQUIRED';
+
+  constructor() {
+    super(
+      'El adjunto de la consulta al MTC (captura o PDF) es obligatorio para completar el paso 2.',
+    );
+  }
+}
+
+/** T2/T3 (1-dic-2026): hoja del biométrico entregada por notaría obligatoria en paso 3 (modalidad NOTARY). */
+export class BiometricSheetRequiredError extends DomainUnprocessableError {
+  readonly code = 'BIOMETRIC_SHEET_REQUIRED';
+
+  constructor() {
+    super(
+      'La hoja del biométrico de notaría (zona BIOMETRIC_SHEET, PDF o imagen) es obligatoria para evaluar con notaría.',
+    );
+  }
+}
+
+/** T2/T3 (1-dic-2026): constancia de verificación RENIEC obligatoria en paso 3 (modalidad RENIEC, con o sin excepción). */
+export class ReniecRecordRequiredError extends DomainUnprocessableError {
+  readonly code = 'RENIEC_RECORD_REQUIRED';
+
+  constructor() {
+    super(
+      'La constancia de verificación RENIEC (zona RENIEC_RECORD, PDF o imagen) es obligatoria para evaluar sin notaría.',
+    );
+  }
+}
+
 /** DEC-ALQ-DRIVERRATE-002 (Respuestas 2026-10-20 #2): sin tarifa digitada no termina el proceso de alquiler. */
 export class CompanyDriverRateRequiredError extends DomainUnprocessableError {
   readonly code = 'COMPANY_DRIVER_RATE_REQUIRED';
@@ -431,6 +475,15 @@ export class GuaranteePaymentProofRequiredError extends DomainUnprocessableError
   }
 }
 
+/** Pago de alquiler: el sistema solo guarda el pago y exige el voucher subido (la cuenta destino la decide el negocio). */
+export class RentPaymentProofRequiredError extends DomainUnprocessableError {
+  readonly code = 'PAYMENT_PROOF_REQUIRED';
+
+  constructor(missing: string[]) {
+    super(`Falta el comprobante del pago del alquiler: ${missing.join(', ')}.`, { missing });
+  }
+}
+
 /** BR-ALQ-011: pagos hechos por un agente externo requieren verificacion adicional. */
 export class ExternalAgentVerificationRequiredError extends DomainUnprocessableError {
   readonly code = 'EXTERNAL_AGENT_VERIFICATION_REQUIRED';
@@ -450,14 +503,37 @@ export class GuaranteeVoucherNotFoundError extends DomainUnprocessableError {
   }
 }
 
-/** BR-CON-004: documentos requeridos segun nacionalidad no validados. Incluye el set requerido y los faltantes. */
+/** BR-CON-004 / H-X1: documentos o datos requeridos segun nacionalidad no validados. Distingue archivo vs dato de ficha. */
 export class RentalDocumentsIncompleteError extends DomainUnprocessableError {
   readonly code = 'DOCUMENTS_INCOMPLETE';
 
-  constructor(missing: string[], required: string[]) {
-    super(`Falta validar los siguientes documentos requeridos (BR-CON-004): ${missing.join(', ')}`, {
+  constructor(
+    missing: string[],
+    required: string[],
+    options?: { missingFiles?: string[]; missingData?: string[] },
+  ) {
+    const missingFiles = options?.missingFiles;
+    const missingData = options?.missingData;
+    let message: string;
+    if (missingFiles !== undefined || missingData !== undefined) {
+      const files = missingFiles ?? [];
+      const data = missingData ?? [];
+      const parts: string[] = [];
+      if (files.length > 0) {
+        parts.push(`Faltan documentos requeridos: ${files.join(', ')}.`);
+      }
+      if (data.length > 0) {
+        parts.push('Falta la fecha de ingreso al país en la ficha del cliente.');
+      }
+      message = parts.join(' ');
+    } else {
+      message = `Faltan documentos requeridos: ${missing.join(', ')}.`;
+    }
+    super(message, {
       missingDocuments: missing,
       requiredDocuments: required,
+      ...(missingFiles ? { missingFiles } : {}),
+      ...(missingData ? { missingData } : {}),
     });
   }
 }
@@ -488,6 +564,24 @@ export class NotaryEvaluationRequiredError extends DomainUnprocessableError {
 
   constructor() {
     super('Primero se debe evaluar la notaria (evaluate-notary): no hay evaluacion notarial que aprobar.');
+  }
+}
+
+/** H-F1 (10-dic-2026): formalizar sin haber evaluado la notaría responde 409 NOTARY_EVALUATION_REQUIRED con mensaje accionable. */
+export class FormalizeRequiresNotaryEvaluationError extends DomainConflictError {
+  readonly code = 'NOTARY_EVALUATION_REQUIRED';
+
+  constructor() {
+    super('Antes de formalizar evalúa la notaría (verificación biométrica favorable).');
+  }
+}
+
+/** H-F1 (10-dic-2026): subir evidencia de entrega (etapa 4) mientras el alquiler está en etapa 3. */
+export class DeliveryEvidenceNotAllowedInStage3Error extends DomainConflictError {
+  readonly code = 'RENTAL_STATE_CONFLICT';
+
+  constructor() {
+    super('La evidencia de entrega se sube en la etapa 4, después de formalizar el contrato.');
   }
 }
 
@@ -533,8 +627,25 @@ export class IdentityVerificationRequiredError extends DomainUnprocessableError 
 /** BR-INS-002/003: el checklist tiene exactamente 3 videos independientes (interior, exterior, instrucciones); no se admite un cuarto. */
 export const MAX_EVIDENCE_VIDEOS = 3;
 
+export const MAX_EVIDENCE_PHOTOS = 35;
+
+export class ChecklistPhotoLimitExceededError extends DomainUnprocessableError {
+  readonly code = 'CHECKLIST_PHOTO_LIMIT_EXCEEDED';
+
+  constructor(max: number = MAX_EVIDENCE_PHOTOS, currentCount: number = max) {
+    super(
+      `El checklist ya tiene ${currentCount} fotos registradas (máximo permitido: ${max}). Las zonas de documentos y controles (ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER) no cuentan para este tope. Elimina una foto del checklist antes de subir otra.`,
+      {
+        currentCount,
+        max,
+        violations: [{ field: 'evidence', rule: 'BR-INS-002/003', currentCount, max }],
+      },
+    );
+  }
+}
+
 export class EvidenceVideoLimitReachedError extends DomainUnprocessableError {
-  readonly code = 'EVIDENCE_VIDEO_LIMIT_REACHED';
+  readonly code = 'CHECKLIST_VIDEO_LIMIT_EXCEEDED';
 
   constructor(max: number = MAX_EVIDENCE_VIDEOS) {
     super(
@@ -543,3 +654,49 @@ export class EvidenceVideoLimitReachedError extends DomainUnprocessableError {
     );
   }
 }
+
+export const ChecklistVideoLimitExceededError = EvidenceVideoLimitReachedError;
+
+export class EvidenceVideoTooShortError extends DomainUnprocessableError {
+  readonly code = 'EVIDENCE_VIDEO_TOO_SHORT';
+
+  constructor(durationSeconds: number, minSeconds: number) {
+    super(
+      `El video del checklist debe durar al menos ${minSeconds} segundos (5 minutos); se recibió ${durationSeconds} s.`,
+      { durationSeconds, minSeconds },
+    );
+  }
+}
+
+export class InvalidRentAmountError extends DomainUnprocessableError {
+  readonly code = 'INVALID_RENT_AMOUNT';
+
+  constructor(provided: string, required: string) {
+    super(`El monto de alquiler a pagar (${provided}) no puede ser menor al monto exigido (${required}).`);
+  }
+}
+
+export class RentPaymentRequiredError extends DomainUnprocessableError {
+  readonly code = 'RENT_PAYMENT_REQUIRED';
+
+  constructor() {
+    super('El pago del alquiler es obligatorio para formalizar el contrato.');
+  }
+}
+
+export class RentalAlreadyActiveError extends DomainUnprocessableError {
+  readonly code = 'RENTAL_ALREADY_ACTIVE';
+
+  constructor() {
+    super('No se puede modificar ni reabrir un alquiler que ya se encuentra activo.');
+  }
+}
+
+export class ReopenReasonRequiredError extends DomainBadRequestError {
+  readonly code = 'REASON_REQUIRED';
+
+  constructor() {
+    super('Debe ingresar un motivo de reapertura de al menos 5 caracteres.');
+  }
+}
+

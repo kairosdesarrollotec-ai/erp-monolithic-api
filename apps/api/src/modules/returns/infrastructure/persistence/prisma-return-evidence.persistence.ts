@@ -1,4 +1,4 @@
-import { RETURN_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../domain/return-evidence-requirements';
+import { CHECKLIST_EXCLUDED_ZONES } from '../../../../common/domain/checklist-evidence';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
@@ -8,6 +8,10 @@ import {
   ReturnEvidenceRecord,
   ReturnScope,
 } from '../../application/ports/return-repository.port';
+import {
+  ReturnChecklistPhotoLimitExceededError,
+  ReturnVideoLimitReachedError,
+} from '../../domain/return-errors';
 import { toReturnEvidenceRecord } from './return-persistence.mapper';
 
 function evidenceScopeWhere(returnId: string, scope: ReturnScope): Prisma.ReturnEvidenceWhereInput {
@@ -33,10 +37,35 @@ export class PrismaReturnEvidencePersistence {
         type: input.type,
         zone: input.zone,
         objectUrl: input.objectUrl,
+        durationSeconds: input.durationSeconds ?? null,
         uploadedBy: input.uploadedBy,
       },
     });
     return toReturnEvidenceRecord(row);
+  }
+
+  async addWithinChecklistLimits(
+    input: AddEvidenceInput,
+    scope: ReturnScope,
+    limits: { maxPhotos: number; maxVideos: number; enforceLimits: boolean },
+  ): Promise<ReturnEvidenceRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM "returns" WHERE id = ${input.returnId} FOR UPDATE`;
+      const existing = await this.findByObjectUrl(input.returnId, input.objectUrl, scope, tx);
+      if (existing) {
+        return existing;
+      }
+      if (limits.enforceLimits) {
+        const counts = await this.countByType(input.returnId, scope, tx);
+        if (input.type === 'PHOTO' && counts.photos >= limits.maxPhotos) {
+          throw new ReturnChecklistPhotoLimitExceededError(limits.maxPhotos, counts.photos);
+        }
+        if (input.type === 'VIDEO' && counts.videos >= limits.maxVideos) {
+          throw new ReturnVideoLimitReachedError(limits.maxVideos);
+        }
+      }
+      return this.add(input, tx);
+    });
   }
 
   async findByObjectUrl(
@@ -75,12 +104,15 @@ export class PrismaReturnEvidencePersistence {
     tx?: Prisma.TransactionClient,
   ): Promise<ReturnEvidenceCounts> {
     const client = tx ?? this.prisma;
+    const excluded = Array.from(CHECKLIST_EXCLUDED_ZONES);
     const [photos, videos] = await Promise.all([
-      // BR-DEV-009 (decisión 28-oct #3): la foto del alcoholímetro es aparte, no cuenta dentro de las 35 de las zonas.
+      // API-1 / A1: zonas fuera del checklist (ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER) no cuentan en el tope de 35 fotos ni 3 videos.
       client.returnEvidence.count({
-        where: { ...evidenceScopeWhere(returnId, scope), type: 'PHOTO', zone: { not: RETURN_ALCOHOL_TEST_EVIDENCE_ZONE } },
+        where: { ...evidenceScopeWhere(returnId, scope), type: 'PHOTO', zone: { notIn: excluded } },
       }),
-      client.returnEvidence.count({ where: { ...evidenceScopeWhere(returnId, scope), type: 'VIDEO' } }),
+      client.returnEvidence.count({
+        where: { ...evidenceScopeWhere(returnId, scope), type: 'VIDEO', zone: { notIn: excluded } },
+      }),
     ]);
     return { photos, videos };
   }

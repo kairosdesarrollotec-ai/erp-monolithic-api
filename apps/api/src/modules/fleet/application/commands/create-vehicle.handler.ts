@@ -3,7 +3,9 @@ import { CreateVehicleCommand } from './create-vehicle.command';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
 import { FleetAccessService } from '../services/fleet-access.service';
 import {
+  FuelMaxLinesRequiredError,
   FuelPenaltyPerLineRequiredError,
+  isValidFuelMaxLines,
   isValidPassengerCapacity,
   VehiclePassengerCapacityRequiredError,
   VehiclePlateAlreadyExistsError,
@@ -42,6 +44,11 @@ export class CreateVehicleHandler {
       throw new FuelPenaltyPerLineRequiredError();
     }
 
+    // 2026-12-04: el máximo de líneas de combustible del tablero es obligatorio al crear (entero 1..64).
+    if (!isValidFuelMaxLines(command.fuelMaxLines)) {
+      throw new FuelMaxLinesRequiredError();
+    }
+
     const sanitizedPlate = command.plate.trim().toUpperCase();
 
     const existing = await this.vehicles.findByPlate(sanitizedPlate);
@@ -70,6 +77,8 @@ export class CreateVehicleHandler {
       ratePlus: command.ratePlus ?? null,
       rateLibre: command.rateLibre ?? null,
       fuelPenaltyPerLine: command.fuelPenaltyPerLine ?? null,
+      fuelMaxLines: command.fuelMaxLines,
+      createdBy: command.firebaseUid,
     });
 
     // B7 (Respuestas 2026-10-20/21): auditoria de quien/cuando creo el vehiculo.
@@ -86,6 +95,8 @@ export class CreateVehicleHandler {
         branchId: created.branchId ?? null,
         status: created.status,
         passengerCapacity: created.passengerCapacity ?? null,
+        fuelPenaltyPerLine: created.fuelPenaltyPerLine ?? null,
+        fuelMaxLines: created.fuelMaxLines ?? null,
       },
     });
     return created;

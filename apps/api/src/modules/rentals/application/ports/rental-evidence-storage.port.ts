@@ -1,6 +1,12 @@
 import { RentalEvidenceKind } from './rental-evidence-repository.port';
 
-export type RentalEvidenceContentType = 'image/jpeg' | 'image/webp' | 'video/mp4' | 'video/webm';
+export type RentalEvidenceContentType =
+  | 'image/jpeg'
+  | 'image/webp'
+  | 'image/png'
+  | 'application/pdf'
+  | 'video/mp4'
+  | 'video/webm';
 
 /**
  * ALQ-09 - mismo patron de URL firmada de GCS ya usado por Fleet

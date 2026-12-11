@@ -198,6 +198,89 @@ export function calculateDepositSettlement(params: {
   };
 }
 
+export interface LiquidationBreakdown {
+  guaranteeAmount: number | null;
+  retainedAmount: number | null;
+  refundedAmount: number | null;
+  extraToCollect: number | null;
+  isSettled: boolean;
+}
+
+/**
+ * R4 (Alineación con web): fuente única de verdad para liquidación de garantía en expediente y devolución.
+ * Maneja todos los bordes: sin garantía, retención total, cobro adicional (extraToCollect),
+ * garantía ya liquidada antes de devolución (p. ej. falta grave de ampliación) y devolución aún sin cerrar (null, no 0).
+ */
+export function resolveLiquidationBreakdown(params: {
+  depositRequired: boolean;
+  deposit: DepositAmountsInput | null | undefined;
+  finalSettlementAmount?: unknown;
+  returnStatus?: string | null;
+}): LiquidationBreakdown {
+  if (!params.depositRequired) {
+    return {
+      guaranteeAmount: null,
+      retainedAmount: null,
+      refundedAmount: null,
+      extraToCollect: null,
+      isSettled: false,
+    };
+  }
+
+  const deposited = resolveDepositedAmount(params.deposit);
+  const original = numberOrNull(params.deposit?.originalAmount);
+  const guaranteeAmount = deposited ?? (original !== null ? roundMoney(original) : null);
+
+  const depositStatus = params.deposit?.status ?? null;
+  const depositAlreadySettled = depositStatus !== null && depositStatus !== 'HELD';
+  const returnClosedFinancially =
+    params.returnStatus === 'CIERRE_FINANCIERO' || params.returnStatus === 'CERRADA';
+  const isSettled = depositAlreadySettled || returnClosedFinancially;
+
+  const rawRetained = numberOrNull(params.finalSettlementAmount);
+
+  // Devolución aún sin cerrar y garantía todavía retenida (HELD): montos de liquidación son null (nunca 0).
+  if (!isSettled) {
+    return {
+      guaranteeAmount,
+      retainedAmount: rawRetained !== null ? roundMoney(rawRetained) : null,
+      refundedAmount: null,
+      extraToCollect: null,
+      isSettled: false,
+    };
+  }
+
+  // Garantía ya liquidada como RETAINED antes de la devolución (p. ej. falta grave de ampliación):
+  // si finalSettlementAmount es null o 0, lo retenido efectivo es la garantía íntegra y lo devuelto es 0.
+  let retainedAmount: number | null = rawRetained !== null ? roundMoney(rawRetained) : null;
+  if (depositStatus === 'RETAINED' && (retainedAmount === null || retainedAmount === 0)) {
+    retainedAmount = guaranteeAmount;
+  } else if (depositStatus === 'RETURNED' && retainedAmount === null) {
+    retainedAmount = 0;
+  }
+
+  if (guaranteeAmount === null || retainedAmount === null) {
+    return {
+      guaranteeAmount,
+      retainedAmount,
+      refundedAmount: null,
+      extraToCollect: null,
+      isSettled,
+    };
+  }
+
+  const refundedAmount = roundMoney(Math.max(guaranteeAmount - retainedAmount, 0));
+  const extraToCollect = roundMoney(Math.max(retainedAmount - guaranteeAmount, 0));
+
+  return {
+    guaranteeAmount,
+    retainedAmount,
+    refundedAmount,
+    extraToCollect,
+    isSettled,
+  };
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Requisitos del cliente (seccion 2 del expediente)
 // ---------------------------------------------------------------------------------------------------------------------
@@ -280,11 +363,19 @@ export interface CompletenessInput {
   requirements: readonly FileRequirement[];
   alcoholTestResult: string | null;
   notaryResult: string | null;
+  notaryIdentityMode?: string | null;
   biometricVerified: boolean;
   contractSigned: boolean;
   /** Alquiler de origen Reserva (hay comprobante de reserva que esperar). */
   fromReservation: boolean;
   reservationVoucherPresent: boolean;
+  /** API-1 / A3: cobro de alquiler registrado en rental_payments. */
+  rentPayment?: {
+    paid: boolean;
+    amount: number;
+    method: string;
+    voucherPresent: boolean;
+  } | null;
   /** false = conductor de la empresa: no hay garantia (DEC-ALQ-COMPANY-DRIVER-004). */
   depositRequired: boolean;
   deposit: {
@@ -318,13 +409,14 @@ export function buildCompletenessItems(input: CompletenessInput): FileCompletene
     input.alcoholTestResult ? `Resultado: ${input.alcoholTestResult}` : null,
   );
 
-  // La casilla biometrica solo se exige en la tercera via notarial (DEC-ALQ-THIRDPATH-001).
-  if (input.biometricVerified) {
+  if (input.notaryIdentityMode === 'RENIEC') {
+    push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'NOT_APPLICABLE', 'Verificación realizada en modalidad RENIEC');
+  } else if (input.biometricVerified) {
     push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'PRESENT');
-  } else if (input.notaryResult === 'THIRD_PATH_ELIGIBLE') {
+  } else if (input.notaryIdentityMode === 'NOTARY' || input.notaryResult === 'THIRD_PATH_ELIGIBLE') {
     push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'MISSING');
   } else {
-    push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'NOT_APPLICABLE', 'Solo aplica en la tercera vía notarial');
+    push('NOTARY_BIOMETRIC', 'Verificación biométrica de notaría', 'NOT_APPLICABLE', 'Solo aplica en modalidad notarial');
   }
 
   push('CONTRACT', 'Contrato firmado', input.contractSigned ? 'PRESENT' : 'MISSING');
@@ -335,13 +427,21 @@ export function buildCompletenessItems(input: CompletenessInput): FileCompletene
     push('RESERVATION_PAYMENT_VOUCHER', 'Comprobante de pago de la reserva', 'NOT_APPLICABLE', 'Alquiler directo, sin reserva');
   }
 
-  // El sistema no registra cobros del alquiler (solo reserva y garantia): se muestra sin penalizar la completitud.
-  push(
-    'RENTAL_PAYMENT_VOUCHER',
-    'Comprobante de pago del alquiler',
-    'NOT_APPLICABLE',
-    'El sistema aún no registra el cobro del alquiler (pendiente de definir con Finanzas)',
-  );
+  if (input.rentPayment?.paid) {
+    push(
+      'RENTAL_PAYMENT_VOUCHER',
+      'Comprobante de pago del alquiler',
+      'PRESENT',
+      `Cobro registrado (${input.rentPayment.method}) por ${input.rentPayment.amount.toFixed(2)}`,
+    );
+  } else {
+    push(
+      'RENTAL_PAYMENT_VOUCHER',
+      'Comprobante de pago del alquiler',
+      'NOT_APPLICABLE',
+      'Sin cobro de alquiler registrado en el expediente',
+    );
+  }
 
   // Garantia (SC-EXP-001.03: con conductor de la empresa no hay garantia -> No aplica).
   if (!input.depositRequired) {

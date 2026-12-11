@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { Injectable, NotFoundException, PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
+import { checkReservationDocumentContent } from '../../domain/reservation-document-content';
 import { ReservationDocumentStoragePort, ReservationDocumentContentType, ReservationDocumentType } from '../ports/reservation-document-storage.port';
 import { ReservationRepositoryPort } from '../ports/reservation-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
@@ -36,6 +37,17 @@ export class RequestReservationDocumentUploadSessionHandler {
       throw new PayloadTooLargeException(
         `El archivo supera el tamaño máximo permitido de 20 MB (recibido: ${command.contentLength} bytes).`,
       );
+    }
+
+    const contentCheck = checkReservationDocumentContent(command.documentType, command.contentType);
+    if (!contentCheck.ok) {
+      throw new UnprocessableEntityException({
+        code: 'DOCUMENT_CONTENT_TYPE_MISMATCH',
+        detail:
+          contentCheck.expected === 'video'
+            ? 'El video 360° del vehículo debe ser un archivo de video (MP4 o WebM).'
+            : 'Este documento debe ser una imagen o un PDF, no un video.',
+      });
     }
 
     const scope = {

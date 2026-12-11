@@ -10,6 +10,8 @@ export const RETENTION_DEFAULTS = {
   outboxDeadLetterDays: 365,
   /** Respuestas 2026-10-20 #34: items de tablero ya VISTOS (descartados/atendidos) se purgan tras esta antiguedad minima. */
   dashboardSeenDays: 30,
+  /** Fase 2 punto 5.1: sesiones de servidor se retienen 12 meses (365 días). */
+  userSessionsDays: 365,
   batchSize: 500,
   maxBatchesPerRun: 200,
   batchPauseMs: 100,
@@ -42,6 +44,7 @@ export interface RetentionConfig {
   outboxProcessedDays: number;
   outboxDeadLetterDays: number;
   dashboardSeenDays: number;
+  userSessionsDays: number;
   batchSize: number;
   maxBatchesPerRun: number;
   batchPauseMs: number;
@@ -78,6 +81,7 @@ export function loadRetentionConfig(env: Env = process.env): RetentionConfig {
     outboxProcessedDays: readInt(env, 'RETENTION_OUTBOX_PROCESSED_DAYS', d.outboxProcessedDays, RETENTION_MIN_DAYS, MAX_DAYS, warnings),
     outboxDeadLetterDays: readInt(env, 'RETENTION_OUTBOX_DEAD_LETTER_DAYS', d.outboxDeadLetterDays, RETENTION_MIN_DAYS, MAX_DAYS, warnings),
     dashboardSeenDays: readInt(env, 'RETENTION_DASHBOARD_SEEN_DAYS', d.dashboardSeenDays, RETENTION_MIN_DAYS, MAX_DAYS, warnings),
+    userSessionsDays: readInt(env, 'RETENTION_USER_SESSIONS_DAYS', d.userSessionsDays, RETENTION_MIN_DAYS, MAX_DAYS, warnings),
     batchSize: readInt(env, 'RETENTION_PURGE_BATCH_SIZE', d.batchSize, 1, RETENTION_MAX_BATCH_SIZE, warnings),
     maxBatchesPerRun: readInt(env, 'RETENTION_PURGE_MAX_BATCHES_PER_RUN', d.maxBatchesPerRun, 1, 100_000, warnings),
     batchPauseMs: readInt(env, 'RETENTION_PURGE_BATCH_PAUSE_MS', d.batchPauseMs, 0, 60_000, warnings),

@@ -31,7 +31,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     .withPassword('kairos_test_pw')
     .start();
 
-  const databaseUrl = container.getConnectionUri();
+  const databaseUrl = container.getConnectionUri().replace('localhost', '127.0.0.1');
 
   const schemaPath = resolveSchemaPath();
   execSync(`npx prisma migrate deploy --schema="${schemaPath}"`, {

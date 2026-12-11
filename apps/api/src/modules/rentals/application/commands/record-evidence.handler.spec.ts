@@ -1,7 +1,12 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { RecordEvidenceHandler } from './record-evidence.handler';
 import { RecordEvidenceCommand } from './record-evidence.command';
-import { EvidenceVideoLimitReachedError, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  ChecklistPhotoLimitExceededError,
+  EvidenceVideoLimitReachedError,
+  EvidenceVideoTooShortError,
+  RentalStateConflictError,
+} from '../../domain/rental-errors';
 import { testRole } from '../../../users/testing/role-fixtures';
 
 function buildEvidencePort() {
@@ -174,5 +179,267 @@ describe('RecordEvidenceHandler', () => {
     ).resolves.toBe(existing);
     expect(evidence.countByType).not.toHaveBeenCalled();
     expect(evidence.record).not.toHaveBeenCalled();
+  });
+
+  it('permite registrar video con rotulo opcional videoTag (T10)', async () => {
+    const evidence = buildEvidencePort();
+    const handler = new RecordEvidenceHandler(
+      evidence as any,
+      buildRentalsPort() as any,
+      buildWorkContext() as any,
+      buildMatrixAuth() as any,
+    );
+
+    await handler.execute(
+      new RecordEvidenceCommand(
+        'rent-1',
+        'uid-1',
+        'comp-1',
+        'branch-1',
+        'VIDEO',
+        'INTERIOR',
+        'https://storage.googleapis.com/bucket/video.mp4',
+        'VUELTA_MANZANA',
+      ),
+    );
+
+    expect(evidence.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'VIDEO',
+        zone: 'INTERIOR',
+        videoTag: 'VUELTA_MANZANA',
+      }),
+    );
+  });
+
+  describe('T1 (1-dic-2026): registro de zonas de paso 3 (BIOMETRIC_SHEET y RENIEC_RECORD)', () => {
+    it('registra BIOMETRIC_SHEET y RENIEC_RECORD en NOTARY_EVALUATION y CONTRACTING', async () => {
+      for (const status of ['NOTARY_EVALUATION', 'CONTRACTING'] as const) {
+        for (const zone of ['BIOMETRIC_SHEET', 'RENIEC_RECORD'] as const) {
+          const evidence = buildEvidencePort();
+          const handler = new RecordEvidenceHandler(
+            evidence as any,
+            buildRentalsPort(status) as any,
+            buildWorkContext() as any,
+            buildMatrixAuth() as any,
+          );
+          await expect(
+            handler.execute(
+              new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', zone as any, 'https://storage.googleapis.com/bucket/doc.pdf'),
+            ),
+          ).resolves.toBeDefined();
+          expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ zone, type: 'PHOTO' }));
+        }
+      }
+    });
+
+    it('rechaza registrar BIOMETRIC_SHEET y RENIEC_RECORD fuera de NOTARY_EVALUATION/CONTRACTING', async () => {
+      for (const status of ['VALIDATION', 'PENDING_DELIVERY', 'ACTIVE'] as const) {
+        for (const zone of ['BIOMETRIC_SHEET', 'RENIEC_RECORD'] as const) {
+          const evidence = buildEvidencePort();
+          const handler = new RecordEvidenceHandler(
+            evidence as any,
+            buildRentalsPort(status) as any,
+            buildWorkContext() as any,
+            buildMatrixAuth() as any,
+          );
+          await expect(
+            handler.execute(
+              new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', zone as any, 'https://storage.googleapis.com/bucket/doc.pdf'),
+            ),
+          ).rejects.toThrow(RentalStateConflictError);
+          expect(evidence.record).not.toHaveBeenCalled();
+        }
+      }
+    });
+
+    it('rechaza registrar VIDEO en BIOMETRIC_SHEET o RENIEC_RECORD (400 BadRequestException)', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('NOTARY_EVALUATION') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'BIOMETRIC_SHEET' as any, 'https://storage.googleapis.com/bucket/v.mp4'),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(evidence.record).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('T3 (1-dic-2026): duración mínima de videos del checklist (>= 300 s)', () => {
+    it('rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT un video del checklist con durationSeconds < 300', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand(
+            'rent-1',
+            'uid-1',
+            'comp-1',
+            'branch-1',
+            'VIDEO',
+            'INTERIOR',
+            'https://storage.googleapis.com/bucket/short.mp4',
+            'INTERNO',
+            299,
+          ),
+        ),
+      ).rejects.toThrow(EvidenceVideoTooShortError);
+      expect(evidence.record).not.toHaveBeenCalled();
+    });
+
+    it('acepta un video del checklist con durationSeconds >= 300 y persiste la duración', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await handler.execute(
+        new RecordEvidenceCommand(
+          'rent-1',
+          'uid-1',
+          'comp-1',
+          'branch-1',
+          'VIDEO',
+          'INTERIOR',
+          'https://storage.googleapis.com/bucket/ok.mp4',
+          'INTERNO',
+          300,
+        ),
+      );
+      expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ durationSeconds: 300 }));
+    });
+
+    it('exime el video del alcoholímetro (zone=ALCOHOL_TEST) incluso con 30 s', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('VALIDATION') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand(
+            'rent-1',
+            'uid-1',
+            'comp-1',
+            'branch-1',
+            'VIDEO',
+            'ALCOHOL_TEST',
+            'https://storage.googleapis.com/bucket/alc.mp4',
+            undefined,
+            30,
+          ),
+        ),
+      ).resolves.toBeDefined();
+      expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ zone: 'ALCOHOL_TEST', durationSeconds: 30 }));
+    });
+
+    it('permite omitir durationSeconds por compatibilidad hacia atrás', async () => {
+      const evidence = buildEvidencePort();
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand(
+            'rent-1',
+            'uid-1',
+            'comp-1',
+            'branch-1',
+            'VIDEO',
+            'INTERIOR',
+            'https://storage.googleapis.com/bucket/legacy.mp4',
+          ),
+        ),
+      ).resolves.toBeDefined();
+      expect(evidence.record).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('API-1 / A1 (2-dic-2026): topes de 35 fotos y 3 videos con zonas excluidas', () => {
+    it('rechaza la 36.ª foto de checklist con 422 CHECKLIST_PHOTO_LIMIT_EXCEEDED', async () => {
+      const evidence = buildEvidencePort();
+      evidence.countByType.mockResolvedValue({ photos: 35, videos: 0 });
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      const err = await handler
+        .execute(
+          new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', 'https://storage.googleapis.com/bucket/p36.jpg'),
+        )
+        .catch((e: unknown) => e as any);
+      expect(err).toMatchObject({
+        httpStatus: 422,
+        code: 'CHECKLIST_PHOTO_LIMIT_EXCEEDED',
+        extra: expect.objectContaining({ currentCount: 35, max: 35 }),
+      });
+      expect(err.detail).toContain('35 fotos registradas');
+      expect(err.detail).toContain('máximo permitido: 35');
+      expect(err.detail).toContain('BIOMETRIC_SHEET');
+      expect(err.detail).toContain('no cuentan');
+      expect(evidence.record).not.toHaveBeenCalled();
+    });
+
+    it('acepta fotos FUEL_LEVEL y ODOMETER incluso cuando el checklist ya está en 35 fotos', async () => {
+      for (const zone of ['FUEL_LEVEL', 'ODOMETER'] as const) {
+        const evidence = buildEvidencePort();
+        evidence.countByType.mockResolvedValue({ photos: 35, videos: 3 });
+        const handler = new RecordEvidenceHandler(
+          evidence as any,
+          buildRentalsPort('PENDING_DELIVERY') as any,
+          buildWorkContext() as any,
+          buildMatrixAuth() as any,
+        );
+
+        await expect(
+          handler.execute(
+            new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', zone, `https://storage.googleapis.com/bucket/${zone}.jpg`),
+          ),
+        ).resolves.toBeDefined();
+        expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ zone }));
+      }
+    });
+
+    it('rechaza el 4.º video de checklist con 422 CHECKLIST_VIDEO_LIMIT_EXCEEDED', async () => {
+      const evidence = buildEvidencePort();
+      evidence.countByType.mockResolvedValue({ photos: 35, videos: 3 });
+      const handler = new RecordEvidenceHandler(
+        evidence as any,
+        buildRentalsPort('PENDING_DELIVERY') as any,
+        buildWorkContext() as any,
+        buildMatrixAuth() as any,
+      );
+
+      await expect(
+        handler.execute(
+          new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'VIDEO', 'INTERIOR', 'https://storage.googleapis.com/bucket/v4.mp4'),
+        ),
+      ).rejects.toMatchObject({ code: 'CHECKLIST_VIDEO_LIMIT_EXCEEDED' });
+      expect(ChecklistPhotoLimitExceededError).toBeDefined();
+    });
   });
 });

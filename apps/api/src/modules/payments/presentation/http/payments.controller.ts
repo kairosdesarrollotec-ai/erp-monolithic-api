@@ -20,6 +20,15 @@ import { GetDepositHandler } from '../../application/queries/get-deposit.handler
 import { GetDepositQuery } from '../../application/queries/get-deposit.query';
 import { GetDepositsSummaryHandler } from '../../application/queries/get-deposits-summary.handler';
 import { GetDepositsSummaryQuery } from '../../application/queries/get-deposits-summary.query';
+import { ListPaymentMovementsHandler } from '../../application/queries/list-payment-movements.handler';
+import { ListPaymentMovementsQuery } from '../../application/queries/list-payment-movements.query';
+import { ListPaymentMovementsQueryDto } from './dto/list-payment-movements-query.dto';
+import { ListPendingChargesHandler } from '../../application/queries/list-pending-charges.handler';
+import { ListPendingChargesQuery } from '../../application/queries/list-pending-charges.query';
+import { ListPendingChargesQueryDto } from './dto/list-pending-charges-query.dto';
+import { CollectPendingChargeHandler } from '../../application/commands/collect-pending-charge.handler';
+import { CollectPendingChargeCommand } from '../../application/commands/collect-pending-charge.command';
+import { CollectPendingChargeDto } from './dto/collect-pending-charge.dto';
 import { RegisterAdjustmentHandler } from '../../application/commands/register-adjustment.handler';
 import { RegisterAdjustmentCommand } from '../../application/commands/register-adjustment.command';
 import { ApproveRefundHandler } from '../../application/commands/approve-refund.handler';
@@ -49,6 +58,9 @@ export class PaymentsController {
     private readonly listDeposits: ListDepositsHandler,
     private readonly getDeposit: GetDepositHandler,
     private readonly getDepositsSummary: GetDepositsSummaryHandler,
+    private readonly listPaymentMovements: ListPaymentMovementsHandler,
+    private readonly listPendingCharges: ListPendingChargesHandler,
+    private readonly collectPendingCharge: CollectPendingChargeHandler,
     private readonly registerAdjustment: RegisterAdjustmentHandler,
     private readonly approveRefund: ApproveRefundHandler,
     private readonly closeFinancial: CloseFinancialHandler,
@@ -86,6 +98,65 @@ export class PaymentsController {
         nextCursorId: hasMore && lastItem ? lastItem.id : null,
       },
     };
+  }
+
+  /**
+   * Pagos recibidos (reserva, garantia y alquiler) con medio, nº de operacion, pagador y voucher (PAYMENT.READ_LIST).
+   * No hay cuenta destino: el sistema solo guarda los datos y el voucher, la cuenta la decide el negocio.
+   */
+  @Get('movements')
+  async movements(@Req() req: AuthenticatedRequest, @Query() query: ListPaymentMovementsQueryDto) {
+    const { data, total } = await this.listPaymentMovements.execute(
+      new ListPaymentMovementsQuery(req.firebaseUid!, query.companyId, query.branchId, query.source, query.limit ?? 20, query.offset ?? 0),
+    );
+    return {
+      data: data.map((m) => ({ ...m, registeredAt: m.registeredAt.toISOString() })),
+      meta: { total, limit: query.limit ?? 20, offset: query.offset ?? 0 },
+    };
+  }
+
+  /**
+   * H-D2 + C5 Ronda 4 (11-dic-2026): cargos pendientes a cobrar aparte generados en devoluciones (PAYMENT.READ_LIST).
+   */
+  @Get('pending-charges')
+  async pendingCharges(@Req() req: AuthenticatedRequest, @Query() query: ListPendingChargesQueryDto) {
+    const limit = query.limit ?? 20;
+    const offset = query.offset ?? 0;
+    const { data, total } = await this.listPendingCharges.execute(
+      new ListPendingChargesQuery(req.firebaseUid!, query.companyId, query.branchId, query.status, limit, offset),
+    );
+    return {
+      data,
+      meta: { total, limit, offset },
+    };
+  }
+
+  /**
+   * C5 Ronda 4 (11-dic-2026): registrar cobro de un cargo pendiente (medio, N° operación y voucher obligatorio).
+   * Idempotente y sin permitir cobrar más del monto pendiente. Al cobrar aparece en Pagos recibidos.
+   */
+  @Post('pending-charges/:chargeId/collect')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async collectPendingChargeCommand(
+    @Req() req: AuthenticatedRequest,
+    @Param('chargeId', ParseUUIDPipe) chargeId: string,
+    @Body() dto: CollectPendingChargeDto,
+  ) {
+    return this.collectPendingCharge.execute(
+      new CollectPendingChargeCommand(
+        chargeId,
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        dto.method,
+        dto.voucherDocumentId ?? '',
+        dto.amount,
+        dto.operationNumber,
+        dto.payerName,
+        dto.payerDocumentNumber,
+      ),
+    );
   }
 
   /** PAG-01 — resumen agregado por estado para tarjetas (PAYMENT.READ_LIST). */

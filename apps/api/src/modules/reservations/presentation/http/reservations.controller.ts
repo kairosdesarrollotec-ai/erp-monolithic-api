@@ -18,6 +18,10 @@ import {
   AuthenticatedRequest,
   FirebaseAuthGuard,
 } from '../../../users/infrastructure/auth/firebase-auth.guard';
+import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { GetEntityTimelineHandler } from '../../../audit/application/queries/get-entity-timeline.handler';
+import { EntityTimelineQueryDto } from '../../../audit/presentation/http/dto/entity-timeline-query.dto';
 import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { CreateReservationHandler } from '../../application/commands/create-reservation.handler';
 import { CreateReservationCommand } from '../../application/commands/create-reservation.command';
@@ -37,6 +41,9 @@ import { ResolveVehicleSaleCommand } from '../../application/commands/resolve-ve
 import { ChangeReservationVehicleHandler } from '../../application/commands/change-reservation-vehicle.handler';
 import { ChangeReservationVehicleCommand } from '../../application/commands/change-reservation-vehicle.command';
 import { ChangeReservationVehicleDto } from './dto/change-reservation-vehicle.dto';
+import { ExtendReservationHoldHandler } from '../../application/commands/extend-reservation-hold.handler';
+import { ExtendReservationHoldCommand } from '../../application/commands/extend-reservation-hold.command';
+import { ExtendReservationHoldDto } from './dto/extend-reservation-hold.dto';
 import { FlagVehicleSaleDto } from './dto/flag-vehicle-sale.dto';
 import { ResolveVehicleSaleDto } from './dto/resolve-vehicle-sale.dto';
 import { GetReservationHandler } from '../../application/queries/get-reservation.handler';
@@ -90,6 +97,7 @@ export class ReservationsController {
     private readonly flagVehicleSale: FlagVehicleSaleHandler,
     private readonly resolveVehicleSale: ResolveVehicleSaleHandler,
     private readonly changeReservationVehicle: ChangeReservationVehicleHandler,
+    private readonly extendReservationHold: ExtendReservationHoldHandler,
     private readonly getReservation: GetReservationHandler,
     private readonly listReservations: ListReservationsHandler,
     private readonly requestDocumentUploadSession: RequestReservationDocumentUploadSessionHandler,
@@ -99,6 +107,9 @@ export class ReservationsController {
     private readonly registerReminder: RegisterReservationReminderHandler,
     private readonly requestAirportService: RequestReservationAirportServiceHandler,
     private readonly getAirportService: GetReservationAirportServiceHandler,
+    private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly workContextAuth: WorkContextAuthorizationService,
+    private readonly timelineHandler: GetEntityTimelineHandler,
   ) {}
 
   /**
@@ -151,6 +162,17 @@ export class ReservationsController {
       cursor = { createdAt: new Date(query.cursorCreatedAt), id: query.cursorId };
     }
 
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const scope = { companyId: query.companyId, branchId: query.branchId };
+    if (query.createdBy) {
+      await this.matrixAuth.assertAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+    }
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', scope);
+
     const results = await this.listReservations.execute(
       new ListReservationsQuery(
         req.firebaseUid!,
@@ -159,9 +181,10 @@ export class ReservationsController {
         query.status,
         limit ?? 20,
         cursor,
+        query.createdBy,
       ),
     );
-    return results.map((record) => toReservationResponse(record));
+    return results.map((record) => toReservationResponse(record, { canViewActors }));
   }
 
   @Get(':id')
@@ -170,11 +193,46 @@ export class ReservationsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: GetReservationQueryDto,
   ): Promise<ReservationResponse> {
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    const canViewActors = await this.matrixAuth.isAllowed(ctx.organizationId, ctx.roleId, 'AUDIT', 'VIEW_ACTORS', { companyId: query.companyId, branchId: query.branchId });
     const reservation = await this.getReservation.execute(
       new GetReservationQuery(id, req.firebaseUid!, query.companyId, query.branchId),
     );
     const { saleResolution, ...record } = reservation;
-    return toReservationResponse(record, { saleResolution });
+    return toReservationResponse(record, { saleResolution, canViewActors });
+  }
+
+  @Get(':id/timeline')
+  async getTimeline(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: EntityTimelineQueryDto,
+  ) {
+    const companyId = query.companyId;
+    const branchId = query.branchId;
+    if (!companyId || !branchId) {
+      throw new BadRequestException('companyId y branchId son requeridos para consultar la línea de tiempo.');
+    }
+    const ctx = await this.workContextAuth.authorize({
+      firebaseUid: req.firebaseUid!,
+      companyId,
+      branchId,
+    });
+    return this.timelineHandler.execute({
+      organizationId: ctx.organizationId,
+      companyId: ctx.companyId,
+      branchId: ctx.branchId,
+      firebaseUid: req.firebaseUid!,
+      roleId: ctx.roleId,
+      entityType: 'reservation',
+      entityId: id,
+      limit: query.limit,
+      offset: query.offset,
+    });
   }
 
   @Post(':id/commands/register-payment')
@@ -336,6 +394,28 @@ export class ReservationsController {
     return toReservationResponse(changed);
   }
 
+  /** T5 (Ola 2): amplía el bloqueo temporal de una reserva en borrador (presencial hasta 60 min totales; remoto no ampliable). */
+  @Post(':id/hold/extend')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async extendHold(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ExtendReservationHoldDto,
+  ): Promise<ReservationResponse> {
+    const updated = await this.extendReservationHold.execute(
+      new ExtendReservationHoldCommand(
+        id,
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        dto.reason,
+        dto.additionalMinutes,
+      ),
+    );
+    return toReservationResponse(updated);
+  }
+
   @Post(':id/documents/upload-url')
   @UseInterceptors(IdempotencyInterceptor)
   @HttpCode(HttpStatus.CREATED)
@@ -370,6 +450,7 @@ export class ReservationsController {
       reservationId: id,
       documentType: dto.documentType,
       objectUrl: dto.objectUrl,
+      durationSeconds: dto.durationSeconds,
     });
   }
 

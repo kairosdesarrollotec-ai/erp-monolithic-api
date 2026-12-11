@@ -3,6 +3,7 @@ import {
   ImmobilizationChargeRecord,
   ReturnDamageRecord,
   ReturnEvidenceRecord,
+  ReturnPendingChargeRecord,
   ReturnRecord,
   ReturnReminderRecord,
 } from '../../application/ports/return-repository.port';
@@ -12,10 +13,11 @@ import {
  * 38 archivos por expediente): se consulta aparte con listEvidences.
  */
 export const RETURN_INCLUDE = {
-  vehicle: { select: { plate: true, dailyRate: true, fuelPenaltyPerLine: true } },
+  vehicle: { select: { plate: true, dailyRate: true, fuelPenaltyPerLine: true, fuelMaxLines: true } },
   customer: { select: { fullName: true } },
   damages: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   immobilizationCharges: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  pendingCharges: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   reminder: true,
   /**
    * DEC-ALQ-COMPANY-DRIVER-004: `contract.depositRequired` (false = con conductor de la empresa, sin garantia
@@ -24,7 +26,15 @@ export const RETURN_INCLUDE = {
   rental: {
     select: {
       contract: { select: { depositRequired: true } },
-      deposit: { select: { originalAmount: true, currency: true } },
+      deposit: {
+        select: {
+          originalAmount: true,
+          currency: true,
+          reservationCreditAmount: true,
+          paymentAmount: true,
+          status: true,
+        },
+      },
       extensions: { select: { status: true, requestedEndAt: true, paymentId: true } },
     },
   },
@@ -78,8 +88,43 @@ export function toReturnEvidenceRecord(row: ReturnEvidenceRow): ReturnEvidenceRe
     type: row.type,
     zone: row.zone,
     objectUrl: row.objectUrl,
+    durationSeconds: row.durationSeconds ?? null,
     uploadedBy: row.uploadedBy,
     uploadedAt: row.uploadedAt,
+  };
+}
+
+export function toReturnPendingChargeRecord(row: {
+  id: string;
+  organizationId: string;
+  operatingCompanyId: string;
+  branchId: string;
+  returnId: string;
+  rentalId: string;
+  customerId: string;
+  concept: string;
+  description: string;
+  amount: Prisma.Decimal | number | string;
+  currency: string;
+  status: string;
+  createdBy: string;
+  createdAt: Date;
+}): ReturnPendingChargeRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    operatingCompanyId: row.operatingCompanyId,
+    branchId: row.branchId,
+    returnId: row.returnId,
+    rentalId: row.rentalId,
+    customerId: row.customerId,
+    concept: row.concept,
+    description: row.description,
+    amount: decimalToNumber(row.amount as Prisma.Decimal | number) ?? Number(row.amount),
+    currency: row.currency,
+    status: row.status,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt,
   };
 }
 
@@ -137,7 +182,17 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
     vehicleDailyRate: decimalToNumber(row.vehicle.dailyRate),
     depositRequired: row.rental?.contract?.depositRequired ?? true,
     rentalDeposit: row.rental?.deposit
-      ? { originalAmount: row.rental.deposit.originalAmount.toNumber(), currency: row.rental.deposit.currency }
+      ? {
+          originalAmount: row.rental.deposit.originalAmount.toNumber(),
+          currency: row.rental.deposit.currency,
+          ...(row.rental.deposit.reservationCreditAmount !== undefined
+            ? { reservationCreditAmount: decimalToNumber(row.rental.deposit.reservationCreditAmount) ?? 0 }
+            : {}),
+          ...(row.rental.deposit.paymentAmount !== undefined
+            ? { paymentAmount: decimalToNumber(row.rental.deposit.paymentAmount) }
+            : {}),
+          ...(row.rental.deposit.status !== undefined ? { status: row.rental.deposit.status } : {}),
+        }
       : null,
     rentalExtensions: row.rental?.extensions?.map((e) => ({
       status: e.status,
@@ -147,19 +202,23 @@ export function toReturnRecord(row: ReturnWithRelations): ReturnRecord {
     scheduledAt: row.scheduledAt,
     receivedAt: row.receivedAt,
     inspectedAt: row.inspectedAt,
+    inspectedBy: row.inspectedBy ?? null,
     closedAt: row.closedAt,
     closedBy: row.closedBy,
     finalSettlementAmount: decimalToNumber(row.finalSettlementAmount),
     notes: row.notes,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
+    createdByName: row.createdByName ?? null,
     updatedAt: row.updatedAt,
     updatedBy: row.updatedBy,
     version: row.version,
     damages: row.damages.map(toReturnDamageRecord),
     immobilizationCharges: row.immobilizationCharges.map(toImmobilizationChargeRecord),
+    pendingCharges: ((row as any).pendingCharges ?? []).map(toReturnPendingChargeRecord),
     reminder: row.reminder ? toReturnReminderRecord(row.reminder) : null,
     vehicleFuelPenaltyPerLine: decimalToNumber(row.vehicle.fuelPenaltyPerLine),
+    vehicleFuelMaxLines: (row.vehicle as { fuelMaxLines?: number | null }).fuelMaxLines ?? null,
     mechanicReportAccepted: row.mechanicReportAccepted,
     mechanicReportAcceptedAt: row.mechanicReportAcceptedAt,
     mechanicReportAcceptedBy: row.mechanicReportAcceptedBy,

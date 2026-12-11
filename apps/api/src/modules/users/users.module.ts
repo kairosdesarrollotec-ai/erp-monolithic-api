@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { UsersController } from './presentation/http/users.controller';
 import { GetActivationStatusHandler } from './application/queries/get-activation-status.handler';
 import { CompleteActivationHandler } from './application/commands/complete-activation.handler';
@@ -17,7 +17,7 @@ import { AuditModule } from '../audit/audit.module';
 import { DashboardProjectionsModule } from '../dashboard-projections/dashboard-projections.module';
 
 @Module({
-  imports: [AuditModule, DashboardProjectionsModule],
+  imports: [forwardRef(() => AuditModule), DashboardProjectionsModule],
   controllers: [UsersController],
   providers: [
     GetActivationStatusHandler,

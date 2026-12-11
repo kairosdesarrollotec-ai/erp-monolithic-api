@@ -11,6 +11,8 @@ export interface CreateCustomerData {
   email?: string | null;
   phone?: string | null;
   address?: string | null;
+  createdBy?: string | null;
+  createdByName?: string | null;
 }
 
 export interface UpdateCustomerData {

@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CustomerRepositoryPort } from '../ports/customer-repository.port';
 import { CustomerAccessService } from '../services/customer-access.service';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { CustomerDocumentAlreadyExistsError } from '../../domain/customer-errors';
 import { assertValidIdentityDocument, assertValidPhone } from '../../../../common/domain/identity-document';
 import { CreateCustomerCommand } from './create-customer.command';
@@ -12,6 +13,7 @@ export class CreateCustomerHandler {
   constructor(
     private readonly customers: CustomerRepositoryPort,
     private readonly access: CustomerAccessService,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: CreateCustomerCommand): Promise<Customer> {
@@ -43,6 +45,10 @@ export class CreateCustomerHandler {
       throw new CustomerDocumentAlreadyExistsError(command.documentType, command.documentNumber);
     }
 
+    const createdByName = this.nameResolver
+      ? await this.nameResolver.resolveName(command.firebaseUid, context.companyId)
+      : null;
+
     try {
       return await this.customers.create({
         organizationId: context.organizationId,
@@ -55,6 +61,8 @@ export class CreateCustomerHandler {
         email: command.email?.trim().toLowerCase() || null,
         phone: command.phone?.trim() || null,
         address: command.address?.trim() || null,
+        createdBy: command.firebaseUid,
+        ...(createdByName ? { createdByName } : {}),
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

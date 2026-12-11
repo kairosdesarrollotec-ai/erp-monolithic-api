@@ -1,8 +1,9 @@
 import type { CompanyDriverCharge } from '../../domain/company-driver-charge';
+import type { RentalChargeBreakdown, RentalChargeBreakdownLine } from '../../domain/rental-charge-breakdown';
 import type { Prisma } from '@prisma/client';
 import { RentalStatus } from '../../domain/rental-status';
 import { AlcoholTestResult } from '../../domain/alcohol-test-result';
-import { NotaryResult } from '../../domain/notary-result';
+import { IdentityMode, NotaryResult, ReniecResult } from '../../domain/notary-result';
 import { RentalPartyRole } from '../../domain/rental-party-role';
 import { ExtensionStatus } from '../../domain/extension-status';
 import type { ReservationCreditResolution, ReservationCreditSource } from '../../domain/reservation-credit';
@@ -37,6 +38,17 @@ export interface NotaryEvaluationRecord {
   biometricVerifiedBy?: string | null;
   /** Alquileres previos (CLOSED) del cliente usados en la decision. */
   previousRentalsCount?: number | null;
+  /** TAREA 2 / Punto 1 (Ola 2): persistencia de identidad RENIEC unificada en evaluacion notarial. */
+  reniecVerified?: boolean | null;
+  reniecVerifiedBy?: string | null;
+  reniecVerifiedAt?: Date | null;
+  reniecExceptionReason?: string | null;
+  reniecExceptionApprovedBy?: string | null;
+  /** T2 (1-dic-2026): modalidad de verificacion y registro RENIEC sin notaria. */
+  identityMode?: IdentityMode | null;
+  reniecVerifierName?: string | null;
+  reniecResult?: ReniecResult | null;
+  backgroundCheckReviewed?: boolean | null;
 }
 
 export interface RentalContractRecord {
@@ -55,6 +67,15 @@ export interface RentalContractRecord {
   fingerprintTaken?: boolean;
   fingerprintMarkedBy?: string | null;
   fingerprintMarkedAt?: Date | null;
+  correlativeNumber?: string | null;
+  sequenceNumber?: number | null;
+  printedAt?: Date | null;
+  printCount?: number;
+  printedBy?: string | null;
+  isVoided?: boolean;
+  voidReason?: string | null;
+  voidedBy?: string | null;
+  voidedAt?: Date | null;
   createdAt: Date;
 }
 
@@ -85,6 +106,68 @@ export interface RentalDepositPaymentRecord {
   externalAgentVerifiedBy: string | null;
   voucherDocumentId: string | null;
   registeredBy: string | null;
+  destinationBankAccountId?: string | null;
+  destinationBankName?: string | null;
+  destinationAccountNumber?: string | null;
+}
+
+export interface RentalPaymentRecord {
+  id: string;
+  rentalId: string;
+  amount: string;
+  currency: string;
+  method: string;
+  operationNumber: string | null;
+  payerName: string | null;
+  payerDocumentNumber: string | null;
+  destinationBankAccountId: string | null;
+  destinationBankName: string | null;
+  destinationAccountNumber: string | null;
+  voucherDocumentId: string | null;
+  breakdownLines?: RentalChargeBreakdownLine[] | null;
+  status: string;
+  registeredBy: string;
+  registeredAt: Date;
+}
+
+/** H-P1b (10-dic-2026): línea detallada de cargos persistida del alquiler (p. ej. SERVICIO_CONDUCTOR). */
+export interface RentalChargeLineRecord {
+  id: string;
+  rentalId: string;
+  concept: string;
+  dailyRate: string;
+  days: number;
+  subtotal: string;
+  currency: string;
+  registeredBy: string;
+  registeredAt: Date;
+  updatedBy: string | null;
+  updatedAt: Date;
+  notes: string | null;
+}
+
+export interface UpsertRentalChargeLineInput {
+  rentalId: string;
+  concept: 'SERVICIO_CONDUCTOR' | string;
+  dailyRate: string;
+  days: number;
+  subtotal: string;
+  currency?: string;
+  registeredBy: string;
+  notes?: string | null;
+}
+
+export interface CompanyBankAccountRecord {
+  id: string;
+  organizationId: string;
+  operatingCompanyId: string;
+  bankName: string;
+  accountNumber: string;
+  cci: string | null;
+  currency: string;
+  alias: string | null;
+  active: boolean;
+  createdAt: Date;
 }
 
 export interface RentalRecord {
@@ -115,6 +198,7 @@ export interface RentalRecord {
   alcoholTestResult: AlcoholTestResult | null;
   createdAt: Date;
   createdBy: string;
+  createdByName?: string | null;
   updatedAt: Date;
   updatedBy: string;
   version: number;
@@ -122,6 +206,16 @@ export interface RentalRecord {
   notaryEvaluation?: NotaryEvaluationRecord | null;
   contract?: RentalContractRecord | null;
   deposit?: RentalDepositRecord | null;
+  /** TAREA 4 (Ola 2): Pagos de alquiler independientes de la garantía. */
+  payments?: RentalPaymentRecord[];
+  /** H-P1b (10-dic-2026): líneas detalladas de cargos del alquiler (p. ej. SERVICIO_CONDUCTOR). */
+  chargeLines?: RentalChargeLineRecord[];
+  /** H-P1b (10-dic-2026): desglose unificado de cargos (alquiler + conductor - reserva = total). */
+  chargeBreakdown?: RentalChargeBreakdown | null;
+  /** T9 (Ola 2): Banderas de revalidación cuando se re-guardan pasos previos con cambios críticos. */
+  validationRequiresRecheck?: boolean;
+  notaryRequiresRecheck?: boolean;
+  contractRequiresRecheck?: boolean;
   /**
    * P0-03 (a): traslado reserva -> garantia. Lo completa GetRentalHandler (no
    * se persiste): vista previa mientras el contrato no se formaliza.
@@ -139,6 +233,8 @@ export interface RentalRecord {
   vehiclePassengerCapacity?: number | null;
   /** DEC-ALQ-VEHDATA-001: precio del combustible del vehiculo (null = no registrado). */
   vehicleFuelPrice?: number | null;
+  /** 2026-12-04: máximo de líneas del medidor de combustible del vehículo (null = pendiente de completar en Flota). */
+  vehicleFuelMaxLines?: number | null;
   /** DEC-ALQ-DRIVERRATE-001: tarifa diaria manual del conductor de la empresa ("0.00" formato 2 decimales; null = sin valor manual). */
   companyDriverDailyRate?: string | null;
   /** DEC-ALQ-CANCEL-001: datos de la cancelacion manual (null si no fue cancelado manualmente). */
@@ -159,6 +255,7 @@ export interface CreateRentalInput {
   reservationId?: string;
   inquiryId?: string;
   createdBy: string;
+  createdByName?: string | null;
 }
 
 export interface ValidateDocumentsInput {
@@ -186,6 +283,15 @@ export interface SaveNotaryEvaluationInput {
   biometricVerified?: boolean;
   biometricVerifiedBy?: string;
   previousRentalsCount?: number;
+  reniecVerified?: boolean | null;
+  reniecVerifiedBy?: string | null;
+  reniecVerifiedAt?: Date | null;
+  reniecExceptionReason?: string | null;
+  reniecExceptionApprovedBy?: string | null;
+  identityMode?: IdentityMode | null;
+  reniecVerifierName?: string | null;
+  reniecResult?: ReniecResult | null;
+  backgroundCheckReviewed?: boolean | null;
 }
 
 export interface ApproveNotaryExceptionInput {
@@ -242,6 +348,12 @@ export interface FormalizeContractInput {
   fingerprintMarkedAt?: Date | null;
   /** Decision 8: comprobante del cobro de la garantia (solo si hubo cobro > 0). */
   payment?: FormalizeContractPaymentInput;
+  /** TAREA 4 (Ola 2): Pago independiente del alquiler. */
+  rentPayment?: FormalizeContractRentPaymentInput;
+  /** H-P1b (10-dic-2026): tarifa diaria del conductor enviada al formalizar. */
+  companyDriverDailyRate?: string;
+  /** H-P1b (10-dic-2026): línea SERVICIO_CONDUCTOR a persistir al formalizar. */
+  companyDriverServiceLine?: Omit<UpsertRentalChargeLineInput, 'rentalId'>;
 }
 
 export interface FormalizeContractPaymentInput {
@@ -253,6 +365,24 @@ export interface FormalizeContractPaymentInput {
   payerIsExternalAgent: boolean;
   externalAgentVerifiedBy?: string;
   voucherDocumentId?: string;
+  registeredBy: string;
+  destinationBankAccountId?: string;
+  destinationBankName?: string;
+  destinationAccountNumber?: string;
+}
+
+export interface FormalizeContractRentPaymentInput {
+  amount: string;
+  currency?: string;
+  method: string;
+  operationNumber?: string;
+  payerName?: string;
+  payerDocumentNumber?: string;
+  destinationBankAccountId?: string;
+  destinationBankName?: string;
+  destinationAccountNumber?: string;
+  voucherDocumentId?: string;
+  breakdownLines?: RentalChargeBreakdownLine[];
   registeredBy: string;
 }
 
@@ -305,6 +435,7 @@ export interface ListRentalsFilter extends RentalScope {
   status?: RentalStatus;
   cursor?: { createdAt: Date; id: string };
   limit: number;
+  createdBy?: string;
 }
 
 export interface RentalExtensionRecord {
@@ -386,6 +517,10 @@ export abstract class RentalRepositoryPort {
     /** Garantia del vehiculo (Flota, `deposit_minimum`); null = no definida. */
     depositMinimum?: number | null;
     thirdPathEligible?: boolean;
+    dailyRate?: number | null;
+    rateNormal?: number | null;
+    ratePlus?: number | null;
+    rateLibre?: number | null;
   } | null>;
   abstract findInquiryForRental(id: string, organizationId: string, tx?: Prisma.TransactionClient): Promise<RentalInquiryRecord | null>;
   /**
@@ -421,6 +556,7 @@ export abstract class RentalRepositoryPort {
     reservationId: string,
     rentalId: string,
     tx: Prisma.TransactionClient,
+    realDates?: { startsAt: Date; endsAt: Date },
   ): Promise<number>;
   /** Alquiler ya creado para una reserva (reintento idempotente de convert). */
   abstract findByReservationId(
@@ -538,4 +674,19 @@ export abstract class RentalRepositoryPort {
     expectedVersion: number,
     tx?: Prisma.TransactionClient,
   ): Promise<RentalRecord>;
+  /** TAREA 4 (Ola 2): Catálogo de cuentas bancarias activas de la empresa. */
+  abstract listCompanyBankAccounts(
+    companyId: string,
+    organizationId?: string,
+  ): Promise<CompanyBankAccountRecord[]>;
+  abstract findCompanyBankAccountById(
+    id: string,
+    companyId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<CompanyBankAccountRecord | null>;
+  /** H-P1b (10-dic-2026): crea o actualiza una línea detallada de cargo del alquiler (p. ej. SERVICIO_CONDUCTOR). */
+  upsertChargeLine?(
+    input: UpsertRentalChargeLineInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<RentalChargeLineRecord>;
 }

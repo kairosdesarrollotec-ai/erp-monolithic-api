@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Returns API
-  version: 1.16.0
+  version: 1.17.0
   description: >
     1.16.0 - Duodécima tanda (Bloque D - Revisión previa de garantía y descuentos manuales, 02-nov-2026):
     (1) GET /returns/{id}/deposit-review: estado consolidado de la revisión previa de garantía con puntos automáticos
@@ -141,6 +141,7 @@ paths:
         - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/ReturnStatus' } }
+        - { name: createdBy, in: query, required: false, schema: { type: string }, description: 'Filtro por responsable (exige AUDIT.VIEW_ACTORS)' }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: cursorCreatedAt, in: query, required: false, schema: { type: string, format: date-time } }
         - { name: cursorId, in: query, required: false, schema: { type: string, format: uuid } }
@@ -311,6 +312,26 @@ paths:
           description: Devolución no encontrada en la empresa/sede
         '500':
           description: Error interno del servidor
+
+  /returns/{id}/timeline:
+    get:
+      operationId: getReturnTimeline
+      summary: Línea de tiempo cronológica de acciones sobre la devolución (exige AUDIT.VIEW_ACTORS)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, required: false, schema: { type: integer, default: 100 } }
+        - { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: Línea de tiempo de la devolución
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EntityTimelineResponse' }
+        '403': { description: 'ROLE_NOT_ALLOWED - exige permiso AUDIT.VIEW_ACTORS' }
+        '404': { description: 'RETURN_NOT_FOUND' }
 
   /returns/{id}/responsibility-template:
     get:
@@ -1048,6 +1069,12 @@ paths:
           description: Devolución no encontrada en la empresa/sede
         '409':
           description: La devolución no está en un estado que admita evidencia (RECEPCION_PROVISIONAL, INSPECCION o CON_DANOS)
+        '422':
+          description: >
+            CHECKLIST_PHOTO_LIMIT_EXCEEDED (el detail informa cuántas fotos de checklist hay registradas, el máximo 35 y
+            que las zonas de documentos/controles no cuentan) o CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de
+            checklist). Zonas excluidas del tope: `ALCOHOL_TEST`, `MTC`, `BIOMETRIC_SHEET` (pendiente de confirmación
+            por Fiorella), `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
         '500':
           description: Error interno del servidor
         '503':
@@ -1081,6 +1108,14 @@ paths:
           description: Devolución no encontrada en la empresa/sede
         '409':
           description: La devolución no está en un estado que admita evidencia (RECEPCION_PROVISIONAL, INSPECCION o CON_DANOS)
+        '422':
+          description: >
+            Regla de negocio incumplida: CHECKLIST_PHOTO_LIMIT_EXCEEDED (el detail informa la cantidad actual de fotos
+            de checklist, el máximo 35 y que las zonas de documentos/controles no cuentan),
+            CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de checklist) o EVIDENCE_VIDEO_TOO_SHORT (video del
+            checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta). Zonas excluidas del tope de fotos
+            y videos: `ALCOHOL_TEST`, `MTC`, `BIOMETRIC_SHEET` (pendiente de confirmación por Fiorella),
+            `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
         '500':
           description: Error interno del servidor
 
@@ -1448,13 +1483,21 @@ components:
 
     ReceiveProvisionalRequest:
       type: object
-      required: [companyId, branchId, rentalId, mileageAtReturn, fuelLevelAtReturn, identityVerified, identityDocumentType, identityDocumentNumber, identityMatchesHolder, identityResult]
+      required: [companyId, branchId, rentalId, identityVerified, identityDocumentType, identityDocumentNumber, identityMatchesHolder, identityResult]
       properties:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid }
         rentalId: { type: string, format: uuid }
-        mileageAtReturn: { type: integer, minimum: 0 }
-        fuelLevelAtReturn: { $ref: '#/components/schemas/ReturnFuelLevel' }
+        mileageAtReturn:
+          type: integer
+          minimum: 0
+          deprecated: true
+          description: Deprecado (2026-12-04 / O-31). La única lectura oficial de odómetro es el RNC (Formato 06); ya no es obligatorio ni se usa en cálculos.
+        fuelLevelAtReturn:
+          allOf:
+            - $ref: '#/components/schemas/ReturnFuelLevel'
+          deprecated: true
+          description: Deprecado (2026-12-04 / O-31). La única lectura oficial de combustible es el RNC (Formato 06); ya no es obligatorio ni se usa en cálculos.
         customerPresent: { type: boolean }
         identityVerified: { type: boolean, description: Indica si se verificó la identidad de quien entrega el vehículo (HU-03). }
         identityDocumentType: { type: string, description: Tipo de documento (DNI, CE, PASAPORTE, etc.). }
@@ -1718,18 +1761,37 @@ components:
         companyId: { type: string, format: uuid }
         branchId: { type: string, format: uuid }
         type: { $ref: '#/components/schemas/ReturnEvidenceType' }
-        zone: { type: string }
+        zone:
+          type: string
+          description: Zona de evidencia (p. ej. FRONTAL, INTERIOR, ALCOHOL_TEST, FUEL_LEVEL, ODOMETER). Las zonas FUEL_LEVEL y ODOMETER no cuentan para el tope de 35 fotos del checklist y satisfacen el RNC de devolución.
         objectUrl: { type: string, format: uri }
+        durationSeconds:
+          type: integer
+          minimum: 0
+          description: >
+            Duración del video en segundos declarada por el cliente (opcional por compatibilidad transitoria).
+            Si type=VIDEO y zone != ALCOHOL_TEST y se envía un valor menor a 300 s (5 minutos, configurable via MIN_CHECKLIST_VIDEO_SECONDS),
+            el servidor rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT. Nota: es un valor declarado por el cliente, no inspeccionado del archivo binario en servidor.
 
     ReturnEvidenceResponse:
       type: object
-      required: [id, returnId, type, zone, objectUrl, createdAt]
+      required: [id, returnId, type, zone, etiqueta, objectUrl, createdAt]
       properties:
         id: { type: string, format: uuid }
         returnId: { type: string, format: uuid }
         type: { $ref: '#/components/schemas/ReturnEvidenceType' }
-        zone: { type: string }
+        zone:
+          type: string
+          description: Zona de evidencia (p. ej. FRONTAL, INTERIOR, ALCOHOL_TEST, FUEL_LEVEL, ODOMETER). Las zonas FUEL_LEVEL y ODOMETER no cuentan para el tope de 35 fotos del checklist y satisfacen el RNC de devolución.
+        etiqueta:
+          type: string
+          description: 'H-N1b: etiqueta en español de la zona de evidencia.'
         objectUrl: { type: string, format: uri }
+        durationSeconds:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: Duración declarada del video en segundos (null si no se envió o es foto).
         createdAt: { type: string, format: date-time }
 
     ReturnDamageResponse:
@@ -1822,6 +1884,7 @@ components:
         - scheduledAt
         - createdAt
         - createdBy
+        - createdByName
         - updatedAt
         - updatedBy
         - version
@@ -1848,12 +1911,41 @@ components:
         status: { $ref: '#/components/schemas/ReturnStatus' }
         custodyHolder: { $ref: '#/components/schemas/CustodyHolder' }
         customerPresent: { type: boolean }
-        mileageAtReturn: { type: integer, nullable: true }
-        fuelLevelAtReturn: { $ref: '#/components/schemas/ReturnFuelLevel', nullable: true }
+        mileageAtReturn:
+          type: integer
+          nullable: true
+          deprecated: true
+          description: Deprecado (2026-12-04 / O-31). Usar returnInspection.odometerKm proveniente del RNC.
+        fuelLevelAtReturn:
+          allOf:
+            - $ref: '#/components/schemas/ReturnFuelLevel'
+          nullable: true
+          deprecated: true
+          description: Deprecado (2026-12-04 / O-31). Usar returnInspection.fuelLevelLines proveniente del RNC.
         vehicleFuelPenaltyPerLine:
           type: number
           nullable: true
           description: Precio por línea de combustible fijado en Flota para el vehículo; null si aún no se definió.
+        fuelMaxLines:
+          type: integer
+          nullable: true
+          description: Máximo de líneas del medidor de combustible del vehículo (1..64; null si falta completar en Flota).
+        deliveryOdometerKm:
+          type: integer
+          nullable: true
+          description: Kilometraje registrado en el RNC (Formato 06) de la entrega, para validar el odómetro en el checklist de devolución.
+        deliveryFuelLines:
+          type: integer
+          nullable: true
+          description: Líneas de combustible registradas en el RNC (Formato 06) de la entrega.
+        returnInspection:
+          type: object
+          nullable: true
+          description: Lecturas oficiales de devolución tomadas exclusivamente del RNC (Formato 06).
+          properties:
+            odometerKm: { type: integer, nullable: true }
+            fuelLevelLines: { type: integer, nullable: true }
+            fuelMaxLines: { type: integer, nullable: true }
         alcoholTestResult: { $ref: '#/components/schemas/AlcoholTestResult', nullable: true }
         alcoholTestNotes: { type: string, nullable: true }
         manualLateCharge:
@@ -1899,15 +1991,83 @@ components:
             - $ref: '#/components/schemas/ReturnLatenessCharge'
         scheduledAt: { type: string, format: date-time }
         receivedAt: { type: string, format: date-time, nullable: true }
+        actualReturnAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Devolución real (fecha y hora de la recepción física del vehículo, igual a receivedAt).
         inspectedAt: { type: string, format: date-time, nullable: true }
-        closedAt: { type: string, format: date-time, nullable: true }
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Fecha de cierre formal de la devolución (aparte de la recepción física).
         finalSettlementAmount:
           type: number
           nullable: true
           description: Monto retenido de la garantía fijado en close-financial (retainedAmount)
+        guaranteeAmount:
+          type: number
+          nullable: true
+          description: Garantía efectivamente depositada (o pactada si no existe cobro discriminado); null si el alquiler no requiere garantía (A6).
+        retainedAmount:
+          type: number
+          nullable: true
+          description: Monto retenido por la empresa en la liquidación de garantía (A6).
+        refundedAmount:
+          type: number
+          nullable: true
+          description: Monto devuelto al cliente al liquidar la garantía (guaranteeAmount - retainedAmount; A6).
+        extraToCollect:
+          type: number
+          nullable: true
+          description: Cobro adicional cuando lo retenido supera la garantía depositada (max(retainedAmount - guaranteeAmount, 0); R4). null si la devolución aún no se liquida o no aplica garantía.
+        retenidoDeGarantia:
+          type: number
+          nullable: true
+          description: 'H-D2: 0 en devoluciones sin garantía (multas y daños pasan a cargosAparte).'
+        cargosAparte:
+          type: array
+          description: 'H-D2 / H-D5: cargos pendientes a cobrar aparte en devoluciones sin garantía o por excedente sobre la garantía.'
+          items:
+            type: object
+            required: [id, concepto, descripcion, monto, moneda, estado]
+            properties:
+              id: { type: string }
+              concepto: { type: string }
+              descripcion: { type: string }
+              monto: { type: number }
+              moneda: { type: string }
+              estado: { type: string }
+        responsabilidadRequerida:
+          type: boolean
+          description: 'H-D4: true cuando devuelve un tercero o DEVOLUCION_RESPONSABILIDAD_SIEMPRE=true; false si devuelve el titular.'
+        saldoPendienteCobro:
+          type: object
+          description: 'H-D5: saldo pendiente de cobro al cliente (excedente sobre la garantía o cargos sin garantía; 0 si no excede).'
+          required: [monto, moneda]
+          properties:
+            monto: { type: number }
+            moneda: { type: string }
+        resolucionGarantia:
+          type: string
+          enum: [LIBERAR, RETENER_TODO, SIN_GARANTIA]
+          description: 'Punto 3: indicador explícito de resolución de garantía para evitar deducciones por monto.'
+        notificacionTitularPendiente:
+          type: boolean
+          description: 'H-D3: true si devolvió un tercero y falta notificación formal registrada al titular.'
         notes: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
+        createdByName: { type: [string, 'null'] }
+        registradoPor:
+          type: object
+          nullable: true
+          description: 'H-N21: solo incluido cuando el actor cuenta con AUDIT.VIEW_ACTORS.'
+          properties:
+            id: { type: string }
+            nombre: { type: string }
+        registradoEn: { type: string, format: date-time, nullable: true }
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
         version: { type: integer }
@@ -1970,6 +2130,7 @@ components:
         returnLines: { type: integer, nullable: true, description: Líneas del RNC al devolver }
         missingLines: { type: integer, nullable: true, description: Líneas faltantes (entrega - devolución, mínimo 0) }
         pricePerLine: { type: number, nullable: true, description: Precio por línea fijado en Flota }
+        fuelMaxLines: { type: integer, nullable: true, description: Máximo de líneas configurado para el vehículo en Flota }
         totalAmount: { type: number, nullable: true, description: Total de la multa (S/); null si falta el precio por línea }
 
     ReturnIdentityVerificationResponse:
@@ -2185,6 +2346,52 @@ components:
           enum: [LIMPIEZA, LLANTA, OTROS]
         amount: { type: number, minimum: 0.01 }
         reason: { type: string, minLength: 3 }
+
+    TimelineItemResponse:
+      type: object
+      required: [id, action, rawAction, actorUserId, actorName, occurredAt]
+      properties:
+        id: { type: string }
+        action: { type: string }
+        rawAction: { type: string }
+        actorUserId: { type: [string, 'null'] }
+        actorName: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+        details: { type: [object, 'null'], additionalProperties: true }
+    EntityTimelineResponse:
+      type: object
+      required: [entityType, entityId, total, startedAt, completedAt, durationMinutes, items]
+      properties:
+        entityType: { type: string }
+        entityId: { type: string }
+        total: { type: integer }
+        startedAt: { type: [string, 'null'], format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+        durationMinutes: { type: [integer, 'null'] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TimelineItemResponse' }
+
+    ReturnErrorResponse:
+      type: object
+      required: [statusCode, code, detail]
+      description: >
+        Forma estándar de errores de negocio del módulo Devoluciones. Incluye `retryable` (true solo en fallos transitorios).
+        Códigos relevantes (A8/A9/R7): CHECKLIST_PHOTO_LIMIT_EXCEEDED, CHECKLIST_VIDEO_LIMIT_EXCEEDED,
+        EVIDENCE_VIDEO_TOO_SHORT, INVALID_RETURN_EVIDENCE (reasonCode: EVIDENCE_FILE_TOO_LARGE,
+        EVIDENCE_INVALID_CONTENT_TYPE, INVALID_EVIDENCE_OBJECT_URL), EVIDENCE_STORAGE_TRANSIENT_ERROR,
+        EVIDENCE_RECORD_TRANSIENT_ERROR, IDEMPOTENCY_KEY_IN_PROGRESS.
+      properties:
+        statusCode: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        retryable:
+          type: boolean
+          description: 'true cuando el error es transitorio y el cliente puede reintentar de forma segura.'
+        reasonCode:
+          type: string
+          nullable: true
+          description: 'Subcódigo específico opcional (p. ej. EVIDENCE_FILE_TOO_LARGE, EVIDENCE_INVALID_CONTENT_TYPE, INVALID_EVIDENCE_OBJECT_URL).'
 
 
 

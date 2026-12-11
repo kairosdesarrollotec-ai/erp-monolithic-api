@@ -55,6 +55,7 @@ export class ListInquiriesHandler {
       customerId: query.customerId,
       createdFrom: query.createdFrom,
       createdTo: query.createdTo,
+      createdBy: query.createdBy,
       limit: query.limit,
       cursor: query.cursor,
     });

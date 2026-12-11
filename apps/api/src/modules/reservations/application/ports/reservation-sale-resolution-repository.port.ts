@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { VehicleConflict } from '../../../../common/persistence/vehicle-overlap';
 import type { ReservationRecord, ReservationScope } from './reservation-repository.port';
 import type { ReservationSaleResolutionRecord } from '../../domain/reservation-sale-resolution';
 
@@ -59,7 +60,7 @@ export abstract class ReservationSaleResolutionRepositoryPort {
     to: Date,
     excludeReservationId: string,
     tx?: Prisma.TransactionClient,
-  ): Promise<{ from: Date; to: Date } | null>;
+  ): Promise<(Pick<VehicleConflict, 'from' | 'to'> & Partial<Pick<VehicleConflict, 'source' | 'heldUntil' | 'holdingReservationId'>>) | null>;
 
   /** Ultima resolucion de la reserva (abierta o cerrada); null si nunca hubo venta. */
   abstract findLatestByReservationId(

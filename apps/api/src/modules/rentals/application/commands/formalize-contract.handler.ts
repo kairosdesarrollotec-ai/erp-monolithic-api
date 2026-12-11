@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { RentalRepositoryPort, RentalRecord, FormalizeContractPaymentInput } from '../ports/rental-repository.port';
+import { RentalRepositoryPort, RentalRecord, FormalizeContractPaymentInput, FormalizeContractRentPaymentInput } from '../ports/rental-repository.port';
 import { ContractTemplateResolver } from '../services/contract-template-resolver';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
@@ -8,17 +8,26 @@ import { TransactionManagerPort } from '../../../../common/application/ports/tra
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import {
+  CompanyDriverRateInvalidError,
   DepositNotApplicableWithCompanyDriverError,
   ExternalAgentVerificationRequiredError,
+  FormalizeRequiresNotaryEvaluationError,
   GuaranteeBelowRequiredError,
   GuaranteePaymentProofRequiredError,
+  RentPaymentProofRequiredError,
   GuaranteeVoucherNotFoundError,
+  InvalidRentAmountError,
+  RentPaymentRequiredError,
   RentalStateConflictError,
 } from '../../domain/rental-errors';
-import { computeDepositBreakdown, computeNoDepositBreakdown, resolveReservationCredit, toCents } from '../../domain/reservation-credit';
+import { computeDepositBreakdown, computeNoDepositBreakdown, resolveReservationCredit, toCents, fromCents, ReservationCreditResolution } from '../../domain/reservation-credit';
 import { requiredGuarantee } from '../../domain/guarantee-requirement';
 import { missingPaymentProof, PAYMENT_METHODS, PaymentMethod } from '../../../reservations/domain/reservation-payment-method';
-import { contractVariantCode, contractVariantLabel } from '../../domain/contract-variant';
+import { contractVariantCode, contractVariantLabel, isCompanyDriverVariantCode } from '../../domain/contract-variant';
+import { computeRentalCosts, VehicleRates } from '../../domain/rental-file-rules';
+import { resolveBillingWindow } from '../../domain/billing-window';
+import { computeCompanyDriverCharge, normalizeManualDailyRate } from '../../domain/company-driver-charge';
+import { buildRentalChargeBreakdown } from '../../domain/rental-charge-breakdown';
 import { FormalizeContractCommand } from './formalize-contract.command';
 
 /**
@@ -81,6 +90,9 @@ export class FormalizeContractHandler {
     if (!existing) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
+    if (existing.status === 'NOTARY_EVALUATION') {
+      throw new FormalizeRequiresNotaryEvaluationError();
+    }
     if (existing.status !== 'CONTRACTING') {
       throw new RentalStateConflictError('formalizar contrato en', existing.status);
     }
@@ -131,6 +143,9 @@ export class FormalizeContractHandler {
       if (!current) {
         throw new NotFoundException('Alquiler no encontrado.');
       }
+      if (current.status === 'NOTARY_EVALUATION') {
+        throw new FormalizeRequiresNotaryEvaluationError();
+      }
       if (current.status !== 'CONTRACTING') {
         throw new RentalStateConflictError('formalizar contrato en', current.status);
       }
@@ -147,12 +162,13 @@ export class FormalizeContractHandler {
         });
       }
 
-      // P0-03 opcion (a) + decision 2: el monto de la reserva se traslada integro a la garantia (sin saldo a favor) y se
-      // cobra la diferencia. Se lee dentro de la transaccion para no depender de lo que mostro la vista previa.
+      // DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026, Russbel con Fiorella) + G-01:
+      // La reserva es siempre anticipo íntegro de la garantía; nunca se descuenta del alquiler salvo con
+      // conductor de la empresa (!depositRequired). No hay saldo a favor.
       const creditSource = current.reservationId
         ? await this.rentals.findReservationCreditSource(current.reservationId, tx)
         : null;
-      const credit = resolveReservationCredit(creditSource);
+      const credit: ReservationCreditResolution = resolveReservationCredit(creditSource);
       const noDeposit = depositRequired ? null : computeNoDepositBreakdown(credit);
       const breakdown = depositRequired
         ? computeDepositBreakdown(depositAmount as string, depositCurrency, credit)
@@ -164,9 +180,136 @@ export class FormalizeContractHandler {
             currency: credit.currency ?? depositCurrency,
           };
 
-      // Decision 8: comprobante del cobro (solo si hay diferencia a cobrar).
-      const mustCollect = depositRequired && toCents(breakdown.amountToCollect) > 0;
+      // Decision 8: comprobante del cobro de garantía (solo si hay diferencia a cobrar no cubierta previamente).
+      const existingGuaranteePaidCents = current.deposit?.payment ? toCents(current.deposit.payment.amount) : 0;
+      const mustCollect = depositRequired && toCents(breakdown.amountToCollect) > existingGuaranteePaidCents;
       const payment = mustCollect ? await this.resolvePayment(command, breakdown.amountToCollect, tx) : undefined;
+
+      // Decisión 30-nov: El alquiler y la garantía se cobran en el mismo paso. No se formaliza con alquiler pendiente.
+      const vehicle = await this.rentals.findVehicleById(current.vehicleId, tx);
+      const vehicleRates: VehicleRates = {
+        dailyRate: (vehicle as any)?.dailyRate ?? 100,
+        rateNormal: (vehicle as any)?.rateNormal ?? null,
+        ratePlus: (vehicle as any)?.ratePlus ?? null,
+        rateLibre: (vehicle as any)?.rateLibre ?? null,
+      };
+      // N17: un alquiler directo aún no tiene fechas; se factura con los días de la cotización de su consulta.
+      const inquiryForDays =
+        !current.reservationId && !current.expectedEndAt && current.inquiryId
+          ? await this.rentals.findInquiryForRental(current.inquiryId, scope.organizationId, tx)
+          : null;
+      const billingWindow = resolveBillingWindow({
+        startAt: current.startAt,
+        expectedEndAt: current.expectedEndAt,
+        estimatedDays: inquiryForDays?.quotations[0]?.estimatedDays ?? null,
+        fallbackStartAt: current.createdAt ?? new Date(),
+      });
+      const costs = computeRentalCosts({
+        planCode: current.planCode,
+        vehicle: vehicleRates,
+        startAt: billingWindow.startAt,
+        expectedEndAt: billingWindow.expectedEndAt,
+        airportServiceAmount: null,
+        lateFee: null,
+        fuelPenalty: null,
+      });
+      let totalRentCents = toCents(costs.rentalTotal);
+
+      const withCompanyDriver =
+        command.contractVariant?.withCompanyDriver === true ||
+        isCompanyDriverVariantCode(current.contract?.contractVariant);
+      let normalizedCommandDriverRate: string | undefined;
+      if (command.companyDriverDailyRate !== undefined) {
+        const normalized = normalizeManualDailyRate(command.companyDriverDailyRate);
+        if (!normalized) {
+          throw new CompanyDriverRateInvalidError();
+        }
+        normalizedCommandDriverRate = normalized;
+      }
+      const effectiveManualDriverRate = normalizedCommandDriverRate ?? current.companyDriverDailyRate;
+      const driverCharge = withCompanyDriver
+        ? computeCompanyDriverCharge({
+            dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
+            currency: 'PEN',
+            manualDailyRate: effectiveManualDriverRate,
+            startAt: billingWindow.startAt,
+            expectedEndAt: billingWindow.expectedEndAt,
+          })
+        : null;
+      if (driverCharge?.configured) {
+        totalRentCents += toCents(driverCharge.total);
+      }
+
+      // Pagos de alquiler ya registrados previamente (en caso de re-formalización tras reapertura)
+      const existingRentPaidCents = (current.payments ?? [])
+        .filter((p) => p.status !== 'VOIDED')
+        .reduce((acc, p) => acc + toCents(p.amount), 0);
+
+      // DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026, Russbel con Fiorella): único caso en que la reserva
+      // se descuenta del alquiler = alquiler con conductor de la empresa (!depositRequired, sin garantía).
+      // Si el crédito supera el alquiler, el alquiler exigido es 0 y el sobrante NO se devuelve ni se guarda
+      // como saldo a favor: solo queda registrado en auditoría (`reservationCreditUnapplied`).
+      const rentPendingBeforeCreditCents = Math.max(0, totalRentCents - existingRentPaidCents);
+      const companyDriverCreditCents = !depositRequired && credit.applicable ? toCents(credit.amount) : 0;
+      const creditAppliedToRentCents = Math.min(companyDriverCreditCents, rentPendingBeforeCreditCents);
+      const reservationCreditUnappliedCents = Math.max(0, companyDriverCreditCents - rentPendingBeforeCreditCents);
+
+      const requiredRentCents = Math.max(0, rentPendingBeforeCreditCents - creditAppliedToRentCents);
+      const nowIso = new Date().toISOString();
+      const chargeBreakdown = buildRentalChargeBreakdown({
+        currency: 'PEN',
+        rentalDailyRate: costs.dailyRate,
+        days: costs.daysCount,
+        rentalSubtotal: costs.rentalTotal,
+        companyDriver:
+          driverCharge?.configured
+            ? {
+                dailyRate: Number(driverCharge.dailyRate),
+                days: driverCharge.days,
+                subtotal: Number(driverCharge.total),
+                registeredBy: command.firebaseUid,
+                registeredAt: nowIso,
+              }
+            : null,
+        reservationCreditApplied: Number(fromCents(creditAppliedToRentCents)),
+      });
+
+      if (requiredRentCents > 0) {
+        if (!command.rentPayment) {
+          throw new RentPaymentRequiredError();
+        }
+        if (toCents(command.rentPayment.amount) < requiredRentCents) {
+          throw new InvalidRentAmountError(
+            command.rentPayment.amount,
+            fromCents(requiredRentCents),
+          );
+        }
+      } else if (command.rentPayment && toCents(command.rentPayment.amount) < 0) {
+        throw new InvalidRentAmountError(
+          command.rentPayment.amount,
+          fromCents(requiredRentCents),
+        );
+      }
+
+      const resolvedRentPayment =
+        command.rentPayment && (requiredRentCents > 0 || toCents(command.rentPayment.amount) > 0)
+          ? await this.resolveRentPayment(command, tx)
+          : undefined;
+      const rentPayment = resolvedRentPayment
+        ? { ...resolvedRentPayment, breakdownLines: chargeBreakdown.lines }
+        : undefined;
+
+      const companyDriverServiceLine =
+        withCompanyDriver && driverCharge?.configured
+          ? {
+              concept: 'SERVICIO_CONDUCTOR' as const,
+              dailyRate: driverCharge.dailyRate,
+              days: driverCharge.days,
+              subtotal: driverCharge.total,
+              currency: driverCharge.currency,
+              registeredBy: command.firebaseUid,
+            }
+          : undefined;
 
       const updated = await this.rentals.formalizeContract(
         {
@@ -187,6 +330,9 @@ export class FormalizeContractHandler {
           fingerprintMarkedBy: command.firebaseUid,
           fingerprintMarkedAt: new Date(),
           payment,
+          rentPayment,
+          ...(normalizedCommandDriverRate ? { companyDriverDailyRate: normalizedCommandDriverRate } : {}),
+          ...(companyDriverServiceLine ? { companyDriverServiceLine } : {}),
         },
         tx,
       );
@@ -204,7 +350,7 @@ export class FormalizeContractHandler {
             documentRef: command.documentRef,
             fingerprintTaken: command.fingerprintTaken === true,
             fingerprintMarkedBy: command.firebaseUid,
-            fingerprintMarkedAt: new Date().toISOString(),
+            fingerprintMarkedAt: nowIso,
             depositRequired,
             depositAmount: breakdown.totalAmount,
             depositCurrency: depositRequired ? breakdown.currency : null,
@@ -214,9 +360,24 @@ export class FormalizeContractHandler {
             reservationCreditApplied: credit.applicable && depositRequired,
             reservationCreditReason: credit.reason,
             reservationCreditAmount: breakdown.reservationCreditAmount,
-            // Decision 2: nunca hay excedente; con conductor de la empresa el pago de la reserva queda sin aplicar (Finanzas).
+            // DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026): con conductor de empresa el crédito reduce el alquiler;
+            // si el crédito supera el alquiler, el sobrante no se devuelve ni queda como saldo a favor y se audita aquí.
+            reservationCreditAppliedToRent: fromCents(creditAppliedToRentCents),
+            reservationCreditUnapplied: fromCents(reservationCreditUnappliedCents),
             unappliedReservationAmount: noDeposit?.unappliedReservationAmount ?? '0.00',
             amountCollected: breakdown.amountToCollect,
+            chargeBreakdown,
+            rentPayment: rentPayment
+              ? {
+                  amount: rentPayment.amount,
+                  currency: rentPayment.currency ?? 'PEN',
+                  method: rentPayment.method,
+                  operationNumber: rentPayment.operationNumber ?? null,
+                  payerName: rentPayment.payerName ?? null,
+                  voucherDocumentId: rentPayment.voucherDocumentId ?? null,
+                  breakdownLines: chargeBreakdown.lines,
+                }
+              : null,
             payment: payment
               ? {
                   method: payment.method,
@@ -286,7 +447,7 @@ export class FormalizeContractHandler {
     amountToCollect: string,
     tx: Prisma.TransactionClient,
   ): Promise<FormalizeContractPaymentInput> {
-    const input = command.payment;
+    const input = command.guaranteePayment ?? command.payment;
     if (!input) {
       throw new GuaranteePaymentProofRequiredError(['payment (medio, nº de operación, pagador y comprobante)']);
     }
@@ -322,6 +483,50 @@ export class FormalizeContractHandler {
       payerDocumentNumber: input.payerDocumentNumber,
       payerIsExternalAgent: input.payerIsExternalAgent,
       externalAgentVerifiedBy: input.payerIsExternalAgent ? command.firebaseUid : undefined,
+      voucherDocumentId: input.voucherDocumentId,
+      registeredBy: command.firebaseUid,
+    };
+  }
+
+  /**
+   * TAREA 4 (Ola 2): Valida y arma el pago independiente de alquiler.
+   */
+  private async resolveRentPayment(
+    command: FormalizeContractCommand,
+    tx: Prisma.TransactionClient,
+  ): Promise<FormalizeContractRentPaymentInput | undefined> {
+    const input = command.rentPayment;
+    if (!input) return undefined;
+    if (!PAYMENT_METHODS.includes(input.method as PaymentMethod)) {
+      throw new BadRequestException({
+        code: 'INVALID_PAYMENT_METHOD',
+        detail: `Medio de pago no válido para alquiler. Use ${PAYMENT_METHODS.join(', ')}.`,
+      });
+    }
+    if (Number(input.amount) <= 0) {
+      throw new BadRequestException({
+        code: 'INVALID_PAYMENT_AMOUNT',
+        detail: 'El monto de pago de alquiler debe ser mayor a cero.',
+      });
+    }
+    // Voucher obligatorio en todo pago de alquiler (cualquier medio); lo demas lo verifica el negocio a mano.
+    const missingProof: string[] = [];
+    if (input.method !== 'EFECTIVO' && !input.operationNumber?.trim()) missingProof.push('operationNumber');
+    if (!input.voucherDocumentId) missingProof.push('voucherDocumentId');
+    if (missingProof.length > 0) {
+      throw new RentPaymentProofRequiredError(missingProof);
+    }
+    const voucher = await this.rentals.findRentalDocumentById(input.voucherDocumentId as string, command.id, tx);
+    if (!voucher || voucher.documentType !== 'PAYMENT_VOUCHER') {
+      throw new GuaranteeVoucherNotFoundError();
+    }
+    return {
+      amount: input.amount,
+      currency: input.currency ?? 'PEN',
+      method: input.method,
+      operationNumber: input.operationNumber,
+      payerName: input.payerName,
+      payerDocumentNumber: input.payerDocumentNumber,
       voucherDocumentId: input.voucherDocumentId,
       registeredBy: command.firebaseUid,
     };

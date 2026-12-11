@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Storage } from '@google-cloud/storage';
 import {
@@ -6,6 +7,7 @@ import {
 } from '../../application/ports/return-evidence-storage.port';
 import { ReturnEvidenceType } from '../../domain/return-status';
 import { ReturnStorageUnavailableError } from '../../domain/return-errors';
+import { extractGcsObjectKey } from '../../../../common/storage/gcs-url.helper';
 
 const SIGNED_URL_TTL_MS = 15 * 60 * 1000;
 
@@ -59,7 +61,8 @@ export class GcsReturnEvidenceService implements ReturnEvidenceStoragePort {
     const ext = EXTENSION_BY_CONTENT_TYPE[params.contentType] ?? 'bin';
     const timestamp = Date.now();
     const cleanZone = params.zone.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    const objectKey = `companies/${params.companyId}/returns/${params.returnId}/${params.type.toLowerCase()}_${cleanZone}_${timestamp}.${ext}`;
+    // Incluye UUID para evitar colisiones de objectUrl cuando el cliente solicita múltiples sesiones en paralelo en el mismo ms.
+    const objectKey = `companies/${params.companyId}/returns/${params.returnId}/${params.type.toLowerCase()}_${cleanZone}_${timestamp}_${randomUUID()}.${ext}`;
 
     const expiresAt = new Date(Date.now() + SIGNED_URL_TTL_MS);
     const [uploadUrl] = await this.storage
@@ -81,11 +84,10 @@ export class GcsReturnEvidenceService implements ReturnEvidenceStoragePort {
     if (!this.storage || !this.bucketName) {
       return objectUrl;
     }
-    const prefix = `https://storage.googleapis.com/${this.bucketName}/`;
-    if (!objectUrl.startsWith(prefix)) {
+    const objectKey = extractGcsObjectKey(objectUrl, this.bucketName);
+    if (!objectKey) {
       return objectUrl;
     }
-    const objectKey = objectUrl.slice(prefix.length);
     try {
       const [signedUrl] = await this.storage
         .bucket(this.bucketName)
@@ -93,7 +95,7 @@ export class GcsReturnEvidenceService implements ReturnEvidenceStoragePort {
         .getSignedUrl({
           version: 'v4',
           action: 'read',
-          expires: Date.now() + 60 * 60 * 1000,
+          expires: Date.now() + SIGNED_URL_TTL_MS,
         });
       return signedUrl;
     } catch (error) {

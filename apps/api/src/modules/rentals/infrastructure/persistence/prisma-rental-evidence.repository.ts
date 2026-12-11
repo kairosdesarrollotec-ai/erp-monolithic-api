@@ -1,13 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../domain/alcohol-test-result';
+import { NON_CHECKLIST_EVIDENCE_ZONES } from '../../domain/alcohol-test-result';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import {
+  ChecklistLimitCheckOptions,
   RentalEvidenceCounts,
   RentalEvidenceRecord,
   RentalEvidenceRepositoryPort,
   RecordRentalEvidenceInput,
 } from '../../application/ports/rental-evidence-repository.port';
+import {
+  ChecklistPhotoLimitExceededError,
+  EvidenceVideoLimitReachedError,
+} from '../../domain/rental-errors';
 import { RentalScope } from '../../application/ports/rental-repository.port';
 
 function toRecord(row: {
@@ -16,6 +21,8 @@ function toRecord(row: {
   type: string;
   zone: string;
   objectUrl: string;
+  videoTag?: string | null;
+  durationSeconds?: number | null;
   uploadedBy: string;
   uploadedAt: Date;
 }): RentalEvidenceRecord {
@@ -25,6 +32,8 @@ function toRecord(row: {
     type: row.type as 'PHOTO' | 'VIDEO',
     zone: row.zone,
     objectUrl: row.objectUrl,
+    videoTag: row.videoTag ?? null,
+    durationSeconds: row.durationSeconds ?? null,
     uploadedBy: row.uploadedBy,
     uploadedAt: row.uploadedAt,
   };
@@ -47,10 +56,35 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
         type: input.type,
         zone: input.zone,
         objectUrl: input.objectUrl,
+        videoTag: input.videoTag ?? null,
+        durationSeconds: input.durationSeconds ?? null,
         uploadedBy: input.uploadedBy,
       },
     });
     return toRecord(row);
+  }
+
+  async recordWithinChecklistLimits(
+    input: RecordRentalEvidenceInput,
+    limits: ChecklistLimitCheckOptions,
+  ): Promise<RentalEvidenceRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM "rentals" WHERE id = ${input.rentalId} FOR UPDATE`;
+      const existing = await this.findByObjectUrl(input.rentalId, input.objectUrl, input.scope, tx);
+      if (existing) {
+        return existing;
+      }
+      if (limits.enforceLimits) {
+        const counts = await this.countByType(input.rentalId, input.scope, tx);
+        if (input.type === 'PHOTO' && counts.photos >= limits.maxPhotos) {
+          throw new ChecklistPhotoLimitExceededError(limits.maxPhotos, counts.photos);
+        }
+        if (input.type === 'VIDEO' && counts.videos >= limits.maxVideos) {
+          throw new EvidenceVideoLimitReachedError(limits.maxVideos);
+        }
+      }
+      return this.record(input, tx);
+    });
   }
 
   async findByObjectUrl(
@@ -85,8 +119,8 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
           organizationId: scope.organizationId,
           operatingCompanyId: scope.operatingCompanyId,
           type: 'PHOTO',
-          // La foto del alcolimetro (ENTREGA-02) no cuenta para las 35 fotos del checklist.
-          zone: { not: RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE },
+          // Evidencias de paso 2 (alcolímetro, MTC) y paso 3 (BIOMETRIC_SHEET, RENIEC_RECORD) no cuentan para las 35 fotos del checklist.
+          zone: { notIn: Array.from(NON_CHECKLIST_EVIDENCE_ZONES) },
         },
       }),
       client.rentalEvidence.count({
@@ -95,6 +129,8 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
           organizationId: scope.organizationId,
           operatingCompanyId: scope.operatingCompanyId,
           type: 'VIDEO',
+          // Punto 8 / T1: evidencias ajenas al checklist de entrega (paso 2 y paso 3) no consumen el tope de 3 videos.
+          zone: { notIn: Array.from(NON_CHECKLIST_EVIDENCE_ZONES) },
         },
       }),
     ]);

@@ -12,7 +12,7 @@ import {
 } from '../../domain/return-errors';
 import { resolveResponsibilityDocument } from '../../domain/responsibility-document';
 import { missingReturnEvidence } from '../../domain/return-evidence-requirements';
-import { appendNotes } from '../../domain/return-rules';
+import { appendNotes, isResponsibilityDocumentRequired } from '../../domain/return-rules';
 import { assertCanTransitionReturn, ReturnStatus } from '../../domain/return-status';
 import { ReturnDashboardAlertPort } from '../ports/return-dashboard-alert.port';
 import { SyncClosureGatePort } from '../../../sync-conflicts/application/ports/sync-closure-gate.port';
@@ -54,8 +54,14 @@ export class CompleteInspectionHandler {
 
     await this.syncGate?.assertSynced('RECEPCION', command.id, scope);
 
-    // BR-DEV-009 / DAT-DEV-005: sin documento de responsabilidad firmado no se completa la inspección (422).
-    const responsibility = resolveResponsibilityDocument(command.responsibilityDocument);
+    // H-D4 (10-dic-2026): si devuelve el titular, el documento de responsabilidad es opcional
+    // (salvo DEVOLUCION_RESPONSABILIDAD_SIEMPRE=true). Si devuelve un tercero sigue siendo obligatorio (422).
+    // Si el titular decide firmarlo igualmente, se valida y guarda sin cambios.
+    const responsibilityRequired = isResponsibilityDocumentRequired(existing);
+    const responsibility =
+      responsibilityRequired || command.responsibilityDocument
+        ? resolveResponsibilityDocument(command.responsibilityDocument)
+        : null;
 
     const target: ReturnStatus = command.hasDamages ? 'CON_DANOS' : 'SIN_DANOS';
     const now = this.clock.now();
@@ -84,11 +90,16 @@ export class CompleteInspectionHandler {
           expectedVersion: command.expectedVersion,
           status: target,
           inspectedAt: now,
-          responsibilitySignerName: responsibility.signerName,
-          responsibilitySignerIsHolder: responsibility.signerIsHolder,
-          responsibilitySignerRelation: responsibility.signerRelationToHolder ?? undefined,
-          responsibilitySignatureData: responsibility.signatureData,
-          responsibilitySignedAt: now,
+          inspectedBy: command.firebaseUid,
+          ...(responsibility
+            ? {
+                responsibilitySignerName: responsibility.signerName,
+                responsibilitySignerIsHolder: responsibility.signerIsHolder,
+                responsibilitySignerRelation: responsibility.signerRelationToHolder ?? undefined,
+                responsibilitySignatureData: responsibility.signatureData,
+                responsibilitySignedAt: now,
+              }
+            : {}),
           notes: appendNotes(
             current.notes,
             command.notes,
@@ -111,8 +122,13 @@ export class CompleteInspectionHandler {
             newStatus: target,
             photosCount: counts.photos,
             videosCount: counts.videos,
-            responsibilitySignerIsHolder: responsibility.signerIsHolder,
-            responsibilitySignerRelation: responsibility.signerRelationToHolder ?? undefined,
+            responsibilityDocumentProvided: Boolean(responsibility),
+            ...(responsibility
+              ? {
+                  responsibilitySignerIsHolder: responsibility.signerIsHolder,
+                  responsibilitySignerRelation: responsibility.signerRelationToHolder ?? undefined,
+                }
+              : {}),
           },
         },
         tx,
@@ -135,7 +151,7 @@ export class CompleteInspectionHandler {
         tx,
       );
 
-      if (!responsibility.signerIsHolder && this.dashboardAlerts) {
+      if (responsibility && !responsibility.signerIsHolder && this.dashboardAlerts) {
         await this.dashboardAlerts.createDashboardItems([
           {
             organizationId: context.organizationId,

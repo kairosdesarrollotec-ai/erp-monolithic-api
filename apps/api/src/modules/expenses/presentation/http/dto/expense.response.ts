@@ -34,4 +34,7 @@ export interface ExpenseResponse {
   updatedBy: string | null;
   updatedByName?: string | null;
   updatedAt: string;
+  /** H-N21 (10-dic-2026): solo incluido cuando el actor tiene AUDIT.VIEW_ACTORS (Gerencia / Admin). */
+  registradoPor?: { id: string; nombre: string } | null;
+  registradoEn?: string | null;
 }

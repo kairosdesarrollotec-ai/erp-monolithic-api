@@ -28,4 +28,5 @@ export class ListReservationsQueryDto {
 
   @IsOptional() @IsISO8601() cursorCreatedAt?: string;
   @IsOptional() @IsUUID() cursorId?: string;
+  @IsOptional() createdBy?: string;
 }

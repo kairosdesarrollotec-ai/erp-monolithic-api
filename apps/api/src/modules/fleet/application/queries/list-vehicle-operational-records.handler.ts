@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
 import type { VehicleOperationalRecordResult } from '../commands/record-vehicle-operational-format.handler';
+import { VehiclePhotoStoragePort } from '../ports/vehicle-photo-storage.port';
 
 export interface ListVehicleOperationalRecordsQuery {
   firebaseUid: string;
@@ -10,6 +11,8 @@ export interface ListVehicleOperationalRecordsQuery {
   branchId: string;
   vehicleId: string;
   formatType?: string;
+  observationStatus?: string;
+  severityGrade?: string;
   limit?: number;
   offset?: number;
 }
@@ -24,6 +27,7 @@ export class ListVehicleOperationalRecordsHandler {
   constructor(
     private readonly access: FleetAccessService,
     private readonly prisma: PrismaService,
+    @Optional() private readonly photoStorage?: VehiclePhotoStoragePort,
   ) {}
 
   async execute(query: ListVehicleOperationalRecordsQuery): Promise<ListVehicleOperationalRecordsResult> {
@@ -54,6 +58,8 @@ export class ListVehicleOperationalRecordsHandler {
       vehicleId: query.vehicleId,
       operatingCompanyId: scope.operatingCompanyId,
       ...(query.formatType ? { formatType: query.formatType } : {}),
+      ...(query.observationStatus ? { observationStatus: query.observationStatus } : {}),
+      ...(query.severityGrade ? { severityGrade: query.severityGrade } : {}),
     };
 
     const [items, total] = await Promise.all([
@@ -66,27 +72,45 @@ export class ListVehicleOperationalRecordsHandler {
       this.prisma.vehicleOperationalRecord.count({ where }),
     ]);
 
+    const mappedItems: VehicleOperationalRecordResult[] = await Promise.all(
+      items.map(async (r) => {
+        const data = (r.data ?? {}) as Record<string, unknown>;
+        const rawUrl = (data.documentUrl ?? data.fileUrl ?? data.photoUrl ?? data.url ?? data.objectUrl) as string | undefined;
+        let documentUrl: string | null = null;
+        if (rawUrl && typeof rawUrl === 'string' && rawUrl.trim()) {
+          documentUrl = this.photoStorage ? await this.photoStorage.generateSignedReadUrl(rawUrl) : rawUrl;
+        }
+
+        return {
+          id: r.id,
+          vehicleId: r.vehicleId,
+          formatType: r.formatType,
+          processType: r.processType,
+          processId: r.processId,
+          odometerKm: r.odometerKm,
+          fuelLevelLines: r.fuelLevelLines,
+          data,
+          observations: r.observations,
+          detail: deriveOperationalRecordDetail(r.formatType, r.observations, data),
+          observationStatus: r.observationStatus,
+          severityGrade: r.severityGrade,
+          sourceFormatType: r.sourceFormatType,
+          sourceRecordId: r.sourceRecordId,
+          sourceZone: r.sourceZone,
+          subsanacionAction: r.subsanacionAction,
+          subsanatedBy: r.subsanatedBy,
+          subsanatedByName: r.subsanatedByName,
+          subsanatedAt: r.subsanatedAt,
+          performedBy: r.performedBy,
+          performedAt: r.performedAt,
+          createdAt: r.createdAt,
+          documentUrl,
+        };
+      }),
+    );
+
     return {
-      items: items.map((r) => ({
-        id: r.id,
-        vehicleId: r.vehicleId,
-        formatType: r.formatType,
-        processType: r.processType,
-        processId: r.processId,
-        odometerKm: r.odometerKm,
-        fuelLevelLines: r.fuelLevelLines,
-        data: r.data as Record<string, unknown>,
-        observations: r.observations,
-        detail: deriveOperationalRecordDetail(r.formatType, r.observations, r.data as Record<string, unknown>),
-        observationStatus: r.observationStatus,
-        subsanacionAction: r.subsanacionAction,
-        subsanatedBy: r.subsanatedBy,
-        subsanatedByName: r.subsanatedByName,
-        subsanatedAt: r.subsanatedAt,
-        performedBy: r.performedBy,
-        performedAt: r.performedAt,
-        createdAt: r.createdAt,
-      })),
+      items: mappedItems,
       total,
     };
   }

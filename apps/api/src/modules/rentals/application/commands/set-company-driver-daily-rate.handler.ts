@@ -11,6 +11,7 @@ import {
   CompanyDriverRateNotApplicableError,
 } from '../../domain/rental-errors';
 import { computeCompanyDriverCharge, normalizeManualDailyRate } from '../../domain/company-driver-charge';
+import { resolveBillingWindow } from '../../domain/billing-window';
 import { isCompanyDriverVariantCode } from '../../domain/contract-variant';
 import { SetCompanyDriverDailyRateCommand } from './set-company-driver-daily-rate.command';
 
@@ -106,14 +107,47 @@ export class SetCompanyDriverDailyRateHandler {
         tx,
       );
 
+      // C1 Ronda 4 (11-dic-2026): usar resolveBillingWindow (con días cotizados de consulta si el alquiler
+      // directo aún no tiene startAt/expectedEndAt) para nunca sobrescribir rental_charge_lines con days=0 / subtotal=0.
+      const inquiryForDays =
+        !updated.reservationId &&
+        !updated.expectedEndAt &&
+        updated.inquiryId &&
+        typeof this.rentals.findInquiryForRental === 'function'
+          ? await this.rentals.findInquiryForRental(updated.inquiryId, scope.organizationId, tx)
+          : null;
+      const billingWindow = resolveBillingWindow({
+        startAt: updated.startAt,
+        expectedEndAt: updated.expectedEndAt,
+        estimatedDays: inquiryForDays?.quotations?.[0]?.estimatedDays ?? null,
+        fallbackStartAt: updated.createdAt ?? new Date(),
+      });
+
       // Misma vista que el GET: el front muestra origen/total sin pedir otro GET.
       const companyDriverCharge = computeCompanyDriverCharge({
         dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
         currency: process.env.COMPANY_DRIVER_DAILY_RATE_CURRENCY,
         manualDailyRate: updated.companyDriverDailyRate,
-        startAt: updated.startAt,
-        expectedEndAt: updated.expectedEndAt,
+        startAt: billingWindow.startAt,
+        expectedEndAt: billingWindow.expectedEndAt,
       });
+
+      // H-P1b (10-dic-2026): persiste la línea detallada SERVICIO_CONDUCTOR del alquiler.
+      if (this.rentals.upsertChargeLine && companyDriverCharge.configured && Number(companyDriverCharge.total) > 0) {
+        await this.rentals.upsertChargeLine(
+          {
+            rentalId: rental.id,
+            concept: 'SERVICIO_CONDUCTOR',
+            dailyRate: companyDriverCharge.dailyRate,
+            days: companyDriverCharge.days,
+            subtotal: companyDriverCharge.total,
+            currency: companyDriverCharge.currency,
+            registeredBy: command.firebaseUid,
+          },
+          tx,
+        );
+      }
+
       return { ...updated, companyDriverCharge };
     });
   }

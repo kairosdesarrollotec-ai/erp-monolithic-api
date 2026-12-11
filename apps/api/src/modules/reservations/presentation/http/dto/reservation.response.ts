@@ -1,6 +1,9 @@
 import { VehicleDataWarning } from '../../../../../common/domain/vehicle-data-warnings';
 import { ReservationStatus } from '../../../domain/reservation-status';
 import { ChannelMode, CustomerLocation } from '../../../domain/channel-mode';
+import type { ReservationHoldChannel } from '../../../domain/reservation-hold';
+
+export type ReservationHoldReleasedReason = 'PAYMENT_REGISTERED' | 'EXPIRED' | 'CONFIRMED';
 
 export interface SaleResolutionResponse {
   id: string;
@@ -75,12 +78,30 @@ export interface ReservationResponse {
     isRemote?: boolean;
     video360Uploaded?: boolean;
     signedAcceptanceUploaded?: boolean;
+    /** R5 (Hallazgo 28): lista exacta de documentos faltantes para poder confirmar la reserva según modalidad. */
+    missingDocuments?: string[];
   };
   missingRequirements: string[];
   /** Decision 8: comprobante del pago registrado (null si aun no se registro). */
   payment: ReservationPaymentResponse | null;
   confirmedAt: string | null;
   createdAt: string;
+  createdBy?: string;
+  createdByName?: string | null;
+  /** T5 (Ola 2): fecha/hora ISO UTC en que vence el bloqueo temporal del borrador (null si no hay bloqueo vigente). */
+  holdExpiresAt: string | null;
+  /** T5 (Ola 2): canal del bloqueo temporal vigente (PRESENCIAL | REMOTO; null si no hay bloqueo vigente). */
+  holdChannel: ReservationHoldChannel | null;
+  /** R5: motivo por el cual el bloqueo temporal ya no está vigente (PAYMENT_REGISTERED | EXPIRED | CONFIRMED; null si sigue activo o fue cancelada). */
+  holdReleasedReason?: ReservationHoldReleasedReason | null;
+  /** 2026-12-04: fecha/hora ISO UTC en que venció el bloqueo temporal (null si sigue vigente o no venció). */
+  holdExpiredAt?: string | null;
+  /** R5: tope máximo absoluto (ISO UTC) hasta el cual se puede ampliar el bloqueo vigente (null si no hay bloqueo vigente). */
+  holdMaxExpiresAt?: string | null;
+  /** R5: cantidad de ampliaciones usadas en el bloqueo vigente (null si no hay bloqueo vigente). */
+  holdExtensionsUsed?: number | null;
+  /** R5: duración máxima acumulada permitida en minutos para el canal del bloqueo vigente (60 presencial / 120 remoto; null si no hay bloqueo). */
+  holdMaxMinutes?: number | null;
   /** RES-08: true si ya llego la fecha pactada (now >= startAt). El no-show NO es automatico (pendiente de Fiorella). */
   startDatePassed: boolean;
   /** RES-07: ultima resolucion por venta del vehiculo. Solo el detalle (GET /reservations/{id}) la incluye. */

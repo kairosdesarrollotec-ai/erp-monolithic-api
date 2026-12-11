@@ -257,6 +257,26 @@ model AuditEvent {
   @@map("audit_events")
 }
 
+/// Historial de sesiones de uso por usuario iniciadas desde el servidor (Fase 2, punto 5.1).
+model UserSession {
+  id                 String    @id @default(uuid())
+  organizationId     String    @map("organization_id")
+  operatingCompanyId String    @map("operating_company_id")
+  branchId           String    @map("branch_id")
+  userId             String    @map("user_id") @db.VarChar(128)
+  startedAt          DateTime  @default(now()) @map("started_at")
+  lastActivityAt     DateTime  @default(now()) @map("last_activity_at")
+  endedAt            DateTime? @map("ended_at")
+  ipAddress          String?   @map("ip_address") @db.VarChar(64)
+  userAgent          String?   @map("user_agent") @db.VarChar(300)
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([organizationId, operatingCompanyId, branchId, startedAt(sort: Desc)], map: "user_sessions_organization_id_operating_company_id_branch_idx")
+  @@index([userId, startedAt(sort: Desc)])
+  @@map("user_sessions")
+}
+
 /// TDD-KAIROS-TRANSVERSAL.md 7.4 - compromisos de vehiculo compartidos
 /// entre Reserva y Alquiler (evita doble asignacion del mismo vehiculo)
 model VehicleCommitment {
@@ -335,6 +355,7 @@ model Company {
   hrDocumentVersions HrDocumentVersion[]
   hrDocumentReads HrDocumentRead[]
   expectationDocuments ExpectationDocument[]
+  bankAccounts CompanyBankAccount[]
 
   /// Hallazgo CRITICO de revision de seguimiento de PR#4 (revalidacion de
   /// 9e33c4f): sin esta clave compuesta, `organizationId` de una
@@ -504,15 +525,21 @@ model Customer {
   /// Motivo del ultimo cambio del semaforo (decision 28-oct H-17) y cuando ocurrio.
   statusReason       String?             @map("status_reason") @db.VarChar(500)
   statusChangedAt    DateTime?           @map("status_changed_at")
+  /// P2 (27-nov-2026): Vigencia de documentos opcional para alerta (sin bloqueo).
+  dniExpiresAt       DateTime?           @map("dni_expires_at")
+  driverLicenseExpiresAt DateTime?       @map("driver_license_expires_at")
   createdAt          DateTime            @default(now()) @map("created_at")
+  createdBy          String?             @map("created_by") @db.VarChar(128)
+  createdByName      String?             @map("created_by_name") @db.VarChar(200)
   updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at")
 
-  operatingCompany Company       @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId])
-  reservations     Reservation[]
-  inquiries        Inquiry[]
-  rentals          Rental[]
-  rentalParties    RentalParty[]
-  returns          RentalReturn[]
+  operatingCompany     Company               @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId])
+  reservations         Reservation[]
+  inquiries            Inquiry[]
+  rentals              Rental[]
+  rentalParties        RentalParty[]
+  returns              RentalReturn[]
+  returnPendingCharges ReturnPendingCharge[]
 
   @@unique([id, operatingCompanyId])
   @@unique([operatingCompanyId, documentType, documentNumber])
@@ -558,7 +585,13 @@ model Vehicle {
   rateLibre          Decimal? @map("rate_libre") @db.Decimal(10, 2)
   /// Monto de penalidad por linea faltante de combustible (PEN) segun tarifario VR.01 (editable en Flota).
   fuelPenaltyPerLine Decimal? @map("fuel_penalty_per_line") @db.Decimal(10, 2)
+  /// 2026-12-04: Máximo de líneas del medidor de combustible del vehículo (entero 1..64). Obligatorio al crear; NULL en legados sin lecturas RNC.
+  fuelMaxLines       Int?     @map("fuel_max_lines")
+  /// P1 (27-nov-2026, deprecado en favor de fuel_max_lines): Capacidad de líneas de combustible del tablero.
+  fuelLevelLinesCapacity Int? @map("fuel_level_lines_capacity")
   createdAt          DateTime @default(now()) @map("created_at")
+  createdBy          String?  @map("created_by") @db.VarChar(128)
+  createdByName      String?  @map("created_by_name") @db.VarChar(200)
   updatedAt          DateTime @default(now()) @updatedAt @map("updated_at")
 
   operatingCompany Company       @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId])
@@ -570,6 +603,7 @@ model Vehicle {
   operationalRecords VehicleOperationalRecord[]
   formatReminders    VehicleFormatReminder[]
   expenses           Expense[]
+  reservationHolds   ReservationVehicleHold[]
 
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId])
@@ -668,6 +702,7 @@ model Inquiry {
   closedReason           String?             @map("closed_reason")
   createdAt              DateTime            @default(now()) @map("created_at")
   createdBy              String              @map("created_by")
+  createdByName          String?             @map("created_by_name") @db.VarChar(200)
   version                Int                 @default(1)
 
   /// FK COMPUESTA hacia Company(id, organizationId) - mismo patron que
@@ -688,6 +723,7 @@ model Inquiry {
 
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId])
+  @@index([operatingCompanyId, createdBy])
   /// Hallazgo MEDIO de revalidacion PR#7 ("keyset real createdAt/id"):
   /// respalda el filtro de scope + orden (created_at DESC, id DESC) de la
   /// bandeja paginada.
@@ -821,8 +857,11 @@ model Reservation {
   paymentVoucherDocumentId  String?   @map("payment_voucher_document_id") @db.Uuid
   paymentRegisteredBy       String?   @map("payment_registered_by")
   confirmedAt           DateTime?         @map("confirmed_at")
+  /// 2026-12-04: Fecha/hora en que venció el bloqueo temporal (hold) de la reserva en borrador.
+  holdExpiredAt         DateTime?         @map("hold_expired_at")
   createdAt             DateTime          @default(now()) @map("created_at")
   createdBy             String            @map("created_by")
+  createdByName         String?           @map("created_by_name") @db.VarChar(200)
   version               Int               @default(1)
 
   /// Hallazgo ALTO de revision de seguimiento de PR#6 (d442508,
@@ -853,6 +892,7 @@ model Reservation {
   documents   ReservationDocument[]
   resolutions ReservationResolution[]
   reminder    ReservationReminder?
+  vehicleHold ReservationVehicleHold?
 
   // Hallazgo critico PR#6 ("IDOR entre sedes/empresas"): este indice
   // respalda el filtro de scope completo (organizationId +
@@ -860,7 +900,35 @@ model Reservation {
   // mutaciones - antes solo existia el indice por operatingCompanyId.
   @@index([organizationId, operatingCompanyId, branchId, status, createdAt])
   @@index([customerId, createdAt])
+  @@index([operatingCompanyId, createdBy])
   @@map("reservations")
+}
+
+/// T5 (Ola 2): bloqueo suave temporal para reservas en borrador (DRAFT).
+/// NO se integra en EXCLUDE USING gist porque now() es volatil; los bloqueos
+/// vencidos (expires_at <= now()) se ignoran en todas las consultas aunque
+/// aun no hayan sido depurados por el barrido periodico.
+model ReservationVehicleHold {
+  id                 String   @id @default(uuid())
+  organizationId     String   @map("organization_id")
+  operatingCompanyId String   @map("operating_company_id")
+  reservationId      String   @unique @map("reservation_id")
+  vehicleId          String   @map("vehicle_id")
+  startsAt           DateTime @map("starts_at")
+  endsAt             DateTime @map("ends_at")
+  channel            String   @db.VarChar(20)
+  expiresAt          DateTime @map("expires_at")
+  extendedCount      Int      @default(0) @map("extended_count")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  vehicle     Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, expiresAt])
+  @@index([expiresAt])
+  @@index([organizationId, operatingCompanyId])
+  @@map("reservation_vehicle_holds")
 }
 
 /// TDD-RES-001.md seccion 9.3 - evidencia de aceptacion remota (BR-RES-006).
@@ -1069,6 +1137,7 @@ model Rental {
   alcoholTestResult  AlcoholTestResult? @map("alcohol_test_result")
   createdAt          DateTime           @default(now()) @map("created_at")
   createdBy          String             @map("created_by")
+  createdByName      String?            @map("created_by_name") @db.VarChar(200)
   updatedAt          DateTime           @default(now()) @updatedAt @map("updated_at")
   updatedBy          String             @map("updated_by")
   version            Int                @default(1)
@@ -1087,21 +1156,35 @@ model Rental {
   reservation      Reservation? @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   inquiry          Inquiry?     @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
 
-  parties          RentalParty[]
-  notaryEvaluation NotaryEvaluation?
-  contract         RentalContract?
-  deposit          RentalDeposit?
-  extensions       RentalExtension[]
-  evidence         RentalEvidence[]
-  documents        RentalDocument[]
-  rentalReturn     RentalReturn?
-  incidents        Incident[]
-  companyExpenses  CompanyExpense[]
+  /// DEPRECADO (DEC-ALQ-RESERVA-ANTICIPO-001, 7-dic-2026): columna introducida en 4f9d721 y retirada
+  /// de la lógica/API; la reserva es siempre anticipo de la garantía (salvo conductor de empresa).
+  /// No se lee ni se escribe; se conserva en BD sin migración destructiva hasta limpieza programada.
+  reservationCreditTarget String? @default("GUARANTEE") @map("reservation_credit_target") @db.VarChar(20)
+
+  /// T9 (Ola 2): Banderas de revalidación cuando se re-guardan pasos anteriores con cambios críticos.
+  validationRequiresRecheck Boolean @default(false) @map("validation_requires_recheck")
+  notaryRequiresRecheck     Boolean @default(false) @map("notary_requires_recheck")
+  contractRequiresRecheck   Boolean @default(false) @map("contract_requires_recheck")
+
+  parties              RentalParty[]
+  notaryEvaluation     NotaryEvaluation?
+  contract             RentalContract?
+  deposit              RentalDeposit?
+  payments             RentalPayment[]
+  chargeLines          RentalChargeLine[]
+  extensions           RentalExtension[]
+  evidence             RentalEvidence[]
+  documents            RentalDocument[]
+  rentalReturn         RentalReturn?
+  returnPendingCharges ReturnPendingCharge[]
+  incidents            Incident[]
+  companyExpenses      CompanyExpense[]
 
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId, status, createdAt(sort: Desc)])
   @@index([organizationId, operatingCompanyId, branchId, status, createdAt(sort: Desc)])
   @@index([customerId, createdAt(sort: Desc)])
+  @@index([operatingCompanyId, createdBy])
   @@map("rentals")
 }
 
@@ -1122,6 +1205,10 @@ model RentalEvidence {
   type               RentalEvidenceType
   zone               String
   objectUrl          String             @map("object_url")
+  /// T10 (27-nov-2026): Rótulo opcional de video (e.g. INTERNO, EXTERNO, VUELTA_MANZANA).
+  videoTag           String?            @map("video_tag") @db.VarChar(50)
+  /// Cierre Ola 2 (T3): Duración declarada por el cliente en segundos (videos del checklist >= 300 s).
+  durationSeconds    Int?               @map("duration_seconds")
   uploadedBy         String             @map("uploaded_by")
   uploadedAt         DateTime           @default(now()) @map("uploaded_at")
 
@@ -1169,6 +1256,17 @@ model NotaryEvaluation {
   biometricVerifiedBy String?  @map("biometric_verified_by")
   /// Alquileres previos (CLOSED) del cliente usados en la decision (auditable).
   previousRentalsCount Int?    @map("previous_rentals_count")
+  /// TAREA 2 / Punto 1 (Ola 2): persistencia de identidad RENIEC unificada en evaluacion notarial.
+  reniecVerified            Boolean?  @map("reniec_verified")
+  reniecVerifiedBy          String?   @map("reniec_verified_by")
+  reniecVerifiedAt          DateTime? @map("reniec_verified_at")
+  reniecExceptionReason     String?   @map("reniec_exception_reason") @db.VarChar(500)
+  reniecExceptionApprovedBy String?   @map("reniec_exception_approved_by")
+  /// T2 (1-dic-2026): modalidad de verificacion (NOTARY | RENIEC) y registro de verificacion sin notaria (campos opcionales, aditivos).
+  identityMode              String?   @map("identity_mode") @db.VarChar(20)
+  reniecVerifierName        String?   @map("reniec_verifier_name") @db.VarChar(150)
+  reniecResult              String?   @map("reniec_result") @db.VarChar(30)
+  backgroundCheckReviewed   Boolean?  @map("background_check_reviewed")
 
   rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
 
@@ -1199,12 +1297,53 @@ model RentalContract {
   fingerprintMarkedBy String?   @map("fingerprint_marked_by")
   fingerprintMarkedAt DateTime? @map("fingerprint_marked_at")
   formalizedBy        String?   @map("formalized_by")
+  correlativeNumber   String?   @map("correlative_number") @db.VarChar(50)
+  sequenceNumber      Int?      @map("sequence_number")
+  printedAt           DateTime? @map("printed_at")
+  printCount          Int       @default(0) @map("print_count")
+  printedBy           String?   @map("printed_by")
+  isVoided            Boolean   @default(false) @map("is_voided")
+  voidReason          String?   @map("void_reason")
+  voidedBy            String?   @map("voided_by")
+  voidedAt            DateTime? @map("voided_at")
+  /// A1 (hallazgo 21): traza de números correlativos anulados previos cuando el contrato se reemite.
+  voidedHistory       Json?     @map("voided_history")
   createdAt     DateTime  @default(now()) @map("created_at")
 
   rental      Rental    @relation(fields: [rentalId], references: [id], onDelete: Cascade)
   templateNew Template? @relation(fields: [templateId], references: [id], onDelete: Restrict)
 
   @@map("rental_contracts")
+}
+
+model BranchContractSequence {
+  id             String   @id @default(uuid())
+  organizationId String   @map("organization_id")
+  companyId      String   @map("company_id")
+  branchId       String   @map("branch_id")
+  lastNumber     Int      @default(0) @map("last_number")
+  year           Int?     @map("year")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@unique([companyId, branchId], name: "company_branch_seq_unique")
+  @@map("branch_contract_sequences")
+}
+
+model ContractPrintLog {
+  id                String   @id @default(uuid())
+  organizationId    String   @map("organization_id")
+  companyId         String   @map("company_id")
+  branchId          String   @map("branch_id")
+  rentalId          String   @map("rental_id")
+  contractId        String   @map("contract_id")
+  correlativeNumber String?  @map("correlative_number")
+  sequenceNumber    Int?     @map("sequence_number")
+  printType         String   @map("print_type") @db.VarChar(30)
+  watermark         String?  @map("watermark") @db.VarChar(50)
+  printedBy         String   @map("printed_by")
+  printedAt         DateTime @default(now()) @map("printed_at")
+
+  @@map("contract_print_logs")
 }
 
 /// Bug-07 / ALQ-06 - documentos adjuntos del cliente en la etapa de validaciones.
@@ -1214,6 +1353,8 @@ model RentalDocument {
   rentalId     String   @map("rental_id")
   documentType String   @map("document_type") @db.VarChar(40)
   objectUrl    String   @map("object_url")
+  /// P2 (27-nov-2026): Fecha de vencimiento opcional del documento cargado.
+  expiresAt    DateTime? @map("expires_at")
   createdAt    DateTime @default(now()) @map("created_at")
 
   rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
@@ -1298,6 +1439,9 @@ model RentalDeposit {
   externalAgentVerifiedBy  String?   @map("external_agent_verified_by")
   paymentVoucherDocumentId String?   @map("payment_voucher_document_id") @db.Uuid
   paymentRegisteredBy      String?   @map("payment_registered_by")
+  destinationBankAccountId String?   @map("destination_bank_account_id") @db.Uuid
+  destinationBankName      String?   @map("destination_bank_name") @db.VarChar(60)
+  destinationAccountNumber String?   @map("destination_account_number") @db.VarChar(40)
   createdAt      DateTime                  @default(now()) @map("created_at")
 
   rental      Rental                    @relation(fields: [rentalId], references: [id], onDelete: Cascade)
@@ -1338,6 +1482,73 @@ model RentalExtension {
 
   @@index([rentalId])
   @@map("rental_extensions")
+}
+
+/// TAREA 4 (Ola 2): Pagos de alquiler (independiente de la garantía).
+model RentalPayment {
+  id                       String    @id @default(uuid())
+  rentalId                 String    @map("rental_id")
+  amount                   Decimal   @db.Decimal(12, 2)
+  currency                 String    @default("PEN") @db.Char(3)
+  method                   String    @db.VarChar(20)
+  operationNumber          String?   @map("operation_number") @db.VarChar(60)
+  payerName                String?   @map("payer_name") @db.VarChar(120)
+  payerDocumentNumber      String?   @map("payer_document_number") @db.VarChar(30)
+  destinationBankAccountId String?   @map("destination_bank_account_id") @db.Uuid
+  destinationBankName      String?   @map("destination_bank_name") @db.VarChar(60)
+  destinationAccountNumber String?   @map("destination_account_number") @db.VarChar(40)
+  voucherDocumentId        String?   @map("voucher_document_id") @db.Uuid
+  /// H-P1b (10-dic-2026): snapshot de líneas que componen el pago (ALQUILER, SERVICIO_CONDUCTOR, RESERVA_APLICADA).
+  breakdownLines           Json?     @map("breakdown_lines")
+  status                   String    @default("PAID") @db.VarChar(20)
+  registeredBy             String    @map("registered_by")
+  registeredAt             DateTime  @default(now()) @map("registered_at")
+
+  rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+
+  @@index([rentalId])
+  @@map("rental_payments")
+}
+
+/// H-P1b (10-dic-2026): línea detallada de cargos del alquiler (p. ej. SERVICIO_CONDUCTOR con tarifa diaria, días y subtotal).
+model RentalChargeLine {
+  id           String   @id @default(uuid())
+  rentalId     String   @map("rental_id")
+  concept      String   @db.VarChar(40)
+  dailyRate    Decimal  @map("daily_rate") @db.Decimal(10, 2)
+  days         Int
+  subtotal     Decimal  @db.Decimal(12, 2)
+  currency     String   @default("PEN") @db.Char(3)
+  registeredBy String   @map("registered_by") @db.VarChar(128)
+  registeredAt DateTime @default(now()) @map("registered_at") @db.Timestamptz(6)
+  updatedBy    String?  @map("updated_by") @db.VarChar(128)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  notes        String?  @db.VarChar(500)
+
+  rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+
+  @@unique([rentalId, concept], map: "rental_charge_lines_rental_concept_key")
+  @@index([rentalId], map: "rental_charge_lines_rental_id_idx")
+  @@map("rental_charge_lines")
+}
+
+/// TAREA 4 (Ola 2): Catálogo de cuentas bancarias de la empresa para cobros de alquiler y garantía.
+model CompanyBankAccount {
+  id                 String   @id @default(uuid())
+  organizationId     String   @map("organization_id")
+  operatingCompanyId String   @map("operating_company_id")
+  bankName           String   @map("bank_name") @db.VarChar(60)
+  accountNumber      String   @map("account_number") @db.VarChar(40)
+  cci                String?  @map("cci") @db.VarChar(40)
+  currency           String   @default("PEN") @db.Char(3)
+  alias              String?  @map("alias") @db.VarChar(100)
+  active             Boolean  @default(true)
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  operatingCompany Company @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@index([operatingCompanyId, active])
+  @@map("company_bank_accounts")
 }
 
 /// TDD-04-devolucion seccion 8.1 - 8 estados del ciclo de vida de Devolución.
@@ -1457,6 +1668,7 @@ model RentalReturn {
   scheduledAt           DateTime           @map("scheduled_at")
   receivedAt            DateTime?          @map("received_at")
   inspectedAt           DateTime?          @map("inspected_at")
+  inspectedBy           String?            @map("inspected_by")
   closedAt              DateTime?          @map("closed_at")
   closedBy              String?            @map("closed_by")
   finalSettlementAmount Decimal?           @map("final_settlement_amount") @db.Decimal(12, 2)
@@ -1468,6 +1680,7 @@ model RentalReturn {
   notes                 String?
   createdAt             DateTime           @default(now()) @map("created_at")
   createdBy             String             @map("created_by")
+  createdByName         String?            @map("created_by_name") @db.VarChar(200)
   updatedAt             DateTime           @default(now()) @updatedAt @map("updated_at")
   updatedBy             String             @map("updated_by")
   version               Int                @default(1)
@@ -1484,13 +1697,15 @@ model RentalReturn {
   incidents             Incident[]
   reminder              ReturnReminder?
   zoneMarks             ReturnZoneMark[]
-  depositReview         DepositReview?
+  depositReview           DepositReview?
   depositManualDeductions DepositManualDeduction[]
+  pendingCharges          ReturnPendingCharge[]
 
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId, status, createdAt(sort: Desc)])
   @@index([organizationId, operatingCompanyId, branchId, status, createdAt(sort: Desc)])
   @@index([rentalId])
+  @@index([operatingCompanyId, createdBy])
   @@map("returns")
 }
 
@@ -1595,6 +1810,10 @@ model ReturnEvidence {
   type               ReturnEvidenceType
   zone               String
   objectUrl          String             @map("object_url")
+  /// T10 (27-nov-2026): Rótulo opcional de video (e.g. INTERNO, EXTERNO, VUELTA_MANZANA).
+  videoTag           String?            @map("video_tag") @db.VarChar(50)
+  /// Cierre Ola 2 (T3): Duración declarada por el cliente en segundos (videos del checklist >= 300 s).
+  durationSeconds    Int?               @map("duration_seconds")
   uploadedBy         String             @map("uploaded_by")
   uploadedAt         DateTime           @default(now()) @map("uploaded_at")
 
@@ -1681,6 +1900,7 @@ model Incident {
   resolvedAt         DateTime?        @map("resolved_at")
   createdAt          DateTime         @default(now()) @map("created_at")
   createdBy          String           @map("created_by")
+  createdByName      String?          @map("created_by_name") @db.VarChar(200)
   updatedAt          DateTime         @default(now()) @updatedAt @map("updated_at")
   updatedBy          String           @map("updated_by")
   version            Int              @default(1)
@@ -2037,6 +2257,8 @@ model Employee {
   firebaseUid           String?            @map("firebase_uid") @db.VarChar(128)
   version               Int                @default(1)
   createdAt             DateTime           @default(now()) @map("created_at")
+  createdBy             String?            @map("created_by") @db.VarChar(128)
+  createdByName         String?            @map("created_by_name") @db.VarChar(200)
   updatedAt             DateTime           @updatedAt @map("updated_at")
 
   operatingCompany Company                 @relation(fields: [operatingCompanyId, organizationId], references: [id, organizationId])
@@ -2510,6 +2732,10 @@ model VehicleOperationalRecord {
   subsanatedBy       String?   @map("subsanated_by")
   subsanatedByName   String?   @map("subsanated_by_name")
   subsanatedAt       DateTime? @map("subsanated_at")
+  severityGrade      String?   @map("severity_grade") @db.VarChar(30)
+  sourceFormatType   String?   @map("source_format_type") @db.VarChar(40)
+  sourceRecordId     String?   @map("source_record_id") @db.VarChar(100)
+  sourceZone         String?   @map("source_zone") @db.VarChar(60)
   performedBy        String   @map("performed_by")
   performedAt        DateTime @default(now()) @map("performed_at")
   createdAt          DateTime @default(now()) @map("created_at")
@@ -2776,6 +3002,44 @@ model DepositManualDeduction {
   @@index([returnId], map: "deposit_manual_deductions_return_id_idx")
   @@index([operatingCompanyId, type], map: "deposit_manual_deductions_company_type_idx")
   @@map("deposit_manual_deductions")
+}
+
+/// H-D2 (10-dic-2026): cargos pendientes a cobrar aparte cuando una devolución sin garantía registra multas o daños.
+model ReturnPendingCharge {
+  id                     String    @id @default(uuid())
+  organizationId         String    @map("organization_id")
+  operatingCompanyId     String    @map("operating_company_id")
+  branchId               String    @map("branch_id")
+  returnId               String    @map("return_id")
+  rentalId               String    @map("rental_id")
+  customerId             String    @map("customer_id")
+  concept                String    @db.VarChar(40)
+  description            String    @db.VarChar(300)
+  amount                 Decimal   @db.Decimal(12, 2)
+  currency               String    @default("PEN") @db.Char(3)
+  status                 String    @default("PENDING") @db.VarChar(20)
+  paidAmount             Decimal?  @map("paid_amount") @db.Decimal(12, 2)
+  paymentMethod          String?   @map("payment_method") @db.VarChar(30)
+  paymentOperationNumber String?   @map("payment_operation_number") @db.VarChar(100)
+  payerName              String?   @map("payer_name") @db.VarChar(200)
+  payerDocumentNumber    String?   @map("payer_document_number") @db.VarChar(40)
+  voucherDocumentId      String?   @map("voucher_document_id") @db.VarChar(128)
+  paidAt                 DateTime? @map("paid_at") @db.Timestamptz(6)
+  paidBy                 String?   @map("paid_by") @db.VarChar(128)
+  paidByName             String?   @map("paid_by_name") @db.VarChar(200)
+  createdBy              String    @map("created_by") @db.VarChar(128)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  rentalReturn RentalReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  rental       Rental       @relation(fields: [rentalId], references: [id], onDelete: Cascade)
+  customer     Customer     @relation(fields: [customerId, operatingCompanyId], references: [id, operatingCompanyId])
+
+  @@unique([returnId, concept], map: "return_pending_charges_return_concept_key")
+  @@index([operatingCompanyId, status, createdAt(sort: Desc)], map: "return_pending_charges_company_status_idx")
+  @@index([operatingCompanyId, status, paidAt(sort: Desc)], map: "return_pending_charges_company_paid_at_idx")
+  @@index([customerId, status], map: "return_pending_charges_customer_status_idx")
+  @@map("return_pending_charges")
 }
 
 

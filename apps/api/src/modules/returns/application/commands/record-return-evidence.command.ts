@@ -9,5 +9,6 @@ export class RecordReturnEvidenceCommand {
     public readonly type: ReturnEvidenceType,
     public readonly zone: string,
     public readonly objectUrl: string,
+    public readonly durationSeconds?: number,
   ) {}
 }

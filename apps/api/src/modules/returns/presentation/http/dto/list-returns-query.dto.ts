@@ -23,4 +23,7 @@ export class ListReturnsQueryDto {
   @IsOptional()
   @IsUUID()
   cursorId?: string;
+
+  @IsOptional()
+  createdBy?: string;
 }

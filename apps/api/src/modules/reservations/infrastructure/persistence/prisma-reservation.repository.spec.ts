@@ -1,5 +1,5 @@
 import { PrismaReservationRepository, isVehicleCommitmentExclusionViolation } from './prisma-reservation.repository';
-import { VehicleNotAvailableError } from '../../domain/reservation-errors';
+import { VehicleHeldByDraftError, VehicleNotAvailableError } from '../../domain/reservation-errors';
 
 const START = new Date('2026-10-20T00:00:00.000Z');
 const END = new Date('2026-10-25T00:00:00.000Z');
@@ -181,6 +181,286 @@ describe('PrismaReservationRepository.create', () => {
     );
     expect(result.canComeToOffice).toBe(true);
     expect(result.customerLocation).toBe('AYACUCHO');
+  });
+
+  it('T5: crea bloqueo de 30 min para PRESENCIAL y 2 h para REMOTO; borrador sin vehículo no crea bloqueo', async () => {
+    const now = new Date('2026-12-02T15:00:00.000Z');
+    const baseRow = {
+      id: 'res-hold-1',
+      organizationId: 'o',
+      operatingCompanyId: 'c',
+      branchId: 'b',
+      inquiryId: 'inq-1',
+      customerId: 'cust-1',
+      vehicleId: 'v1',
+      channelMode: 'PRESENCIAL',
+      canComeToOffice: true,
+      customerLocation: 'AYACUCHO',
+      startAt: START,
+      endAt: END,
+      requiredPaymentAmount: '300.00',
+      currency: 'PEN',
+      paymentPolicyVersion: 1,
+      paymentValidatedAt: null,
+      documentsCompletedAt: null,
+      confirmedAt: null,
+      paymentMethod: null,
+      paymentAmount: null,
+      paymentOperationNumber: null,
+      payerName: null,
+      paymentVoucherDocumentId: null,
+      paymentRegisteredBy: null,
+      createdAt: now,
+      createdBy: 'uid-1',
+      version: 1,
+      status: 'DRAFT',
+      customer: { fullName: 'Juan Perez' },
+      vehicle: { brand: 'Toyota', model: 'Hilux', plate: 'ABC-123', passengerCapacity: 5, depositMinimum: null, fuelPrice: null },
+    };
+
+    const holdCreate = jest.fn().mockImplementation(({ data }: { data: any }) => Promise.resolve(data));
+    const prisma = {
+      vehicleCommitment: { findMany: jest.fn().mockResolvedValue([]) },
+      reservation: {
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockResolvedValue(baseRow),
+      },
+      reservationVehicleHold: {
+        findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+        create: holdCreate,
+      },
+    };
+    const repo = new PrismaReservationRepository(prisma as never);
+
+    // Presencial (30 min)
+    const presencial = await repo.create({
+      organizationId: 'o',
+      operatingCompanyId: 'c',
+      branchId: 'b',
+      inquiryId: 'inq-1',
+      customerId: 'cust-1',
+      vehicleId: 'v1',
+      channelMode: 'PRESENCIAL',
+      startAt: START,
+      endAt: END,
+      requiredPaymentAmount: '300.00',
+      currency: 'PEN',
+      paymentPolicyVersion: 1,
+      createdBy: 'uid-1',
+      now,
+    });
+    expect(presencial.holdChannel).toBe('PRESENCIAL');
+    expect(presencial.holdExpiresAt?.toISOString()).toBe('2026-12-02T15:30:00.000Z');
+
+    // Remoto (2 h)
+    const remoto = await repo.create({
+      organizationId: 'o',
+      operatingCompanyId: 'c',
+      branchId: 'b',
+      inquiryId: 'inq-2',
+      customerId: 'cust-1',
+      vehicleId: 'v1',
+      channelMode: 'VIRTUAL',
+      startAt: START,
+      endAt: END,
+      requiredPaymentAmount: '300.00',
+      currency: 'PEN',
+      paymentPolicyVersion: 1,
+      createdBy: 'uid-1',
+      now,
+    });
+    expect(remoto.holdChannel).toBe('REMOTO');
+    expect(remoto.holdExpiresAt?.toISOString()).toBe('2026-12-02T17:00:00.000Z');
+
+    // Borrador sin vehículo no crea bloqueo
+    holdCreate.mockClear();
+    await repo.create({
+      organizationId: 'o',
+      operatingCompanyId: 'c',
+      branchId: 'b',
+      customerId: 'cust-1',
+      vehicleId: '',
+      channelMode: 'PRESENCIAL',
+      startAt: START,
+      endAt: END,
+      requiredPaymentAmount: '300.00',
+      currency: 'PEN',
+      paymentPolicyVersion: 1,
+      createdBy: 'uid-1',
+      now,
+    });
+    expect(holdCreate).not.toHaveBeenCalled();
+  });
+
+  it('T5: segundo borrador sobre vehículo con bloqueo vigente falla con 409 VEHICLE_HELD_BY_DRAFT con heldUntil y holdingReservationId (sin datos personales)', async () => {
+    const now = new Date('2026-12-02T15:05:00.000Z');
+    const heldUntil = new Date('2026-12-02T15:30:00.000Z');
+    const prisma = {
+      vehicleCommitment: { findMany: jest.fn().mockResolvedValue([]) },
+      reservation: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn() },
+      reservationVehicleHold: {
+        findMany: jest.fn().mockResolvedValue([
+          { vehicleId: 'v1', reservationId: 'res-holding-99', startsAt: START, endsAt: END, expiresAt: heldUntil },
+        ]),
+      },
+    };
+    const repo = new PrismaReservationRepository(prisma as never);
+
+    const err = await repo
+      .create({
+        organizationId: 'o',
+        operatingCompanyId: 'c',
+        branchId: 'b',
+        customerId: 'cust-2',
+        vehicleId: 'v1',
+        channelMode: 'PRESENCIAL',
+        startAt: START,
+        endAt: END,
+        requiredPaymentAmount: '300.00',
+        currency: 'PEN',
+        paymentPolicyVersion: 1,
+        createdBy: 'uid-2',
+        now,
+      })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(VehicleHeldByDraftError);
+    const domainErr = err as VehicleHeldByDraftError;
+    expect(domainErr.httpStatus).toBe(409);
+    expect(domainErr.code).toBe('VEHICLE_HELD_BY_DRAFT');
+    expect(domainErr.extra).toEqual({
+      heldUntil: heldUntil.toISOString(),
+      holdingReservationId: 'res-holding-99',
+    });
+    // Sin datos personales en el payload de error
+    expect(JSON.stringify(domainErr.extra)).not.toContain('customer');
+    expect(prisma.reservation.create).not.toHaveBeenCalled();
+  });
+
+  it('R5: registerPayment elimina reservationVehicleHold y deja holdExpiresAt en null', async () => {
+    const deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+    const updatedRow = {
+      id: 'res-paid-qa',
+      organizationId: 'o',
+      operatingCompanyId: 'c',
+      branchId: 'b',
+      inquiryId: null,
+      customerId: 'cust-qa',
+      vehicleId: 'v1',
+      status: 'DRAFT',
+      channelMode: 'PRESENCIAL',
+      canComeToOffice: true,
+      customerLocation: 'AYACUCHO',
+      startAt: START,
+      endAt: END,
+      requiredPaymentAmount: { toString: () => '300.00' },
+      currency: 'PEN',
+      paymentPolicyVersion: 1,
+      paymentValidatedAt: new Date('2026-12-03T15:00:00Z'),
+      paymentAmount: { toFixed: () => '300.00' },
+      paymentMethod: 'YAPE',
+      paymentOperationNumber: 'OP-QA-1',
+      payerName: 'Cliente QA',
+      paymentVoucherDocumentId: 'doc-v-1',
+      paymentRegisteredBy: 'uid-qa',
+      documentsCompletedAt: null,
+      confirmedAt: null,
+      createdAt: new Date('2026-12-03T14:40:00Z'),
+      createdBy: 'uid-qa',
+      createdByName: 'Operador QA',
+      version: 2,
+      customer: { fullName: 'Cliente QA' },
+      vehicle: { plate: 'QA-111', brand: 'Kia', model: 'Rio', passengerCapacity: 5, depositMinimum: 500, fuelPrice: 18 },
+      documents: [],
+      vehicleHold: null,
+    };
+    const tx = {
+      reservationVehicleHold: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'hold-qa-1' }),
+        deleteMany,
+      },
+      reservation: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findFirstOrThrow: jest.fn().mockResolvedValue(updatedRow),
+      },
+    };
+
+    const repo = new PrismaReservationRepository({} as never);
+    const saved = await repo.registerPayment(
+      'res-paid-qa',
+      { organizationId: 'o', operatingCompanyId: 'c', branchId: 'b' },
+      1,
+      {
+        amount: '300.00',
+        method: 'YAPE',
+        operationNumber: 'OP-QA-1',
+        payerName: 'Cliente QA',
+        voucherDocumentId: 'doc-v-1',
+        registeredBy: 'uid-qa',
+      },
+      tx as never,
+    );
+
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: 'hold-qa-1' } });
+    expect(saved.holdExpiresAt).toBeNull();
+    expect(saved.paymentValidatedAt).toBeInstanceOf(Date);
+  });
+
+  it('2026-12-04: purgeExpiredHolds persiste holdExpiredAt en la reserva y registra RESERVATION_HOLD_EXPIRED en auditoría', async () => {
+    const expiredAt = new Date('2026-12-04T10:30:00.000Z');
+    const now = new Date('2026-12-04T10:35:00.000Z');
+    const tx = {
+      reservationVehicleHold: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'hold-exp-1',
+            organizationId: 'org-1',
+            reservationId: 'res-exp-1',
+            vehicleId: 'veh-1',
+            channel: 'PRESENCIAL',
+            expiresAt: expiredAt,
+          },
+        ]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      reservation: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      auditEvent: {
+        create: jest.fn().mockResolvedValue({ id: 'evt-1' }),
+      },
+    };
+    const prisma = {
+      reservationVehicleHold: { findMany: tx.reservationVehicleHold.findMany },
+      $transaction: jest.fn((cb: (client: unknown) => Promise<unknown>) => cb(tx)),
+    };
+
+    const repo = new PrismaReservationRepository(prisma as never);
+    const purged = await repo.purgeExpiredHolds(now);
+
+    expect(purged).toBe(1);
+    expect(tx.reservationVehicleHold.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['hold-exp-1'] } },
+    });
+    expect(tx.reservation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'res-exp-1', status: 'DRAFT', paymentValidatedAt: null, holdExpiredAt: null },
+      data: { holdExpiredAt: expiredAt },
+    });
+    expect(tx.auditEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        organizationId: 'org-1',
+        actorUserId: null,
+        entityType: 'reservation',
+        entityId: 'res-exp-1',
+        action: 'RESERVATION_HOLD_EXPIRED',
+        changes: expect.objectContaining({
+          vehicleId: 'veh-1',
+          holdExpiredAt: expiredAt.toISOString(),
+          reason: 'HOLD_EXPIRED',
+        }),
+      }),
+    });
   });
 });
 

@@ -11,14 +11,24 @@ import {
   ReservationCustomerRecord,
   ReservationVehicleRecord,
   RegisterReservationPaymentInput,
+  ExtendReservationHoldInput,
+  ExtendReservationHoldResult,
 } from '../../application/ports/reservation-repository.port';
 import {
   InquiryAlreadyHasReservationError,
+  ReservationStateConflictError,
   ReservationVersionConflictError,
+  VehicleHeldByDraftError,
   VehicleNotAvailableError,
 } from '../../domain/reservation-errors';
+import {
+  computeExtendedHoldExpiry,
+  computeInitialHoldExpiry,
+  resolveHoldChannel,
+  type ReservationHoldChannel,
+} from '../../domain/reservation-hold';
 import { TERMINAL_RESERVATION_STATUSES } from '../../domain/reservation-status';
-import { findFirstVehicleConflict } from '../../../../common/persistence/vehicle-overlap';
+import { findFirstVehicleConflict, type VehicleConflict } from '../../../../common/persistence/vehicle-overlap';
 import { ReservationWithRelations, toReservationRecord as toRecord, RESERVATION_INCLUDE } from './reservation-record.mapper';
 
 /** Hallazgo critico PR#6 ("IDOR"): where de scope completo, reusado en cada lectura/mutacion puntual. */
@@ -44,6 +54,67 @@ export function isVehicleCommitmentExclusionViolation(error: unknown): boolean {
   );
 }
 
+interface ExpiredHoldRow {
+  id: string;
+  organizationId?: string;
+  reservationId?: string;
+  vehicleId?: string;
+  channel?: string;
+  expiresAt?: Date;
+}
+
+/**
+ * 2026-12-04: elimina bloqueos vencidos, persiste `hold_expired_at` en cada reserva afectada
+ * y registra `RESERVATION_HOLD_EXPIRED` en `audit_events` de forma idempotente (sin duplicados).
+ */
+async function finalizeExpiredHolds(
+  client: Prisma.TransactionClient | PrismaService,
+  expiredHolds: ExpiredHoldRow[],
+  now: Date,
+): Promise<number> {
+  if (expiredHolds.length === 0) return 0;
+  const ids = expiredHolds.map((row) => row.id);
+  const deleted = await client.reservationVehicleHold.deleteMany({
+    where: { id: { in: ids } },
+  });
+
+  for (const hold of expiredHolds) {
+    if (!hold.reservationId || !hold.expiresAt) continue;
+    let shouldAudit = true;
+    if (typeof client.reservation?.updateMany === 'function') {
+      const updated = await client.reservation.updateMany({
+        where: {
+          id: hold.reservationId,
+          status: 'DRAFT',
+          paymentValidatedAt: null,
+          holdExpiredAt: null,
+        },
+        data: { holdExpiredAt: hold.expiresAt },
+      });
+      shouldAudit = updated.count > 0;
+    }
+    if (shouldAudit && hold.organizationId && typeof client.auditEvent?.create === 'function') {
+      await client.auditEvent.create({
+        data: {
+          organizationId: hold.organizationId,
+          actorUserId: null,
+          entityType: 'reservation',
+          entityId: hold.reservationId,
+          action: 'RESERVATION_HOLD_EXPIRED',
+          changes: {
+            vehicleId: hold.vehicleId ?? null,
+            holdChannel: hold.channel ?? null,
+            holdExpiredAt: hold.expiresAt.toISOString(),
+            detectedAt: now.toISOString(),
+            reason: 'HOLD_EXPIRED',
+          },
+        },
+      });
+    }
+  }
+  return deleted.count;
+}
+
 @Injectable()
 export class PrismaReservationRepository implements ReservationRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
@@ -51,7 +122,7 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
   async findCustomerById(id: string): Promise<ReservationCustomerRecord | null> {
     return this.prisma.customer.findUnique({
       where: { id },
-      select: { id: true, organizationId: true, operatingCompanyId: true, status: true },
+      select: { id: true, organizationId: true, operatingCompanyId: true, status: true, nationality: true, documentType: true },
     });
   }
 
@@ -73,9 +144,25 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
    * ocupado si hay un vehicle_commitment ACTIVE|CONSOLIDATED (alquileres,
    * reservas confirmadas) o una reserva no terminal que solape [startAt, endAt).
    */
-  async isVehicleAvailable(vehicleId: string, startAt: Date, endAt: Date): Promise<boolean> {
-    const conflict = await findFirstVehicleConflict(this.prisma, vehicleId, startAt, endAt);
+  async isVehicleAvailable(vehicleId: string, startAt: Date, endAt: Date, excludeReservationId?: string): Promise<boolean> {
+    const conflict = await findFirstVehicleConflict(this.prisma, vehicleId, startAt, endAt, {
+      excludeReservationId,
+    });
     return conflict === null;
+  }
+
+  async findVehicleConflict(
+    vehicleId: string,
+    startAt: Date,
+    endAt: Date,
+    excludeReservationId?: string,
+    now?: Date,
+    tx?: Prisma.TransactionClient,
+  ): Promise<VehicleConflict | null> {
+    return findFirstVehicleConflict(tx ?? this.prisma, vehicleId, startAt, endAt, {
+      excludeReservationId,
+      now,
+    });
   }
 
   async create(
@@ -83,6 +170,24 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
     tx?: Prisma.TransactionClient,
   ): Promise<ReservationRecord> {
     const client = tx ?? this.prisma;
+    const now = input.now ?? new Date();
+    const hasVehicleAndDates = Boolean(input.vehicleId && input.startAt && input.endAt);
+
+    if (hasVehicleAndDates) {
+      if (tx && typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
+        await tx.$executeRaw`SELECT id FROM "vehicles" WHERE id = ${input.vehicleId} FOR UPDATE`;
+      }
+      if (client.vehicleCommitment && client.reservation && typeof client.reservation.findMany === 'function') {
+        const conflict = await findFirstVehicleConflict(client, input.vehicleId, input.startAt, input.endAt, { now });
+        if (conflict?.source === 'HOLD' && conflict.heldUntil && conflict.holdingReservationId) {
+          throw new VehicleHeldByDraftError(conflict.heldUntil, conflict.holdingReservationId);
+        }
+        if (conflict) {
+          throw new VehicleNotAvailableError({ from: conflict.from, to: conflict.to });
+        }
+      }
+    }
+
     let created: ReservationWithRelations;
     try {
       created = await client.reservation.create({
@@ -102,6 +207,7 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
           currency: input.currency,
           paymentPolicyVersion: input.paymentPolicyVersion,
           createdBy: input.createdBy,
+          createdByName: input.createdByName,
         },
         include: RESERVATION_INCLUDE,
       });
@@ -117,6 +223,56 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
       }
       throw error;
     }
+
+    if (hasVehicleAndDates && client.reservationVehicleHold) {
+      const holdChannel = resolveHoldChannel({
+        channelMode: input.channelMode,
+        canComeToOffice: input.canComeToOffice,
+        customerLocation: input.customerLocation,
+      });
+      const holdExpiresAt = computeInitialHoldExpiry(holdChannel, now);
+      // Evita writes innecesarios en tablas pequenas bajo aislamiento Serializable:
+      // solo limpia caducados si realmente existen filas vencidas solapadas para este vehiculo.
+      if (
+        typeof client.reservationVehicleHold.findMany === 'function' &&
+        typeof client.reservationVehicleHold.deleteMany === 'function'
+      ) {
+        const expired = await client.reservationVehicleHold.findMany({
+          where: {
+            vehicleId: input.vehicleId,
+            startsAt: { lt: input.endAt },
+            endsAt: { gt: input.startAt },
+            expiresAt: { lte: now },
+          },
+          select: {
+            id: true,
+            organizationId: true,
+            reservationId: true,
+            vehicleId: true,
+            channel: true,
+            expiresAt: true,
+          },
+        });
+        if (expired.length > 0) {
+          await finalizeExpiredHolds(client, expired, now);
+        }
+      }
+      const hold = await client.reservationVehicleHold.create({
+        data: {
+          organizationId: input.organizationId,
+          operatingCompanyId: input.operatingCompanyId,
+          reservationId: created.id,
+          vehicleId: input.vehicleId,
+          startsAt: input.startAt,
+          endsAt: input.endAt,
+          channel: holdChannel,
+          expiresAt: holdExpiresAt,
+          createdAt: now,
+        },
+      });
+      return toRecord({ ...created, vehicleHold: hold });
+    }
+
     return toRecord(created);
   }
 
@@ -140,6 +296,7 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
         operatingCompanyId: filter.operatingCompanyId,
         branchId: filter.branchId,
         status: filter.status,
+        ...(filter.createdBy ? { createdBy: filter.createdBy } : {}),
       },
       include: RESERVATION_INCLUDE,
       // Hallazgo medio "listado sin paginacion": cursor estable
@@ -164,6 +321,18 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
     payment: RegisterReservationPaymentInput,
     tx?: Prisma.TransactionClient,
   ): Promise<ReservationRecord> {
+    const client = tx ?? this.prisma;
+    // T5 regla 5: al registrar pago, el borrador ya bloquea como reserva pagada (comportamiento actual);
+    // se libera el bloqueo temporal suave si existia.
+    if (client.reservationVehicleHold && typeof client.reservationVehicleHold.findUnique === 'function') {
+      const existingHold = await client.reservationVehicleHold.findUnique({
+        where: { reservationId: id },
+        select: { id: true },
+      });
+      if (existingHold) {
+        await client.reservationVehicleHold.deleteMany({ where: { id: existingHold.id } });
+      }
+    }
     return this.bumpVersion(
       id,
       scope,
@@ -251,11 +420,60 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
       throw new ReservationVersionConflictError();
     }
 
+    const now = new Date();
+    // T5 (punto tecnico obligatorio): dentro de la transaccion Serializable, limpia
+    // bloqueos temporales caducados del mismo vehiculo y fechas (y consume el propio)
+    // solo si existen filas que eliminar, evitando escrituras innecesarias bajo SSI.
+    let ownHoldIdsToDelete: string[] = [];
+    if (tx.reservationVehicleHold && typeof tx.reservationVehicleHold.findMany === 'function') {
+      const candidateHolds = await tx.reservationVehicleHold.findMany({
+        where: {
+          OR: [
+            { reservationId: reservation.id },
+            {
+              vehicleId: reservation.vehicleId,
+              startsAt: { lt: reservation.endAt },
+              endsAt: { gt: reservation.startAt },
+              expiresAt: { lte: now },
+            },
+          ],
+        },
+        select: {
+          id: true,
+          organizationId: true,
+          reservationId: true,
+          vehicleId: true,
+          channel: true,
+          expiresAt: true,
+        },
+      });
+      const expiredHoldsToFinalize = candidateHolds.filter(
+        (h) => h.reservationId !== reservation.id && h.expiresAt.getTime() <= now.getTime(),
+      );
+      ownHoldIdsToDelete = candidateHolds
+        .filter((h) => h.reservationId === reservation.id)
+        .map((h) => h.id);
+
+      if (expiredHoldsToFinalize.length > 0) {
+        await finalizeExpiredHolds(tx, expiredHoldsToFinalize, now);
+      }
+    }
+
     const overlapping = await findFirstVehicleConflict(tx, reservation.vehicleId, reservation.startAt, reservation.endAt, {
       excludeReservationId: reservation.id,
+      now,
     });
+    if (overlapping?.source === 'HOLD' && overlapping.heldUntil && overlapping.holdingReservationId) {
+      throw new VehicleHeldByDraftError(overlapping.heldUntil, overlapping.holdingReservationId);
+    }
     if (overlapping) {
       throw new VehicleNotAvailableError({ from: overlapping.from, to: overlapping.to });
+    }
+
+    // T5 regla 4: el bloqueo temporal de la reserva confirmada se consume en la misma transaccion
+    // que crea el VehicleCommitment.
+    if (tx.reservationVehicleHold && ownHoldIdsToDelete.length > 0) {
+      await tx.reservationVehicleHold.deleteMany({ where: { id: { in: ownHoldIdsToDelete } } });
     }
 
     try {
@@ -335,6 +553,16 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
         data: { status: 'RELEASED' },
       });
     }
+    // T5 regla 4: cancelar libera de inmediato el bloqueo temporal del borrador si existia.
+    if (tx.reservationVehicleHold && typeof tx.reservationVehicleHold.findUnique === 'function') {
+      const existingHold = await tx.reservationVehicleHold.findUnique({
+        where: { reservationId: reservation.id },
+        select: { id: true },
+      });
+      if (existingHold) {
+        await tx.reservationVehicleHold.deleteMany({ where: { id: existingHold.id } });
+      }
+    }
 
     const result = await tx.reservation.updateMany({
       where: {
@@ -391,5 +619,114 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
       return true;
     }
     return false;
+  }
+
+  async extendHold(
+    input: ExtendReservationHoldInput,
+    tx: Prisma.TransactionClient,
+  ): Promise<ExtendReservationHoldResult> {
+    const now = input.now ?? new Date();
+    const reservation = await tx.reservation.findFirst({
+      where: scopeWhere(input.id, input),
+      include: RESERVATION_INCLUDE,
+    });
+    if (!reservation) {
+      throw new ReservationVersionConflictError();
+    }
+    if (reservation.status !== 'DRAFT') {
+      throw new ReservationStateConflictError('ampliar el bloqueo temporal de', reservation.status);
+    }
+
+    const hold = reservation.vehicleHold;
+    if (!hold || hold.expiresAt.getTime() <= now.getTime()) {
+      throw new ReservationStateConflictError(
+        'ampliar un bloqueo temporal inexistente o vencido de',
+        reservation.status,
+      );
+    }
+
+    const channel = hold.channel as ReservationHoldChannel;
+    const { newExpiresAt, appliedMinutes } = computeExtendedHoldExpiry({
+      channel,
+      holdCreatedAt: hold.createdAt,
+      currentExpiresAt: hold.expiresAt,
+      additionalMinutes: input.additionalMinutes,
+    });
+
+    const updatedHold = await tx.reservationVehicleHold.update({
+      where: { id: hold.id },
+      data: {
+        expiresAt: newExpiresAt,
+        extendedCount: { increment: 1 },
+      },
+    });
+
+    return {
+      reservation: toRecord({ ...reservation, vehicleHold: updatedHold }),
+      previousExpiresAt: hold.expiresAt,
+      newExpiresAt: updatedHold.expiresAt,
+      appliedMinutes,
+      extendedCount: updatedHold.extendedCount,
+      holdChannel: channel,
+    };
+  }
+
+  async purgeExpiredHolds(now: Date = new Date()): Promise<number> {
+    if (typeof this.prisma.reservationVehicleHold?.findMany !== 'function') {
+      const result = await this.prisma.reservationVehicleHold.deleteMany({
+        where: { expiresAt: { lte: now } },
+      });
+      return result.count;
+    }
+    const run = async (client: Prisma.TransactionClient | PrismaService): Promise<number> => {
+      const expired = await client.reservationVehicleHold.findMany({
+        where: { expiresAt: { lte: now } },
+        select: {
+          id: true,
+          organizationId: true,
+          reservationId: true,
+          vehicleId: true,
+          channel: true,
+          expiresAt: true,
+        },
+      });
+      return finalizeExpiredHolds(client, expired, now);
+    };
+    if (typeof this.prisma.$transaction === 'function') {
+      return this.prisma.$transaction((tx) => run(tx));
+    }
+    return run(this.prisma);
+  }
+
+  async expireHoldIfDue(id: string, scope: ReservationScope, now: Date = new Date()): Promise<Date | null> {
+    if (typeof this.prisma.reservationVehicleHold?.findUnique !== 'function') {
+      return null;
+    }
+    const hold = await this.prisma.reservationVehicleHold.findUnique({
+      where: { reservationId: id },
+      select: {
+        id: true,
+        organizationId: true,
+        operatingCompanyId: true,
+        reservationId: true,
+        vehicleId: true,
+        channel: true,
+        expiresAt: true,
+      },
+    });
+    if (
+      !hold ||
+      hold.organizationId !== scope.organizationId ||
+      hold.operatingCompanyId !== scope.operatingCompanyId ||
+      hold.expiresAt.getTime() > now.getTime()
+    ) {
+      return null;
+    }
+    if (typeof this.prisma.$transaction === 'function') {
+      await this.prisma.$transaction((tx) => finalizeExpiredHolds(tx, [hold], now));
+    } else {
+      await finalizeExpiredHolds(this.prisma, [hold], now);
+    }
+    return hold.expiresAt;
   }
 }

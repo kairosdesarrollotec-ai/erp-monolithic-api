@@ -6,7 +6,11 @@ import { WorkContextAuthorizationService } from '../../../users/application/serv
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { RentalDocumentsIncompleteError, RentalStateConflictError } from '../../domain/rental-errors';
+import {
+  RentalAlreadyActiveError,
+  RentalDocumentsIncompleteError,
+  RentalStateConflictError,
+} from '../../domain/rental-errors';
 import { testRole } from '../../../users/testing/role-fixtures';
 
 describe('ValidateDocumentsHandler', () => {
@@ -117,9 +121,9 @@ describe('ValidateDocumentsHandler', () => {
     );
   });
 
-  it('estado distinto de DRAFT lanza RentalStateConflictError', async () => {
+  it('estado activo o terminal lanza RentalStateConflictError', async () => {
     const deps = buildDeps();
-    deps.rentals.findById.mockResolvedValue({ ...fakeRental, status: 'VALIDATION' });
+    deps.rentals.findById.mockResolvedValue({ ...fakeRental, status: 'ACTIVE' });
 
     const handler = new ValidateDocumentsHandler(
       deps.rentals,
@@ -139,7 +143,7 @@ describe('ValidateDocumentsHandler', () => {
           addressOrStayProofValid: true,
         }),
       ),
-    ).rejects.toThrow(RentalStateConflictError);
+    ).rejects.toThrow(RentalAlreadyActiveError);
   });
 
   const buildHandler = (deps: ReturnType<typeof buildDeps>) =>
@@ -161,7 +165,7 @@ describe('ValidateDocumentsHandler', () => {
     expect(error).toBeInstanceOf(RentalDocumentsIncompleteError);
     expect((error as RentalDocumentsIncompleteError).code).toBe('DOCUMENTS_INCOMPLETE');
     expect((error as RentalDocumentsIncompleteError).extra).toMatchObject({
-      missingDocuments: ['Recibo de agua o luz'],
+      missingDocuments: ['Recibo de servicio: agua, luz o gas'],
       requiredDocuments: ['DNI', 'LICENCIA_CONDUCIR', 'RECIBO_AGUA_LUZ'],
     });
     expect(deps.rentals.transitionStatus).not.toHaveBeenCalled();
@@ -257,5 +261,49 @@ describe('ValidateDocumentsHandler', () => {
     await expect(
       handler.execute(new ValidateDocumentsCommand('rent-inexistente', 'uid-1', 'comp-1', 'branch-1', 1, { identityDocumentValid: true, passportValid: false, foreignerCardValid: false, driverLicenseValid: true, addressOrStayProofValid: true })),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('permite volver a guardar documentos cuando el alquiler ya avanzo a VALIDATION o NOTARY_EVALUATION (T9)', async () => {
+    const deps = buildDeps();
+    deps.rentals.findById.mockResolvedValue({ ...fakeRental, status: 'VALIDATION' });
+
+    const handler = buildHandler(deps);
+    const result = await handler.execute(
+      new ValidateDocumentsCommand('rent-200', 'uid-1', 'comp-1', 'branch-1', 1, {
+        identityDocumentValid: true,
+        passportValid: false,
+        foreignerCardValid: false,
+        driverLicenseValid: true,
+        addressOrStayProofValid: true,
+      }),
+    );
+
+    expect(result.status).toBe('VALIDATION');
+    expect(deps.rentals.transitionStatus).not.toHaveBeenCalled();
+    expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'DOCUMENTS_VALIDATED',
+        changes: expect.objectContaining({ reSaved: true }),
+      }),
+      fakeTx,
+    );
+  });
+
+  it('bloquea volver a guardar cuando el alquiler esta en ACTIVE o terminal (T9)', async () => {
+    const deps = buildDeps();
+    deps.rentals.findById.mockResolvedValue({ ...fakeRental, status: 'ACTIVE' });
+
+    const handler = buildHandler(deps);
+    await expect(
+      handler.execute(
+        new ValidateDocumentsCommand('rent-200', 'uid-1', 'comp-1', 'branch-1', 1, {
+          identityDocumentValid: true,
+          passportValid: false,
+          foreignerCardValid: false,
+          driverLicenseValid: true,
+          addressOrStayProofValid: true,
+        }),
+      ),
+    ).rejects.toThrow(RentalAlreadyActiveError);
   });
 });

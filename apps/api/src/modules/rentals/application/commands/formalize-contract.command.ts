@@ -13,6 +13,23 @@ export interface GuaranteePaymentCommandInput {
   externalAgentVerified: boolean;
   /** Id del RentalDocument PAYMENT_VOUCHER ya subido al alquiler. */
   voucherDocumentId?: string;
+  destinationBankAccountId?: string;
+  destinationBankName?: string;
+  destinationAccountNumber?: string;
+}
+
+/** TAREA 4 (Ola 2): Pago independiente de alquiler. */
+export interface RentPaymentCommandInput {
+  method: string;
+  amount: string;
+  currency?: string;
+  operationNumber?: string;
+  payerName?: string;
+  payerDocumentNumber?: string;
+  destinationBankAccountId?: string;
+  destinationBankName?: string;
+  destinationAccountNumber?: string;
+  voucherDocumentId?: string;
 }
 
 export class FormalizeContractCommand {
@@ -37,5 +54,11 @@ export class FormalizeContractCommand {
     public readonly payment?: GuaranteePaymentCommandInput,
     /** C5: Huella física tomada en el contrato en papel (no biometría). */
     public readonly fingerprintTaken: boolean = false,
+    /** TAREA 4 (Ola 2): Pago independiente de alquiler (obligatorio cuando requiredRentCents > 0). */
+    public readonly rentPayment?: RentPaymentCommandInput,
+    /** TAREA 4 (Ola 2): Alias explícito para el pago de garantía. */
+    public readonly guaranteePayment?: GuaranteePaymentCommandInput,
+    /** H-P1b (10-dic-2026): tarifa diaria del servicio de conductor de la empresa enviada al formalizar. */
+    public readonly companyDriverDailyRate?: string,
   ) {}
 }

@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { InquiryRepositoryPort, InquiryRecord, QuotationRecord } from '../ports/inquiry-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
@@ -14,6 +15,10 @@ import {
 } from '../../domain/inquiry-errors';
 import { ProvisionalQuotingGuard } from '../services/provisional-quoting.guard';
 import { ReservationRepositoryPort, ReservationRecord } from '../../../reservations/application/ports/reservation-repository.port';
+import {
+  VehicleHeldByDraftError,
+  VehicleNotAvailableError,
+} from '../../../reservations/domain/reservation-errors';
 import { ReservationDepositPolicyPort } from '../../../parameters/application/ports/reservation-deposit-policy.port';
 import { assertChannelModeCoherent } from '../../../reservations/domain/channel-mode';
 import { assertReservationWithinGuarantee } from '../../../reservations/domain/reservation-guarantee';
@@ -72,6 +77,7 @@ export class ConvertToReservationHandler {
     private readonly depositPolicy: ReservationDepositPolicyPort,
     private readonly matrixAuth: MatrixAuthorizationService,
     private readonly availabilityService: VehicleOperationalAvailabilityService,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: ConvertToReservationCommand): Promise<ConvertToReservationResult> {
@@ -83,6 +89,8 @@ export class ConvertToReservationHandler {
     await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'INQUIRY', 'CONVERT_TO_RESERVATION', { companyId: context.companyId, branchId: context.branchId });
     await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'RESERVATION', 'CREATE', { companyId: context.companyId, branchId: context.branchId });
     this.quotingGuard.assertReady();
+
+    const createdByName = this.nameResolver ? await this.nameResolver.resolveName(command.firebaseUid) : null;
 
     // PEND-08 / BR-RES-005: modalidad coherente con la ubicacion declarada (422 CHANNEL_MODE_MISMATCH).
     assertChannelModeCoherent(command.channelMode, command.canComeToOffice, command.customerLocation);
@@ -109,6 +117,10 @@ export class ConvertToReservationHandler {
     // ADM-03 - lee la version vigente del parametro (ya no un valor fijo
     // en codigo, ver ReservationDepositPolicyPort).
     const depositPolicy = await this.depositPolicy.getCurrent(scope.organizationId);
+
+    let attemptedVehicleId: string | null = null;
+    let attemptedStartAt: Date | null = null;
+    let attemptedEndAt: Date | null = null;
 
     try {
       return await this.transactionManager.run(
@@ -160,6 +172,9 @@ export class ConvertToReservationHandler {
           const startAt = command.startAt;
           const endAt = new Date(startAt.getTime() + quotation.estimatedDays * MS_PER_DAY);
           assertValidReservationPeriod(startAt, endAt);
+          attemptedVehicleId = quotation.vehicleId;
+          attemptedStartAt = startAt;
+          attemptedEndAt = endAt;
 
           const converted = await this.inquiries.convertToReservation(
             {
@@ -189,6 +204,8 @@ export class ConvertToReservationHandler {
               currency: depositPolicy.currency,
               paymentPolicyVersion: depositPolicy.version,
               createdBy: command.firebaseUid,
+              createdByName,
+              now: this.clock.now(),
             },
             tx,
           );
@@ -252,11 +269,40 @@ export class ConvertToReservationHandler {
 
           return { inquiry: converted, reservation };
         },
-        { isolationLevel: 'Serializable' },
+        // T5: ReadCommitted + bloqueo pesimista de fila (`SELECT ... FOR UPDATE` en `vehicles` dentro de
+        // `reservations.create`, mas `updateMany` por estado+version y `UNIQUE(inquiry_id)` en `inquiries`).
+        // Evita falsos positivos SSI (P2034/40001) al leer y escribir `reservations`/`reservation_vehicle_holds`
+        // entre vehiculos y empresas distintas, garantizando atomicidad y serializacion exacta por vehiculo.
+        { isolationLevel: 'ReadCommitted' },
       );
     } catch (error: unknown) {
       const err = error as { code?: string; meta?: { target?: unknown } };
       if (err?.code === 'P2034') {
+        // Distinguir carrera sobre la misma consulta vs carrera de dos consultas por el mismo vehiculo (T5).
+        const latestInquiry = await this.inquiries.findById(command.id, scope);
+        if (latestInquiry && latestInquiry.status !== 'COTIZADA') {
+          throw new InquiryAlreadyConvertedError();
+        }
+        if (
+          attemptedVehicleId &&
+          attemptedStartAt &&
+          attemptedEndAt &&
+          typeof this.reservations.findVehicleConflict === 'function'
+        ) {
+          const conflict = await this.reservations.findVehicleConflict(
+            attemptedVehicleId,
+            attemptedStartAt,
+            attemptedEndAt,
+            undefined,
+            this.clock.now(),
+          );
+          if (conflict?.source === 'HOLD' && conflict.heldUntil && conflict.holdingReservationId) {
+            throw new VehicleHeldByDraftError(conflict.heldUntil, conflict.holdingReservationId);
+          }
+          if (conflict) {
+            throw new VehicleNotAvailableError({ from: conflict.from, to: conflict.to });
+          }
+        }
         throw new InquiryAlreadyConvertedError();
       }
       if (err?.code === 'P2002') {

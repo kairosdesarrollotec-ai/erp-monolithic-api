@@ -3,22 +3,30 @@ import { formatLimaDMY } from '../time/lima-time';
 import { TERMINAL_RESERVATION_STATUSES } from '../../modules/reservations/domain/reservation-status';
 
 /** Origen del conflicto de disponibilidad de un vehiculo. */
-export type VehicleConflictSource = 'COMMITMENT' | 'RESERVATION';
+export type VehicleConflictSource = 'COMMITMENT' | 'RESERVATION' | 'HOLD';
 
 export interface VehicleConflict {
   vehicleId: string;
   from: Date;
   to: Date;
   source: VehicleConflictSource;
+  /** Solo cuando source === 'HOLD': instante de vencimiento del bloqueo temporal. */
+  heldUntil?: Date;
+  /** Solo cuando source === 'HOLD': ID de la reserva en borrador que mantiene el bloqueo (sin datos personales). */
+  holdingReservationId?: string;
 }
 
 export interface VehicleOverlapOptions {
   /** Reserva a ignorar (p. ej. al revalidar la propia reserva). */
   excludeReservationId?: string;
+  /** Instante de referencia para ignorar bloqueos temporales vencidos (default: new Date()). */
+  now?: Date;
 }
 
 /** Subconjunto del cliente Prisma (PrismaService o TransactionClient) que usa el helper. */
-export type VehicleOverlapClient = Pick<Prisma.TransactionClient, 'vehicleCommitment' | 'reservation'>;
+export type VehicleOverlapClient = Pick<Prisma.TransactionClient, 'vehicleCommitment' | 'reservation'> & {
+  reservationVehicleHold?: Pick<Prisma.TransactionClient['reservationVehicleHold'], 'findMany'>;
+};
 
 /** Estados de `vehicle_commitments` que bloquean el vehiculo (mismo criterio que ReservationRepository.confirm). */
 export const BLOCKING_COMMITMENT_STATUSES = ['ACTIVE', 'CONSOLIDATED'] as const;
@@ -50,6 +58,14 @@ export async function findVehicleConflicts(
       status: { in: [...BLOCKING_COMMITMENT_STATUSES] },
       startsAt: { lt: to },
       endsAt: { gt: from },
+      ...(options.excludeReservationId
+        ? {
+            NOT: {
+              sourceType: 'RESERVATION',
+              sourceId: options.excludeReservationId,
+            },
+          }
+        : {}),
     },
     select: { vehicleId: true, startsAt: true, endsAt: true },
     orderBy: { startsAt: 'asc' },
@@ -70,6 +86,13 @@ export async function findVehicleConflicts(
       startAt: { lt: to },
       endAt: { gt: from },
       ...(options.excludeReservationId ? { id: { not: options.excludeReservationId } } : {}),
+      OR: [
+        { status: { not: 'DRAFT' } },
+        { paymentAmount: { not: null } },
+        { paymentValidatedAt: { not: null } },
+        { paymentVoucherDocumentId: { not: null } },
+        { documents: { some: { documentType: 'PAYMENT_VOUCHER' } } },
+      ],
     },
     select: { vehicleId: true, startAt: true, endAt: true },
     orderBy: { startAt: 'asc' },
@@ -77,6 +100,43 @@ export async function findVehicleConflicts(
   for (const row of reservations) {
     if (!conflicts.has(row.vehicleId)) {
       conflicts.set(row.vehicleId, { vehicleId: row.vehicleId, from: row.startAt, to: row.endAt, source: 'RESERVATION' });
+    }
+  }
+
+  // T5 (Ola 2): bloqueos suaves temporales vigentes de reservas en DRAFT (expires_at > now).
+  // Los bloqueos caducados se ignoran aqui aunque todavia no hayan sido barridos.
+  const pendingForHolds = ids.filter((id) => !conflicts.has(id));
+  if (pendingForHolds.length > 0 && client.reservationVehicleHold) {
+    const now = options.now ?? new Date();
+    const holds = await client.reservationVehicleHold.findMany({
+      where: {
+        vehicleId: { in: pendingForHolds },
+        expiresAt: { gt: now },
+        startsAt: { lt: to },
+        endsAt: { gt: from },
+        ...(options.excludeReservationId ? { reservationId: { not: options.excludeReservationId } } : {}),
+        reservation: { status: 'DRAFT' },
+      },
+      select: {
+        vehicleId: true,
+        reservationId: true,
+        startsAt: true,
+        endsAt: true,
+        expiresAt: true,
+      },
+      orderBy: { expiresAt: 'desc' },
+    });
+    for (const row of holds) {
+      if (!conflicts.has(row.vehicleId)) {
+        conflicts.set(row.vehicleId, {
+          vehicleId: row.vehicleId,
+          from: row.startsAt,
+          to: row.endsAt,
+          source: 'HOLD',
+          heldUntil: row.expiresAt,
+          holdingReservationId: row.reservationId,
+        });
+      }
     }
   }
   return conflicts;

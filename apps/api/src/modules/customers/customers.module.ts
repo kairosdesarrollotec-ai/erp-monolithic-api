@@ -9,9 +9,10 @@ import { PrismaCustomerRepository } from './infrastructure/persistence/prisma-cu
 import { CustomerAccessService } from './application/services/customer-access.service';
 import { UsersModule } from '../users/users.module';
 import { AuthorizationModule } from '../authorization/authorization.module';
+import { AuditModule } from '../audit/audit.module';
 
 @Module({
-  imports: [UsersModule, AuthorizationModule],
+  imports: [UsersModule, AuthorizationModule, AuditModule],
   controllers: [CustomersController],
   providers: [
     CustomerAccessService,

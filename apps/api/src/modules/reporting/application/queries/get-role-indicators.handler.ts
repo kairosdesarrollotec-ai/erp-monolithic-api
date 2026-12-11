@@ -29,7 +29,10 @@ import {
   REQUIRED_RETURN_PHOTOS,
   REQUIRED_RETURN_VIDEOS,
 } from '../../../returns/domain/return-evidence-requirements';
-import { RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../../rentals/domain/alcohol-test-result';
+import {
+  isNonChecklistEvidenceZone,
+  RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE,
+} from '../../../rentals/domain/alcohol-test-result';
 
 function computeAgeSummary(items: { createdAt: Date }[], now: Date): PendingPaymentItem {
   if (items.length === 0) {
@@ -325,7 +328,7 @@ export class GetRoleIndicatorsHandler {
         });
 
         const checklistEvidence = rental.evidence.filter(
-          (e) => !(e.type === 'PHOTO' && e.zone === RENTAL_ALCOHOL_TEST_EVIDENCE_ZONE),
+          (e) => !isNonChecklistEvidenceZone(e.zone),
         );
         const deliveryCounts = {
           photos: checklistEvidence.filter((e) => e.type === 'PHOTO').length,

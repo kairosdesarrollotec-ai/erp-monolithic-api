@@ -21,6 +21,7 @@ export class ListInquiriesQueryDto {
   @IsUUID() branchId!: string;
 
   @IsOptional() @IsUUID() customerId?: string;
+  @IsOptional() createdBy?: string;
 
   @IsOptional()
   @IsIn(['WHATSAPP', 'LLAMADA', 'PRESENCIAL', 'WEB', 'REDES'])

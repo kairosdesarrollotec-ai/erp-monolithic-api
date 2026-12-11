@@ -29,7 +29,13 @@ export interface FleetVehicle {
   rateLibre?: number | null;
   /** Multa por combustible por linea faltante (PEN) */
   fuelPenaltyPerLine?: number | null;
+  /** 2026-12-04: Máximo de líneas del tablero de combustible del vehículo (1..64); null en legados sin RNC. */
+  fuelMaxLines?: number | null;
+  /** P1 (27-nov-2026, deprecado): alias previo de fuelMaxLines. */
+  fuelLevelLinesCapacity?: number | null;
   createdAt: Date;
+  createdBy?: string | null;
+  createdByName?: string | null;
   updatedAt: Date;
 }
 

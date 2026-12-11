@@ -15,25 +15,35 @@ export class PrismaReturnFuelReadingsPersistence extends ReturnFuelReadingsPort 
     tx?: Prisma.TransactionClient,
   ): Promise<ReturnFuelLineReadings> {
     const client = tx ?? this.prisma;
-    const latest = async (processType: 'RENTAL' | 'RETURN', processId: string): Promise<number | null> => {
+    const latest = async (
+      processTypes: readonly string[],
+      processId: string,
+    ): Promise<{ fuelLevelLines: number | null; odometerKm: number | null }> => {
       const row = await client.vehicleOperationalRecord.findFirst({
         where: {
           vehicleId: input.vehicleId,
           operatingCompanyId: input.scope.operatingCompanyId,
           formatType: 'FORMATO_06_RNC',
-          processType,
+          processType: { in: [...processTypes] },
           processId,
-          fuelLevelLines: { not: null },
         },
         orderBy: { performedAt: 'desc' },
-        select: { fuelLevelLines: true },
+        select: { fuelLevelLines: true, odometerKm: true },
       });
-      return row?.fuelLevelLines ?? null;
+      return {
+        fuelLevelLines: row?.fuelLevelLines ?? null,
+        odometerKm: row?.odometerKm ?? null,
+      };
     };
-    const [deliveryLines, returnLines] = await Promise.all([
-      latest('RENTAL', input.rentalId),
-      latest('RETURN', input.returnId),
+    const [delivery, ret] = await Promise.all([
+      latest(['RENTAL', 'ENTREGA'], input.rentalId),
+      latest(['RETURN', 'DEVOLUCION'], input.returnId),
     ]);
-    return { deliveryLines, returnLines };
+    return {
+      deliveryLines: delivery.fuelLevelLines,
+      returnLines: ret.fuelLevelLines,
+      deliveryOdometerKm: delivery.odometerKm,
+      returnOdometerKm: ret.odometerKm,
+    };
   }
 }

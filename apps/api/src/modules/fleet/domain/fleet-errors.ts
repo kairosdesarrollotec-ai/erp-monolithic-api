@@ -48,3 +48,53 @@ export class FuelPenaltyPerLineRequiredError extends DomainUnprocessableError {
     super(message);
   }
 }
+
+export const MAX_FUEL_LINES = 64;
+
+/** 2026-12-04: máximo de líneas del tablero de combustible (entero 1..64). */
+export function isValidFuelMaxLines(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_FUEL_LINES;
+}
+
+export class FuelMaxLinesRequiredError extends DomainUnprocessableError {
+  readonly code = 'FUEL_MAX_LINES_REQUIRED';
+
+  constructor(
+    message = `El máximo de líneas de combustible (fuelMaxLines) es obligatorio y debe ser un entero entre 1 y ${MAX_FUEL_LINES}.`,
+  ) {
+    super(message, { retryable: false });
+  }
+}
+
+export class FuelLinesOutOfRangeError extends DomainUnprocessableError {
+  readonly code = 'FUEL_LINES_OUT_OF_RANGE';
+
+  constructor(value: unknown, maxLines: number) {
+    super(
+      `El nivel de combustible ingresado (${String(value)}) está fuera de rango. Debe ser un entero entre 0 y ${maxLines} líneas para este vehículo.`,
+      { fuelMaxLines: maxLines, fuelLevelLines: value, retryable: false },
+    );
+  }
+}
+
+export class FuelMaxLinesConflictError extends DomainConflictError {
+  readonly code = 'FUEL_MAX_LINES_CONFLICT';
+
+  constructor(requestedMaxLines: number, maxRecordedLines: number) {
+    super(
+      `No se puede cambiar el máximo de líneas a ${requestedMaxLines} porque el vehículo ya tiene lecturas RNC registradas de hasta ${maxRecordedLines} líneas.`,
+      { requestedFuelMaxLines: requestedMaxLines, maxRecordedFuelLines: maxRecordedLines, retryable: false },
+    );
+  }
+}
+
+export class ReturnOdometerBelowDeliveryError extends DomainUnprocessableError {
+  readonly code = 'RETURN_ODOMETER_BELOW_DELIVERY';
+
+  constructor(returnOdometerKm: number, deliveryOdometerKm: number) {
+    super(
+      `El kilometraje del RNC de devolución (${returnOdometerKm} km) no puede ser menor al kilometraje registrado en la entrega (${deliveryOdometerKm} km).`,
+      { returnOdometerKm, deliveryOdometerKm, retryable: false },
+    );
+  }
+}

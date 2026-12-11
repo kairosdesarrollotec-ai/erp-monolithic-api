@@ -6,8 +6,10 @@ export class ReceiveProvisionalCommand {
     public readonly companyId: string,
     public readonly branchId: string,
     public readonly rentalId: string,
-    public readonly mileageAtReturn: number,
-    public readonly fuelLevelAtReturn: ReturnFuelLevel,
+    /** @deprecated 2026-12-04 (O-31): opcional; la lectura oficial proviene del RNC (Formato 06). */
+    public readonly mileageAtReturn?: number | null,
+    /** @deprecated 2026-12-04 (O-31): opcional; la lectura oficial proviene del RNC (Formato 06). */
+    public readonly fuelLevelAtReturn?: ReturnFuelLevel | null,
     public readonly customerPresent?: boolean,
     public readonly notes?: string,
     public readonly identityVerified?: boolean,

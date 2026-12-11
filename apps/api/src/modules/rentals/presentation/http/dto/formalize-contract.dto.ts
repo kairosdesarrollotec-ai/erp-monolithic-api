@@ -26,6 +26,33 @@ export class GuaranteePaymentDto {
 
   /** Id del documento PAYMENT_VOUCHER ya subido al alquiler (POST /rentals/{id}/documents). */
   @IsOptional() @IsUUID() voucherDocumentId?: string;
+
+  /** @deprecated 7-dic-2026: el sistema no registra ni elige cuentas; se acepta por compatibilidad y se ignora. */
+  @IsOptional() @IsUUID() destinationBankAccountId?: string;
+  @IsOptional() @IsString() @MaxLength(60) destinationBankName?: string;
+  @IsOptional() @IsString() @MaxLength(40) destinationAccountNumber?: string;
+}
+
+/** TAREA 4 (Ola 2): Pago independiente del alquiler. */
+export class RentPaymentDto {
+  @IsIn(PAYMENT_METHODS) method!: (typeof PAYMENT_METHODS)[number];
+
+  @IsNumberString() amount!: string;
+
+  @IsOptional() @IsIn(['PEN', 'USD']) currency?: string;
+
+  @IsOptional() @IsString() @IsNotEmpty() @MaxLength(60) operationNumber?: string;
+
+  @IsOptional() @IsString() @MaxLength(120) payerName?: string;
+
+  @IsOptional() @IsString() @MaxLength(30) payerDocumentNumber?: string;
+
+  /** @deprecated 7-dic-2026: el sistema no registra ni elige cuentas; se acepta por compatibilidad y se ignora. */
+  @IsOptional() @IsUUID() destinationBankAccountId?: string;
+  @IsOptional() @IsString() @MaxLength(60) destinationBankName?: string;
+  @IsOptional() @IsString() @MaxLength(40) destinationAccountNumber?: string;
+
+  @IsOptional() @IsUUID() voucherDocumentId?: string;
 }
 
 export class FormalizeContractDto {
@@ -62,6 +89,17 @@ export class FormalizeContractDto {
   @Type(() => GuaranteePaymentDto)
   payment?: GuaranteePaymentDto;
 
+  /** TAREA 4 (Ola 2): Bloque explícito e independiente de garantía. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => GuaranteePaymentDto)
+  guaranteePayment?: GuaranteePaymentDto;
+
+  /** Decisión 30-nov: El alquiler se cobra en el mismo paso que la garantía; no se formaliza con alquiler pendiente. */
+  @ValidateNested()
+  @Type(() => RentPaymentDto)
+  rentPayment!: RentPaymentDto;
+
   /**
    * BR-DOC-003: titular natural/juridica. Junto con `withCompanyDriver` elige la
    * plantilla de contrato; si se omiten, se usa la plantilla generica.
@@ -84,7 +122,14 @@ export class FormalizeContractDto {
   @IsBoolean()
   withDriver?: boolean;
 
-  /** Firma digital capturada como base64 PNG. Opcional. */
+  /** H-P1b (10-dic-2026): tarifa diaria del servicio de conductor de la empresa (PEN/día). Si se envía al formalizar, se suma al total del alquiler y se registra como línea SERVICIO_CONDUCTOR. */
+  @IsOptional()
+  @IsNumberString()
+  companyDriverDailyRate?: string;
+
+  /**
+   * @deprecated Cierre Ola 2 (T7): el contrato se firma físicamente en papel. Se mantiene opcional por compatibilidad hacia atrás.
+   */
   @IsOptional()
   @IsString()
   signatureData?: string;

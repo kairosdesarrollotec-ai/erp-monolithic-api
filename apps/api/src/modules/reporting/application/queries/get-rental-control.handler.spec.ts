@@ -367,5 +367,26 @@ describe('GetRentalControlHandler (Bloque E - Controles automáticos)', () => {
       expect(queryArg.where.startAt.gte.toISOString()).toBe('2026-01-01T05:00:00.000Z');
       expect(queryArg.where.startAt.lte.toISOString()).toBe('2026-02-01T04:59:59.999Z');
     });
+
+    it('excluye MTC, BIOMETRIC_SHEET, RENIEC_RECORD y video ALCOHOL_TEST del indicador evidenceComplete', async () => {
+      const rentalWithMtcAndStep3 = {
+        ...mockRentalItem(16),
+        rentalReturn: null,
+        evidence: [
+          ...Array.from({ length: 34 }, () => ({ type: 'PHOTO', zone: 'FRONTAL' })),
+          { type: 'PHOTO', zone: 'MTC' },
+          { type: 'PHOTO', zone: 'BIOMETRIC_SHEET' },
+          { type: 'PHOTO', zone: 'RENIEC_RECORD' },
+          ...Array.from({ length: 3 }, () => ({ type: 'VIDEO', zone: 'INTERIOR' })),
+        ],
+      };
+      prismaMock.rental.findMany.mockResolvedValue([rentalWithMtcAndStep3]);
+
+      const result = await handler.execute(
+        new GetRentalControlQuery('uid-1', 'comp-1', 'branch-1', '2026-10'),
+      );
+
+      expect(result.items[0].evidenceComplete).toBe(false);
+    });
   });
 });

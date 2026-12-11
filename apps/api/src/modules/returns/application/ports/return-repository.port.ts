@@ -51,11 +51,43 @@ export interface ReturnEvidenceRecord {
   type: ReturnEvidenceType;
   zone: string;
   objectUrl: string;
+  durationSeconds?: number | null;
   uploadedBy: string;
   uploadedAt: Date;
 }
 
 /** DEV-01 / BR-DEV-004: recordatorio previo 3 h antes de la hora pactada (envío manual-asistido). */
+export interface ReturnPendingChargeRecord {
+  id: string;
+  organizationId: string;
+  operatingCompanyId: string;
+  branchId: string;
+  returnId: string;
+  rentalId: string;
+  customerId: string;
+  concept: string;
+  description: string;
+  amount: number;
+  currency: string;
+  status: string;
+  createdBy: string;
+  createdAt: Date;
+}
+
+export interface UpsertReturnPendingChargeInput {
+  organizationId: string;
+  operatingCompanyId: string;
+  branchId: string;
+  returnId: string;
+  rentalId: string;
+  customerId: string;
+  concept: 'MULTA_COMBUSTIBLE' | 'DANO' | 'RETRASO' | 'PARALIZACION' | 'DEDUCCION_MANUAL' | string;
+  description: string;
+  amount: number;
+  currency?: string;
+  createdBy: string;
+}
+
 export interface ReturnReminderRecord {
   id: string;
   organizationId: string;
@@ -111,25 +143,40 @@ export interface ReturnRecord {
   vehicleDailyRate: number | null;
   /** DEC-ALQ-COMPANY-DRIVER-004: false = alquiler con conductor de la empresa, sin garantia (liberacion/devolucion N/A). Default true. */
   depositRequired?: boolean;
-  /** Garantía del alquiler (null = sin garantía, p. ej. con conductor de la empresa). Solo para el cargo sugerido por retraso. */
-  rentalDeposit?: { originalAmount: number; currency: string } | null;
+  /** Garantía del alquiler (null = sin garantía, p. ej. con conductor de la empresa). */
+  rentalDeposit?: {
+    originalAmount: number;
+    currency: string;
+    reservationCreditAmount?: number;
+    paymentAmount?: number | null;
+    status?: string | null;
+  } | null;
   /** Ampliaciones del alquiler (para verificar aviso/pago previo del retraso). */
   rentalExtensions?: LatenessExtensionInfo[];
   scheduledAt: Date;
   receivedAt: Date | null;
   inspectedAt: Date | null;
+  inspectedBy?: string | null;
   closedAt: Date | null;
   closedBy: string | null;
   finalSettlementAmount: number | null;
+  /** A6 (Hallazgo 16): montos explícitos de liquidación de garantía para consistencia entre cierre y expediente. */
+  guaranteeAmount?: number | null;
+  retainedAmount?: number | null;
+  refundedAmount?: number | null;
+  extraToCollect?: number | null;
   notes: string | null;
   createdAt: Date;
   createdBy: string;
+  createdByName?: string | null;
   updatedAt: Date;
   updatedBy: string;
   version: number;
   damages?: ReturnDamageRecord[];
   immobilizationCharges?: ImmobilizationChargeRecord[];
   evidences?: ReturnEvidenceRecord[];
+  /** H-D2 (10-dic-2026): cargos pendientes a cobrar aparte cuando no hay garantía. */
+  pendingCharges?: ReturnPendingChargeRecord[];
   /** Recordatorio previo (null = aún no generado). Lo carga el repositorio junto con el agregado. */
   reminder?: ReturnReminderRecord | null;
   /** Alertas calculadas con el reloj (garantía 24 h / inmovilización > 24 h); solo las pueblan las consultas. */
@@ -142,6 +189,16 @@ export interface ReturnRecord {
   fuelPenaltyBreakdown?: FuelPenaltyBreakdown | null;
   /** Tarifa de penalidad por combustible por línea faltante del vehículo */
   vehicleFuelPenaltyPerLine?: number | null;
+  /** 2026-12-04: máximo de líneas del tablero de combustible del vehículo (null si falta en Flota). */
+  vehicleFuelMaxLines?: number | null;
+  /** 2026-12-04: odómetro del RNC de entrega (para validar kilometraje en el checklist de devolución). */
+  deliveryOdometerKm?: number | null;
+  /** 2026-12-04: líneas de combustible del RNC de entrega. */
+  deliveryFuelLines?: number | null;
+  /** 2026-12-04: odómetro del RNC de devolución (única fuente de verdad). */
+  returnOdometerKm?: number | null;
+  /** 2026-12-04: líneas de combustible del RNC de devolución (única fuente de verdad). */
+  returnFuelLines?: number | null;
   mechanicReportAccepted?: boolean | null;
   mechanicReportAcceptedAt?: Date | null;
   mechanicReportAcceptedBy?: string | null;
@@ -185,6 +242,7 @@ export interface CreateReturnInput {
   receivedAt?: Date;
   notes?: string;
   createdBy: string;
+  createdByName?: string | null;
   returnIdentityVerified?: boolean;
   returnIdentityDocumentType?: string | null;
   returnIdentityDocumentNumber?: string | null;
@@ -226,6 +284,7 @@ export interface UpdateReturnInput {
   fuelPenaltyRegisteredAt?: Date;
   receivedAt?: Date;
   inspectedAt?: Date;
+  inspectedBy?: string;
   closedAt?: Date;
   closedBy?: string;
   finalSettlementAmount?: number;
@@ -258,6 +317,7 @@ export interface ListReturnsFilter extends ReturnScope {
   status?: ReturnStatus;
   cursor?: { createdAt: Date; id: string };
   limit: number;
+  createdBy?: string;
 }
 
 export interface AddDamageInput {
@@ -286,6 +346,7 @@ export interface AddEvidenceInput {
   type: ReturnEvidenceType;
   zone: string;
   objectUrl: string;
+  durationSeconds?: number | null;
   uploadedBy: string;
 }
 
@@ -303,6 +364,15 @@ export abstract class ReturnRepositoryPort {
   abstract addDamage(input: AddDamageInput, tx?: Prisma.TransactionClient): Promise<ReturnDamageRecord>;
   abstract addImmobilizationCharge(input: AddImmobilizationChargeInput, tx?: Prisma.TransactionClient): Promise<ImmobilizationChargeRecord>;
   abstract addEvidence(input: AddEvidenceInput, tx?: Prisma.TransactionClient): Promise<ReturnEvidenceRecord>;
+  /**
+   * API-1 / A1: inserción atómica con bloqueo `FOR UPDATE` sobre `rental_returns`,
+   * idempotencia por objectUrl y validación de topes de fotos/videos del checklist.
+   */
+  addEvidenceWithinChecklistLimits?(
+    input: AddEvidenceInput,
+    scope: ReturnScope,
+    limits: { maxPhotos: number; maxVideos: number; enforceLimits: boolean },
+  ): Promise<ReturnEvidenceRecord>;
   /** O-67: busca una evidencia ya registrada con ese objectUrl en la devolucion (idempotencia ante reintentos del cliente). */
   abstract findEvidenceByObjectUrl(
     returnId: string,
@@ -318,4 +388,9 @@ export abstract class ReturnRepositoryPort {
     scope: ReturnScope,
     tx?: Prisma.TransactionClient,
   ): Promise<ReturnEvidenceCounts>;
+  /** H-D2 (10-dic-2026): persiste de forma idempotente cargos a cobrar aparte en devoluciones sin garantía. */
+  upsertPendingCharges?(
+    charges: readonly UpsertReturnPendingChargeInput[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<ReturnPendingChargeRecord[]>;
 }

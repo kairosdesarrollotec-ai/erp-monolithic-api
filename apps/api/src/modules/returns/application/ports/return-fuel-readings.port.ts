@@ -6,6 +6,10 @@ export interface ReturnFuelLineReadings {
   deliveryLines: number | null;
   /** Líneas del RNC registradas al devolver; null si no hay registro. */
   returnLines: number | null;
+  /** 2026-12-04: odómetro del RNC registrado en la entrega; null si no hay registro. */
+  deliveryOdometerKm?: number | null;
+  /** 2026-12-04: odómetro del RNC registrado en la devolución; null si no hay registro. */
+  returnOdometerKm?: number | null;
 }
 
 /**

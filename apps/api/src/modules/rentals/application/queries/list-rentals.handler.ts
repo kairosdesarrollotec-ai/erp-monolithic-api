@@ -28,6 +28,7 @@ export class ListRentalsHandler {
       status: query.status,
       limit: query.limit,
       cursor: query.cursor,
+      createdBy: query.createdBy,
     });
     // Decisión 28-oct #11: el alquiler con falta grave de ampliación queda visible como "Incumplimiento grave" en la lista.
     const breached = await this.rentals.findRentalIdsWithExtensionBreach(items.map((r) => r.id));

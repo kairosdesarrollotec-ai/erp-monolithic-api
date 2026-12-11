@@ -78,7 +78,16 @@ export class ReturnEvidenceController {
     @Body() dto: RecordReturnEvidenceDto,
   ): Promise<ReturnEvidenceResponse> {
     const record = await this.recordEvidence.execute(
-      new RecordReturnEvidenceCommand(id, req.firebaseUid!, dto.companyId, dto.branchId, dto.type, dto.zone, dto.objectUrl),
+      new RecordReturnEvidenceCommand(
+        id,
+        req.firebaseUid!,
+        dto.companyId,
+        dto.branchId,
+        dto.type,
+        dto.zone,
+        dto.objectUrl,
+        dto.durationSeconds,
+      ),
     );
     return toReturnEvidenceResponse(record);
   }

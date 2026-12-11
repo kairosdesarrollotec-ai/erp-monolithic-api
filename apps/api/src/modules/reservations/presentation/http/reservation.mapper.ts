@@ -1,7 +1,9 @@
 import { ReservationRecord } from '../../application/ports/reservation-repository.port';
 import { isRemoteReservation } from '../../domain/channel-mode';
+import { getReservationHoldConfig, resolveHoldChannel } from '../../domain/reservation-hold';
 import {
   AirportServiceResponse,
+  ReservationHoldReleasedReason,
   ReservationReminderResponse,
   ReservationResponse,
   SaleResolutionResponse,
@@ -16,6 +18,7 @@ export interface ReservationResponseExtras {
   reminder?: ReservationReminderRecord | null;
   airportService?: AirportServiceRecord | null;
   now?: Date;
+  canViewActors?: boolean;
 }
 
 export function toReservationReminderResponse(record: ReservationReminderRecord): ReservationReminderResponse {
@@ -67,13 +70,67 @@ export function toSaleResolutionResponse(record: ReservationSaleResolutionRecord
 
 export function toReservationResponse(record: ReservationRecord, extras: ReservationResponseExtras = {}): ReservationResponse {
   const missingRequirements: string[] = [];
+  const missingDocuments: string[] = [];
   if (!record.paymentValidatedAt) missingRequirements.push('PAYMENT_VALIDATION');
-  if (!record.documentsCompletedAt) missingRequirements.push('DOCUMENTS_COMPLETE');
+  if (!record.documentsCompletedAt) {
+    missingRequirements.push('DOCUMENTS_COMPLETE');
+    missingDocuments.push('CUSTOMER_DOCUMENT');
+  }
   const isRemote = isRemoteReservation(record);
   if (isRemote) {
-    if (!record.video360Uploaded) missingRequirements.push('VIDEO_360');
-    if (!record.signedAcceptanceUploaded) missingRequirements.push('SIGNED_ACCEPTANCE');
+    if (!record.video360Uploaded) {
+      missingRequirements.push('VIDEO_360');
+      missingDocuments.push('VIDEO_360');
+    }
+    if (!record.signedAcceptanceUploaded) {
+      missingRequirements.push('SIGNED_ACCEPTANCE');
+      missingDocuments.push('SIGNED_ACCEPTANCE');
+    }
   }
+
+  const now = extras.now ?? new Date();
+  const hasActiveHold =
+    record.status === 'DRAFT' &&
+    record.paymentValidatedAt == null &&
+    record.holdExpiresAt != null &&
+    record.holdExpiresAt.getTime() > now.getTime();
+
+  const holdReleasedReason: ReservationHoldReleasedReason | null = hasActiveHold
+    ? null
+    : record.status === 'CONFIRMED' || record.status === 'CONVERTED'
+      ? 'CONFIRMED'
+      : record.status === 'DRAFT' && record.paymentValidatedAt != null
+        ? 'PAYMENT_REGISTERED'
+        : record.status === 'DRAFT'
+          ? 'EXPIRED'
+          : null;
+
+  const holdExpiredAt = hasActiveHold
+    ? null
+    : record.holdExpiredAt
+      ? record.holdExpiredAt.toISOString()
+      : record.status === 'DRAFT' &&
+          record.paymentValidatedAt == null &&
+          record.holdExpiresAt != null &&
+          record.holdExpiresAt.getTime() <= now.getTime()
+        ? record.holdExpiresAt.toISOString()
+        : null;
+
+  const holdConfig = getReservationHoldConfig();
+  const effectiveHoldChannel = hasActiveHold
+    ? (record.holdChannel ?? resolveHoldChannel(record))
+    : null;
+  const holdMaxMinutes = effectiveHoldChannel
+    ? effectiveHoldChannel === 'PRESENCIAL'
+      ? holdConfig.presencialMaxTotalMinutes
+      : holdConfig.remotoMinutes
+    : null;
+  const holdAnchor = record.holdCreatedAt ?? record.createdAt;
+  const holdMaxExpiresAt =
+    hasActiveHold && holdMaxMinutes != null
+      ? new Date(holdAnchor.getTime() + holdMaxMinutes * 60_000).toISOString()
+      : null;
+  const holdExtensionsUsed = hasActiveHold ? (record.holdExtendedCount ?? 0) : null;
 
   return {
     id: record.id,
@@ -94,6 +151,7 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
       isRemote,
       video360Uploaded: Boolean(record.video360Uploaded),
       signedAcceptanceUploaded: Boolean(record.signedAcceptanceUploaded),
+      missingDocuments,
     },
     missingRequirements,
     payment: record.payment
@@ -108,7 +166,16 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
       : null,
     confirmedAt: record.confirmedAt ? record.confirmedAt.toISOString() : null,
     createdAt: record.createdAt.toISOString(),
-    startDatePassed: (extras.now ?? new Date()).getTime() >= record.startAt.getTime(),
+    createdBy: record.createdBy,
+    createdByName: extras.canViewActors ? (record.createdByName ?? null) : null,
+    holdExpiresAt: hasActiveHold ? record.holdExpiresAt!.toISOString() : null,
+    holdChannel: hasActiveHold ? (record.holdChannel ?? null) : null,
+    holdReleasedReason,
+    holdExpiredAt,
+    holdMaxExpiresAt,
+    holdExtensionsUsed,
+    holdMaxMinutes,
+    startDatePassed: now.getTime() >= record.startAt.getTime(),
     ...(extras.saleResolution === undefined
       ? {}
       : { saleResolution: extras.saleResolution ? toSaleResolutionResponse(extras.saleResolution) : null }),

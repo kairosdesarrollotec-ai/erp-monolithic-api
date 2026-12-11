@@ -3,9 +3,9 @@ import { RentalEvidenceRemovalService } from './rental-evidence-removal.service'
 import { RentalStateConflictError } from '../../domain/rental-errors';
 
 const SCOPE = { organizationId: 'o', operatingCompanyId: 'c', branchId: 'b' };
-function build(status = 'PENDING_DELIVERY', rental = true) {
+function build(status = 'PENDING_DELIVERY', rental = true, zone = 'FRONT') {
   const evidence = {
-    list: jest.fn().mockResolvedValue([{ id: 'ev-1', rentalId: 'r', type: 'PHOTO', zone: 'FRONT', objectUrl: 'u', uploadedBy: 'x', uploadedAt: new Date() }]),
+    list: jest.fn().mockResolvedValue([{ id: 'ev-1', rentalId: 'r', type: 'PHOTO', zone, objectUrl: 'u', uploadedBy: 'x', uploadedAt: new Date() }]),
     delete: jest.fn().mockResolvedValue(true),
   };
   const rentals = { findById: jest.fn().mockResolvedValue(rental ? { id: 'r', status } : null) };
@@ -32,5 +32,37 @@ describe('RentalEvidenceRemovalService (regla unica compartida por el borrado di
     const gone = build();
     gone.evidence.delete.mockResolvedValue(false);
     await expect(gone.service.remove('r', 'ev-1', SCOPE)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('permite localizar y borrar evidencia de paso 2 (ALCOHOL_TEST, MTC) solo en VALIDATION', async () => {
+    for (const zone of ['ALCOHOL_TEST', 'MTC'] as const) {
+      const ok = build('VALIDATION', true, zone);
+      await expect(ok.service.locate('r', 'ev-1', SCOPE)).resolves.toMatchObject({ id: 'ev-1', zone });
+      await expect(ok.service.remove('r', 'ev-1', SCOPE)).resolves.toBeUndefined();
+      expect(ok.evidence.delete).toHaveBeenCalledTimes(1);
+
+      const wrong = build('PENDING_DELIVERY', true, zone);
+      await expect(wrong.service.locate('r', 'ev-1', SCOPE)).rejects.toBeInstanceOf(RentalStateConflictError);
+      await expect(wrong.service.remove('r', 'ev-1', SCOPE)).rejects.toBeInstanceOf(RentalStateConflictError);
+      expect(wrong.evidence.delete).not.toHaveBeenCalled();
+    }
+  });
+
+  it('permite localizar y borrar evidencia de paso 3 (BIOMETRIC_SHEET, RENIEC_RECORD) en NOTARY_EVALUATION y CONTRACTING', async () => {
+    for (const zone of ['BIOMETRIC_SHEET', 'RENIEC_RECORD'] as const) {
+      for (const status of ['NOTARY_EVALUATION', 'CONTRACTING'] as const) {
+        const ok = build(status, true, zone);
+        await expect(ok.service.locate('r', 'ev-1', SCOPE)).resolves.toMatchObject({ id: 'ev-1', zone });
+        await expect(ok.service.remove('r', 'ev-1', SCOPE)).resolves.toBeUndefined();
+        expect(ok.evidence.delete).toHaveBeenCalledTimes(1);
+      }
+
+      for (const badStatus of ['VALIDATION', 'PENDING_DELIVERY', 'ACTIVE'] as const) {
+        const wrong = build(badStatus, true, zone);
+        await expect(wrong.service.locate('r', 'ev-1', SCOPE)).rejects.toBeInstanceOf(RentalStateConflictError);
+        await expect(wrong.service.remove('r', 'ev-1', SCOPE)).rejects.toBeInstanceOf(RentalStateConflictError);
+        expect(wrong.evidence.delete).not.toHaveBeenCalled();
+      }
+    }
   });
 });

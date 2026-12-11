@@ -222,8 +222,6 @@ describe('DepositReviewService (BR-DEV-GAR-001..008)', () => {
 
     it.each([
       ['sin recepción', { receivedAt: null }],
-      ['sin kilometraje', { mileageAtReturn: null }],
-      ['sin combustible', { fuelLevelAtReturn: null }],
       ['sin alcoholímetro', { alcoholTestResult: null }],
       ['sin identidad verificada', { returnIdentityVerified: false }],
     ] as Array<[string, Partial<ReturnRecord>]>)('recepción incompleta (%s)', async (_label, over) => {
@@ -231,6 +229,14 @@ describe('DepositReviewService (BR-DEV-GAR-001..008)', () => {
       expect(response.automaticChecks.receptionComplete).toBe(false);
       expect(response.automaticChecks.allPassed).toBe(false);
       expect(response.automaticChecks.details?.receptionNotes).toMatch(/Falta/);
+    });
+
+    it('2026-12-04 (O-31): recepción sin mileageAtReturn ni fuelLevelAtReturn sigue siendo completa', async () => {
+      const { response } = await build({
+        ret: completeReturn({ mileageAtReturn: null, fuelLevelAtReturn: null }),
+      }).compute();
+      expect(response.automaticChecks.receptionComplete).toBe(true);
+      expect(response.automaticChecks.allPassed).toBe(true);
     });
 
     it('evidencia: 34 fotos + la foto del alcoholímetro no completa las 35 (la del alcoholímetro no cuenta)', async () => {
@@ -334,10 +340,14 @@ describe('DepositReviewService (BR-DEV-GAR-001..008)', () => {
       expect(response.fuelPenaltyAmount).toBeNull();
     });
 
-    it('nivel FULL sin lecturas del RNC: multa 0', async () => {
-      const ret = completeReturn({ fuelLevelAtReturn: 'FULL', vehicleFuelPenaltyPerLine: null });
-      const { response } = await build({ ret }).compute();
-      expect(response.fuelPenaltyAmount).toBe(0);
+    it('2026-12-04 (O-31): sin lecturas del RNC (aunque fuelLevelAtReturn sea FULL o HALF): combustible null', async () => {
+      const retFull = completeReturn({ fuelLevelAtReturn: 'FULL', vehicleFuelPenaltyPerLine: null });
+      const { response: resFull } = await build({ ret: retFull }).compute();
+      expect(resFull.fuelPenaltyAmount).toBeNull();
+
+      const retHalf = completeReturn({ fuelLevelAtReturn: 'HALF', vehicleFuelPenaltyPerLine: 50 });
+      const { response: resHalf } = await build({ ret: retHalf }).compute();
+      expect(resHalf.fuelPenaltyAmount).toBeNull();
     });
 
     it('nivel HALF sin precio por línea en Flota: combustible null (no se inventa una tarifa)', async () => {

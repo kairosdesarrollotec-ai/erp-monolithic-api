@@ -89,4 +89,153 @@ describe('toReservationResponse', () => {
     expect(remoteFulfilled.missingRequirements).not.toContain('VIDEO_360');
     expect(remoteFulfilled.missingRequirements).not.toContain('SIGNED_ACCEPTANCE');
   });
+
+  it('T5: expone holdExpiresAt y holdChannel solo mientras el bloqueo está vigente en DRAFT sin pago', () => {
+    const now = new Date('2026-12-02T15:10:00.000Z');
+    const activeExpiry = new Date('2026-12-02T15:30:00.000Z');
+    const expiredExpiry = new Date('2026-12-02T15:05:00.000Z');
+
+    const activeDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: null,
+        holdExpiresAt: activeExpiry,
+        holdChannel: 'PRESENCIAL',
+      }),
+      { now },
+    );
+    expect(activeDraft.holdExpiresAt).toBe(activeExpiry.toISOString());
+    expect(activeDraft.holdChannel).toBe('PRESENCIAL');
+
+    // Bloqueo vencido pero aún sin barrer -> holdExpiresAt null y holdExpiredAt con la fecha de vencimiento
+    const expiredDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: null,
+        holdExpiresAt: expiredExpiry,
+        holdChannel: 'PRESENCIAL',
+      }),
+      { now },
+    );
+    expect(expiredDraft.holdExpiresAt).toBeNull();
+    expect(expiredDraft.holdChannel).toBeNull();
+    expect(expiredDraft.holdExpiredAt).toBe(expiredExpiry.toISOString());
+
+    // Bloqueo ya purgado con holdExpiredAt persistido -> expone holdExpiredAt
+    const purgedDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: null,
+        holdExpiresAt: null,
+        holdChannel: null,
+        holdExpiredAt: expiredExpiry,
+      }),
+      { now },
+    );
+    expect(purgedDraft.holdExpiredAt).toBe(expiredExpiry.toISOString());
+    expect(purgedDraft.holdReleasedReason).toBe('EXPIRED');
+
+    // Borrador con pago registrado o reserva confirmada -> null
+    const paidDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: now,
+        holdExpiresAt: activeExpiry,
+        holdChannel: 'PRESENCIAL',
+      }),
+      { now },
+    );
+    expect(paidDraft.holdExpiresAt).toBeNull();
+    expect(paidDraft.holdChannel).toBeNull();
+
+    const confirmed = toReservationResponse(
+      record({
+        status: 'CONFIRMED',
+        holdExpiresAt: activeExpiry,
+        holdChannel: 'PRESENCIAL',
+      }),
+      { now },
+    );
+    expect(confirmed.holdExpiresAt).toBeNull();
+    expect(confirmed.holdChannel).toBeNull();
+  });
+
+  it('R5: expone holdReleasedReason, holdMaxExpiresAt, holdExtensionsUsed, holdMaxMinutes y requirements.missingDocuments', () => {
+    const holdCreated = new Date('2026-12-03T14:00:00.000Z');
+    const now = new Date('2026-12-03T14:15:00.000Z');
+    const activeExpiry = new Date('2026-12-03T14:30:00.000Z');
+    const expiredExpiry = new Date('2026-12-03T14:10:00.000Z');
+
+    // 1. Hold presencial activo: tope 60 min (15:00Z), 0 ampliaciones usadas, holdReleasedReason = null
+    const activePresencial = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        channelMode: 'PRESENCIAL',
+        paymentValidatedAt: null,
+        documentsCompletedAt: null,
+        holdCreatedAt: holdCreated,
+        holdExpiresAt: activeExpiry,
+        holdChannel: 'PRESENCIAL',
+        holdExtendedCount: 0,
+      }),
+      { now },
+    );
+    expect(activePresencial.holdReleasedReason).toBeNull();
+    expect(activePresencial.holdMaxMinutes).toBe(60);
+    expect(activePresencial.holdMaxExpiresAt).toBe('2026-12-03T15:00:00.000Z');
+    expect(activePresencial.holdExtensionsUsed).toBe(0);
+    expect(activePresencial.requirements.missingDocuments).toEqual(['CUSTOMER_DOCUMENT']);
+
+    // 2. Pago registrado en borrador: libera hold con holdReleasedReason = PAYMENT_REGISTERED
+    const paidDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: now,
+        documentsCompletedAt: null,
+        holdExpiresAt: null,
+        holdChannel: null,
+      }),
+      { now },
+    );
+    expect(paidDraft.holdExpiresAt).toBeNull();
+    expect(paidDraft.holdReleasedReason).toBe('PAYMENT_REGISTERED');
+    expect(paidDraft.holdMaxExpiresAt).toBeNull();
+    expect(paidDraft.holdExtensionsUsed).toBeNull();
+    expect(paidDraft.holdMaxMinutes).toBeNull();
+
+    // 3. Borrador sin pago y hold vencido (o purgado): holdReleasedReason = EXPIRED
+    const expiredDraft = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        paymentValidatedAt: null,
+        holdExpiresAt: expiredExpiry,
+        holdChannel: 'PRESENCIAL',
+      }),
+      { now },
+    );
+    expect(expiredDraft.holdExpiresAt).toBeNull();
+    expect(expiredDraft.holdReleasedReason).toBe('EXPIRED');
+
+    // 4. Reserva confirmada: holdReleasedReason = CONFIRMED; remota sin documentos lista los 3 faltantes
+    const confirmedResp = toReservationResponse(record({ status: 'CONFIRMED' }), { now });
+    expect(confirmedResp.holdReleasedReason).toBe('CONFIRMED');
+    expect(confirmedResp.requirements.missingDocuments).toEqual([]);
+
+    const remoteMissingDocs = toReservationResponse(
+      record({
+        status: 'DRAFT',
+        channelMode: 'VIRTUAL',
+        paymentValidatedAt: null,
+        documentsCompletedAt: null,
+        video360Uploaded: false,
+        signedAcceptanceUploaded: false,
+      }),
+      { now },
+    );
+    expect(remoteMissingDocs.requirements.missingDocuments).toEqual([
+      'CUSTOMER_DOCUMENT',
+      'VIDEO_360',
+      'SIGNED_ACCEPTANCE',
+    ]);
+  });
 });

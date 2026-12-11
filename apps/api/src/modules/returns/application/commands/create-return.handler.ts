@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { RentalRepositoryPort } from '../../../rentals/application/ports/rental-repository.port';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import { ReturnRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
 import { ReturnAccessService } from '../services/return-access.service';
@@ -26,6 +27,7 @@ export class CreateReturnHandler {
     private readonly transactionManager: TransactionManagerPort,
     private readonly auditRepository: AuditEventRepositoryPort,
     private readonly outboxRepository: OutboxEventRepositoryPort,
+    @Optional() private readonly nameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(command: CreateReturnCommand): Promise<ReturnRecord> {
@@ -38,6 +40,8 @@ export class CreateReturnHandler {
     if (!isReturnableRentalStatus(rental.status)) {
       throw new RentalNotReturnableError(rental.status);
     }
+
+    const createdByName = this.nameResolver ? await this.nameResolver.resolveName(command.firebaseUid) : null;
 
     return this.transactionManager.run(async (tx) => {
       const existing = await this.returns.findByRentalId(command.rentalId, scope, tx);
@@ -56,6 +60,7 @@ export class CreateReturnHandler {
           scheduledAt: command.scheduledAt,
           notes: command.notes,
           createdBy: command.firebaseUid,
+          createdByName,
         },
         tx,
       );

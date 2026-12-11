@@ -201,6 +201,23 @@ describe('CancelReservationHandler', () => {
     );
   });
 
+  it('no-show (B1): permite cancelar con NO_SHOW cuando note es undefined y asigna "Cliente no se presentó" por defecto', async () => {
+    const existing = buildRecord({ startAt: new Date('2026-09-20T14:00:00Z') });
+    const { reservations, workContext, audit, outbox, transactionManager, matrixAuth } = buildDeps(existing, 'GERENCIA');
+    const clock = { now: () => new Date('2026-09-21T06:00:00Z') };
+    const handler = new CancelReservationHandler(reservations, workContext, audit, outbox, transactionManager, matrixAuth, clock);
+
+    const result = await handler.execute(
+      new CancelReservationCommand('res-1', 'uid-1', 'company-1', 'branch-1', 2, 'NO_SHOW', undefined as any),
+    );
+
+    expect(result.status).toBe('CANCELLED');
+    expect(audit.recordReservationEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ changes: { reason: 'NO_SHOW', note: 'Cliente no se presentó' } }),
+      FAKE_TX,
+    );
+  });
+
   it('no-show (C6, RES-08): rechaza con 422 RESERVATION_NO_SHOW_TOO_EARLY si el dia pactado en hora de Lima aun no ha terminado', async () => {
     // 2026-10-26T14:00:00Z = 09:00 en Lima (2026-10-26); termina a las 2026-10-27T04:59:59.999Z
     const existing = buildRecord({ startAt: new Date('2026-10-26T14:00:00Z') });

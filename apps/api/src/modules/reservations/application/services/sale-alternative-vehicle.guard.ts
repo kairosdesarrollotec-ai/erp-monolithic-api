@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { ReservationSaleResolutionRepositoryPort } from '../ports/reservation-sale-resolution-repository.port';
 import type { ReservationRecord } from '../ports/reservation-repository.port';
 import { AlternativeVehicleInvalidError } from '../../domain/reservation-sale-resolution';
-import { VehicleNotAvailableError } from '../../domain/reservation-errors';
+import { VehicleHeldByDraftError, VehicleNotAvailableError } from '../../domain/reservation-errors';
 
 /**
  * Valida que un vehiculo pueda ser la alternativa de una reserva cuyo
@@ -42,6 +42,9 @@ export class SaleAlternativeVehicleGuard {
       reservation.id,
       tx,
     );
+    if (conflict?.source === 'HOLD' && conflict.heldUntil && conflict.holdingReservationId) {
+      throw new VehicleHeldByDraftError(conflict.heldUntil, conflict.holdingReservationId);
+    }
     if (conflict) {
       throw new VehicleNotAvailableError(conflict);
     }

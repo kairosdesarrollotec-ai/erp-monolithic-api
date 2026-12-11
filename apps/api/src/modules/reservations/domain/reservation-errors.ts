@@ -6,7 +6,7 @@ import {
   DomainPreconditionRequiredError,
   DomainUnprocessableError,
 } from '../../../common/domain/domain-errors';
-import { formatLimaDMY } from '../../../common/time/lima-time';
+import { formatLimaDMY, formatLimaDateTime } from '../../../common/time/lima-time';
 import { ReservationStatus } from './reservation-status';
 
 /** CR-06 (29-oct-2026): toda cancelacion de reserva exige un motivo escrito (el monto pagado se pierde, BR-RES-003). */
@@ -211,8 +211,13 @@ export class PaymentVoucherNotFoundError extends DomainUnprocessableError {
 export class DocumentsNotUploadedError extends DomainUnprocessableError {
   readonly code = 'DOCUMENTS_NOT_UPLOADED';
 
-  constructor() {
-    super('No hay documentos del cliente subidos a la reserva: suba al menos un documento (ID_DOCUMENT u OTHER) antes de marcarlos como completos.');
+  constructor(missing: { type: string; label: string }[] = []) {
+    super(
+      missing.length > 0
+        ? `Faltan documentos del cliente: ${missing.map((m) => m.label).join(', ')}.`
+        : 'Faltan documentos del cliente por subir a la reserva.',
+      { missingDocuments: missing.map((m) => m.type) },
+    );
   }
 }
 
@@ -253,6 +258,36 @@ export class ReservationRequirementsNotMetError extends DomainUnprocessableError
       missingRequirements: missing,
     });
     this.missingRequirements = missing;
+  }
+}
+
+/**
+ * T5 (Ola 2) - 409 VEHICLE_HELD_BY_DRAFT: el vehículo está reservado temporalmente por otro
+ * borrador activo (bloqueo suave aún no vencido). Nunca expone datos personales del otro cliente.
+ */
+export class VehicleHeldByDraftError extends DomainConflictError {
+  readonly code = 'VEHICLE_HELD_BY_DRAFT';
+
+  constructor(heldUntil: Date, holdingReservationId: string) {
+    super(
+      `El vehículo tiene un bloqueo temporal activo por otra reserva en borrador hasta ${formatLimaDateTime(heldUntil)} (hora de Lima).`,
+      {
+        heldUntil: heldUntil.toISOString(),
+        holdingReservationId,
+      },
+    );
+  }
+}
+
+/**
+ * T5 (Ola 2) - 422 HOLD_EXTENSION_LIMIT_EXCEEDED: se superó el tope máximo de ampliación del
+ * bloqueo temporal (60 min totales en presencial) o se intentó ampliar un borrador remoto (2 h).
+ */
+export class HoldExtensionLimitExceededError extends DomainUnprocessableError {
+  readonly code = 'HOLD_EXTENSION_LIMIT_EXCEEDED';
+
+  constructor(detail: string, extra?: Record<string, unknown>) {
+    super(detail, extra);
   }
 }
 

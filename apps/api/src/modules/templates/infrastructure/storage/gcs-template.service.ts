@@ -1,6 +1,7 @@
-import { Injectable, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { BadGatewayException, Injectable, Logger, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { Storage } from '@google-cloud/storage';
 import { TemplateStoragePort, TemplateUploadUrlParams, TemplateUploadUrlResult } from '../../application/ports/template-storage.port';
+import { extractGcsObjectKey } from '../../../../common/storage/gcs-url.helper';
 
 /** MIME types permitidos para plantillas (TDD-TPL-ADR-001). */
 const ALLOWED_MIME_TYPES = new Set([
@@ -14,6 +15,7 @@ const ALLOWED_MIME_TYPES = new Set([
  */
 @Injectable()
 export class GcsTemplateService implements TemplateStoragePort {
+  private readonly logger = new Logger(GcsTemplateService.name);
   private readonly storage: Storage | null;
   private readonly bucketName: string | null;
 
@@ -86,13 +88,12 @@ export class GcsTemplateService implements TemplateStoragePort {
       return objectUrl;
     }
 
-    const prefix = `https://storage.googleapis.com/${this.bucketName}/`;
-    if (!objectUrl.startsWith(prefix)) {
+    const rawKey = extractGcsObjectKey(objectUrl, this.bucketName);
+    if (!rawKey) {
       return objectUrl;
     }
 
-    const pathWithoutQuery = objectUrl.slice(prefix.length).split('?')[0];
-    const objectKey = decodeURIComponent(pathWithoutQuery);
+    const objectKey = decodeURIComponent(rawKey);
 
     try {
       const [signedUrl] = await this.storage
@@ -107,6 +108,48 @@ export class GcsTemplateService implements TemplateStoragePort {
       return signedUrl;
     } catch {
       return objectUrl;
+    }
+  }
+
+  async downloadObject(objectUrl: string): Promise<Buffer> {
+    if (!this.storage || !this.bucketName) {
+      throw new BadGatewayException({
+        code: 'CONTRACT_TEMPLATE_STORAGE_ERROR',
+        detail: 'El servicio de almacenamiento de plantillas no está disponible.',
+      });
+    }
+
+    const rawKey = extractGcsObjectKey(objectUrl, this.bucketName);
+    if (!rawKey) {
+      throw new BadGatewayException({
+        code: 'CONTRACT_TEMPLATE_STORAGE_ERROR',
+        detail: 'La ubicación de la plantilla no corresponde al almacenamiento configurado.',
+      });
+    }
+
+    const objectKey = decodeURIComponent(rawKey);
+    const startedAt = Date.now();
+    try {
+      const [buffer] = await this.storage.bucket(this.bucketName).file(objectKey).download();
+      return buffer;
+    } catch (err) {
+      const errorCode =
+        err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : undefined;
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      this.logger.error(
+        JSON.stringify({
+          event: 'contract_template_gcs_download_failed',
+          objectKey,
+          durationMs: Date.now() - startedAt,
+          errorCode,
+          errorMessage,
+        }),
+      );
+      throw new BadGatewayException({
+        code: 'CONTRACT_TEMPLATE_STORAGE_ERROR',
+        detail: 'No se pudo descargar la plantilla de contrato desde el almacenamiento. Intenta nuevamente en unos segundos.',
+        retryable: true,
+      });
     }
   }
 }

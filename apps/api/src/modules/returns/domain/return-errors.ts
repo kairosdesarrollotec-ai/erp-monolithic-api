@@ -148,6 +148,17 @@ export class ReturnRentalNotFoundError extends DomainNotFoundError {
   }
 }
 
+/** H-D3 (10-dic-2026): cuando DEVOLUCION_TERCERO_REQUIERE_NOTIFICACION=true exige notificar al titular antes de cerrar. */
+export class HolderNotificationRequiredError extends DomainUnprocessableError {
+  readonly code = 'HOLDER_NOTIFICATION_REQUIRED';
+
+  constructor() {
+    super(
+      'La devolución fue entregada por un tercero y requiere registrar la notificación formal al titular antes de cerrar.',
+    );
+  }
+}
+
 export class ReturnDamageNotFoundError extends DomainNotFoundError {
   readonly code = 'RETURN_DAMAGE_NOT_FOUND';
 
@@ -177,11 +188,35 @@ export class MissingReturnEvidenceError extends DomainUnprocessableError {
   }
 }
 
+export class ReturnChecklistPhotoLimitExceededError extends DomainUnprocessableError {
+  readonly code = 'CHECKLIST_PHOTO_LIMIT_EXCEEDED';
+
+  constructor(max: number, currentCount: number = max) {
+    super(
+      `El checklist de retorno ya tiene ${currentCount} fotos registradas (máximo permitido: ${max}). Las zonas de documentos y controles (ALCOHOL_TEST, MTC, BIOMETRIC_SHEET, RENIEC_RECORD, FUEL_LEVEL, ODOMETER) no cuentan para este tope. Elimina una foto del checklist antes de subir otra.`,
+      { currentCount, max },
+    );
+  }
+}
+
 export class ReturnVideoLimitReachedError extends DomainUnprocessableError {
-  readonly code = 'EVIDENCE_VIDEO_LIMIT_REACHED';
+  readonly code = 'CHECKLIST_VIDEO_LIMIT_EXCEEDED';
 
   constructor(max: number) {
     super(`El checklist de retorno ya tiene los ${max} videos permitidos (BR-INS-002/003). Elimina uno antes de subir otro.`, { max });
+  }
+}
+
+export const ReturnChecklistVideoLimitExceededError = ReturnVideoLimitReachedError;
+
+export class ReturnEvidenceVideoTooShortError extends DomainUnprocessableError {
+  readonly code = 'EVIDENCE_VIDEO_TOO_SHORT';
+
+  constructor(durationSeconds: number, minSeconds: number) {
+    super(
+      `El video del checklist de devolución debe durar al menos ${minSeconds} segundos (5 minutos); se recibió ${durationSeconds} s.`,
+      { durationSeconds, minSeconds },
+    );
   }
 }
 
@@ -224,8 +259,8 @@ export class InvalidReturnEvidenceError extends DomainError {
   readonly code = 'INVALID_RETURN_EVIDENCE';
   readonly httpStatus = 400;
 
-  constructor(detail: string) {
-    super(detail);
+  constructor(detail: string, extra?: Record<string, unknown>) {
+    super(detail, extra);
   }
 }
 
@@ -233,7 +268,7 @@ export class ReturnStorageUnavailableError extends DomainServiceUnavailableError
   readonly code = 'EVIDENCE_STORAGE_UNAVAILABLE';
 
   constructor() {
-    super('Almacenamiento de evidencia no configurado (variables de entorno GCS faltantes).');
+    super('Almacenamiento de evidencia no configurado (variables de entorno GCS faltantes).', { retryable: true });
   }
 }
 

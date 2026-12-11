@@ -13,6 +13,13 @@ import type { ImmobilizationAlert, ReturnAlerts, WarrantyReleaseAlert } from '..
 import { CosmeticTariffItem } from '../../domain/cosmetic-damage-rate';
 import { CustomerRiskStatus } from '../../domain/customer-risk-status';
 import {
+  isResponsibilityDocumentRequired,
+  isThirdPartyReturn,
+  resolveGuaranteeResolution,
+} from '../../domain/return-rules';
+import { resolveLiquidationBreakdown, roundMoney } from '../../../rentals/domain/rental-file-rules';
+import { evidenceZoneLabel } from '../../../../common/domain/checklist-evidence';
+import {
   AlcoholEscalationResponse,
   ManualLateChargeResponse,
   CosmeticTariffResponse,
@@ -74,7 +81,9 @@ export function toReturnEvidenceResponse(record: ReturnEvidenceRecord): ReturnEv
     returnId: record.returnId,
     type: record.type,
     zone: record.zone,
+    etiqueta: evidenceZoneLabel(record.zone),
     objectUrl: record.objectUrl,
+    durationSeconds: record.durationSeconds ?? null,
     createdAt: record.uploadedAt.toISOString(),
   };
 }
@@ -184,7 +193,107 @@ export function toReturnAlertItemResponse(item: ReturnAlertItem): ReturnAlertIte
   };
 }
 
-export function toReturnResponse(record: ReturnRecord): ReturnResponse {
+function resolveReturnSettlementBreakdown(record: ReturnRecord): {
+  guaranteeAmount: number | null;
+  retainedAmount: number | null;
+  refundedAmount: number | null;
+  extraToCollect: number | null;
+} {
+  if (record.depositRequired === false) {
+    return { guaranteeAmount: null, retainedAmount: null, refundedAmount: null, extraToCollect: null };
+  }
+  const hasExplicit =
+    record.guaranteeAmount !== undefined ||
+    record.retainedAmount !== undefined ||
+    record.refundedAmount !== undefined ||
+    record.extraToCollect !== undefined;
+  if (hasExplicit) {
+    const guaranteeAmount = record.guaranteeAmount ?? null;
+    const retainedAmount = record.retainedAmount ?? null;
+    const refundedAmount = record.refundedAmount ?? null;
+    const extraToCollect =
+      record.extraToCollect !== undefined
+        ? record.extraToCollect
+        : guaranteeAmount !== null && retainedAmount !== null
+          ? roundMoney(Math.max(retainedAmount - guaranteeAmount, 0))
+          : null;
+    return { guaranteeAmount, retainedAmount, refundedAmount, extraToCollect };
+  }
+  const deposit = record.rentalDeposit ?? null;
+  const breakdown = resolveLiquidationBreakdown({
+    depositRequired: true,
+    deposit: deposit
+      ? {
+          originalAmount: deposit.originalAmount,
+          reservationCreditAmount: deposit.reservationCreditAmount ?? 0,
+          paymentAmount: deposit.paymentAmount,
+          status: deposit.status,
+        }
+      : null,
+    finalSettlementAmount: record.finalSettlementAmount,
+    returnStatus: record.status,
+  });
+  return {
+    guaranteeAmount: breakdown.guaranteeAmount,
+    retainedAmount: breakdown.retainedAmount,
+    refundedAmount: breakdown.refundedAmount,
+    extraToCollect: breakdown.extraToCollect,
+  };
+}
+
+export function toReturnResponse(
+  record: ReturnRecord,
+  options?: { canViewActors?: boolean },
+): ReturnResponse {
+  const settlementBreakdown = resolveReturnSettlementBreakdown(record);
+  const cargosAparte = (record.pendingCharges ?? []).map((c) => ({
+    id: c.id,
+    concepto: c.concept,
+    descripcion: c.description,
+    monto: c.amount,
+    moneda: c.currency,
+    estado: c.status,
+  }));
+  const pendingChargesSum = roundMoney(
+    cargosAparte.filter((c) => c.estado === 'PENDING').reduce((acc, c) => acc + c.monto, 0),
+  );
+  const damagesSum = roundMoney(
+    (record.damages ?? []).reduce((acc, d) => acc + (d.estimatedAmount ?? 0), 0),
+  );
+  const immobSum = roundMoney(
+    (record.immobilizationCharges ?? []).reduce((acc, c) => acc + c.totalAmount, 0),
+  );
+  const estimatedTotalCharges = roundMoney(
+    damagesSum + immobSum + (record.lateChargeAmount ?? 0) + (record.fuelPenaltyAmount ?? 0),
+  );
+  const guaranteeForResolution =
+    settlementBreakdown.guaranteeAmount ??
+    (record.rentalDeposit ? Number(record.rentalDeposit.originalAmount) : null);
+  const estimatedExcess =
+    record.depositRequired !== false &&
+    guaranteeForResolution !== null &&
+    estimatedTotalCharges > guaranteeForResolution
+      ? roundMoney(estimatedTotalCharges - guaranteeForResolution)
+      : 0;
+  const effectiveExtraToCollect =
+    record.depositRequired === false
+      ? null
+      : pendingChargesSum > 0
+        ? roundMoney(Math.max(settlementBreakdown.extraToCollect ?? 0, pendingChargesSum))
+        : settlementBreakdown.extraToCollect;
+  const saldoPendienteMonto =
+    pendingChargesSum > 0
+      ? pendingChargesSum
+      : effectiveExtraToCollect !== null && effectiveExtraToCollect > 0
+        ? roundMoney(effectiveExtraToCollect)
+        : estimatedExcess;
+  const resolucionGarantia = resolveGuaranteeResolution({
+    depositRequired: record.depositRequired ?? true,
+    guaranteeAmount: guaranteeForResolution,
+    refundedAmount: settlementBreakdown.refundedAmount,
+    totalCharges: estimatedTotalCharges,
+    depositStatus: record.rentalDeposit?.status ?? null,
+  });
   return {
     id: record.id,
     organizationId: record.organizationId,
@@ -202,23 +311,55 @@ export function toReturnResponse(record: ReturnRecord): ReturnResponse {
     mileageAtReturn: record.mileageAtReturn,
     fuelLevelAtReturn: record.fuelLevelAtReturn,
     vehicleFuelPenaltyPerLine: record.vehicleFuelPenaltyPerLine ?? null,
+    fuelMaxLines: record.vehicleFuelMaxLines ?? null,
+    ...(record.deliveryOdometerKm !== undefined ? { deliveryOdometerKm: record.deliveryOdometerKm } : {}),
+    ...(record.deliveryFuelLines !== undefined ? { deliveryFuelLines: record.deliveryFuelLines } : {}),
+    ...(record.returnOdometerKm !== undefined || record.returnFuelLines !== undefined
+      ? {
+          returnInspection: {
+            odometerKm: record.returnOdometerKm ?? null,
+            fuelLevelLines: record.returnFuelLines ?? null,
+            fuelMaxLines: record.vehicleFuelMaxLines ?? null,
+          },
+        }
+      : {}),
     alcoholTestResult: record.alcoholTestResult,
     alcoholTestNotes: record.alcoholTestNotes,
     alcoholEscalation: toAlcoholEscalationResponse(record),
     manualLateCharge: toManualLateChargeResponse(record),
     responsibilityDocument: toResponsibilityDocumentResponse(record),
+    responsabilidadRequerida: isResponsibilityDocumentRequired(record),
     reminder: record.reminder ? toReturnReminderResponse(record.reminder) : null,
     ...(record.alerts ? { alerts: toReturnAlertsResponse(record.alerts) } : {}),
     ...(record.lateness !== undefined ? { lateness: record.lateness as ReturnLatenessResponse | null } : {}),
     ...(record.latenessCharge !== undefined ? { latenessCharge: record.latenessCharge as ReturnLatenessChargeResponse | null } : {}),
     scheduledAt: record.scheduledAt.toISOString(),
     receivedAt: record.receivedAt ? record.receivedAt.toISOString() : null,
+    actualReturnAt: record.receivedAt ? record.receivedAt.toISOString() : null,
     inspectedAt: record.inspectedAt ? record.inspectedAt.toISOString() : null,
     closedAt: record.closedAt ? record.closedAt.toISOString() : null,
     finalSettlementAmount: record.finalSettlementAmount,
+    guaranteeAmount: settlementBreakdown.guaranteeAmount,
+    retainedAmount: settlementBreakdown.retainedAmount,
+    refundedAmount: settlementBreakdown.refundedAmount,
+    extraToCollect: effectiveExtraToCollect,
+    retenidoDeGarantia: record.depositRequired === false ? 0 : settlementBreakdown.retainedAmount,
+    cargosAparte,
+    saldoPendienteCobro: { monto: saldoPendienteMonto, moneda: 'PEN' },
+    resolucionGarantia,
+    notificacionTitularPendiente: isThirdPartyReturn(record) && !record.holderNotificationSent,
     notes: record.notes,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
+    createdByName: options?.canViewActors ? (record.createdByName ?? null) : null,
+    ...(options?.canViewActors
+      ? {
+          registradoPor: record.createdBy
+            ? { id: record.createdBy, nombre: record.createdByName?.trim() || record.createdBy }
+            : null,
+          registradoEn: record.createdAt.toISOString(),
+        }
+      : {}),
     updatedAt: record.updatedAt.toISOString(),
     updatedBy: record.updatedBy,
     version: record.version,

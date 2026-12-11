@@ -30,6 +30,8 @@ export interface InquirySummaryResponse {
   quickCompletedAt?: string | null;
   version: number;
   createdAt: string;
+  createdBy: string;
+  createdByName?: string | null;
 }
 
 /** Detalle de una consulta (CON-04) - resumen + historial. */
@@ -43,14 +45,22 @@ export interface InquiryResponse extends InquirySummaryResponse {
   requiredDocuments: {
     code:
       | 'DNI'
+      | 'PASAPORTE'
+      | 'CARNE_EXTRANJERIA'
       | 'PASAPORTE_O_CE'
       | 'LICENCIA_CONDUCIR'
+      | 'RECIBO_AGUA_LUZ'
       | 'RECIBO_AGUA_O_LUZ'
       | 'CONSTANCIA_HOSPEDAJE'
+      | 'FECHA_INGRESO'
       | 'FICHA_RUC'
       | 'DNI_CONDUCTOR'
       | 'ADENDA';
     label: string;
+    kind?: 'DOCUMENT' | 'DATA';
+    tipo?: 'archivo' | 'dato';
+    requerido?: boolean;
+    field?: string | null;
   }[];
   /** Id de la cotizacion mas reciente (la vigente si `validUntil` es futuro); null si no hay. Evita depender del orden de `quotations`. */
   latestQuotationId: string | null;

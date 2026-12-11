@@ -43,6 +43,7 @@ describe('CreateVehicleHandler', () => {
       undefined,
       undefined,
       35,
+      16,
     );
 
     const result = await handler.execute(command);
@@ -74,6 +75,8 @@ describe('CreateVehicleHandler', () => {
       ratePlus: null,
       rateLibre: null,
       fuelPenaltyPerLine: 35,
+      fuelMaxLines: 16,
+      createdBy: 'uid-1',
     });
     expect(result.plate).toBe('XYZ-789');
   });
@@ -87,7 +90,7 @@ describe('CreateVehicleHandler', () => {
     const result = await handler.execute(
       new CreateVehicleCommand(
         'uid-1', COMPANY, BRANCH, 'XYZ-789', 'Hyundai', 'Tucson', 5, 2023, 'Negro', 'SUV', 'AVAILABLE', 190,
-        undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35, 12,
       ),
     );
 
@@ -98,6 +101,7 @@ describe('CreateVehicleHandler', () => {
         actorUserId: 'uid-1',
         vehicleId: result.id,
         action: 'VEHICLE_CREATED',
+        changes: expect.objectContaining({ fuelMaxLines: 12 }),
       }),
     );
   });
@@ -113,7 +117,7 @@ describe('CreateVehicleHandler', () => {
       handler.execute(
         new CreateVehicleCommand(
           'uid-1', COMPANY, BRANCH, 'XYZ-789', 'Hyundai', 'Tucson', 5, 2023, 'Negro', 'SUV', 'AVAILABLE', 190,
-          undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35, 16,
         ),
       ),
     ).rejects.toThrow();
@@ -138,7 +142,7 @@ describe('CreateVehicleHandler', () => {
       5,
       undefined, undefined, undefined, undefined, undefined,
       undefined, undefined, undefined, undefined, undefined,
-      undefined, undefined, undefined, 35,
+      undefined, undefined, undefined, 35, 16,
     );
 
     await expect(handler.execute(command)).rejects.toThrow(VehiclePlateAlreadyExistsError);
@@ -206,12 +210,12 @@ describe('CreateVehicleHandler', () => {
         new CreateVehicleCommand(
           'uid-1', COMPANY, BRANCH, 'DDD-333', 'Kia', 'Rio', 5,
           undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-          undefined, undefined, undefined, undefined, undefined, undefined, 35,
+          undefined, undefined, undefined, undefined, undefined, undefined, 35, 16,
         ),
       );
 
       expect(repository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ passengerCapacity: 5, depositMinimum: null, fuelPrice: null, fuelPenaltyPerLine: 35 }),
+        expect.objectContaining({ passengerCapacity: 5, depositMinimum: null, fuelPrice: null, fuelPenaltyPerLine: 35, fuelMaxLines: 16 }),
       );
     });
 
@@ -244,6 +248,7 @@ describe('CreateVehicleHandler', () => {
           280,
           400,
           50,
+          12,
         ),
       );
 
@@ -255,6 +260,7 @@ describe('CreateVehicleHandler', () => {
           ratePlus: 280,
           rateLibre: 400,
           fuelPenaltyPerLine: 50,
+          fuelMaxLines: 12,
         }),
       );
     });
@@ -270,7 +276,7 @@ describe('CreateVehicleHandler', () => {
       const command = new CreateVehicleCommand(
         'uid-1', COMPANY, BRANCH, 'CCC-222', 'Kia', 'Rio', 5,
         undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-        undefined, undefined, undefined, undefined, undefined, undefined, penalty as any,
+        undefined, undefined, undefined, undefined, undefined, undefined, penalty as any, 16,
       );
 
       await expect(handler.execute(command)).rejects.toMatchObject({
@@ -290,13 +296,38 @@ describe('CreateVehicleHandler', () => {
         new CreateVehicleCommand(
           'uid-1', COMPANY, BRANCH, 'DDD-333', 'Kia', 'Rio', 5,
           undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-          undefined, undefined, undefined, undefined, undefined, undefined, 42.5,
+          undefined, undefined, undefined, undefined, undefined, undefined, 42.5, 8,
         ),
       );
 
       expect(repository.create).toHaveBeenCalledWith(
-        expect.objectContaining({ passengerCapacity: 5, fuelPenaltyPerLine: 42.5 }),
+        expect.objectContaining({ passengerCapacity: 5, fuelPenaltyPerLine: 42.5, fuelMaxLines: 8 }),
       );
     });
+  });
+
+  describe('2026-12-04: fuelMaxLines obligatorio al registrar (entero 1..64)', () => {
+    it.each([[undefined], [null], [0], [-4], [65], [12.5], [NaN]])(
+      'rechaza con 422 FUEL_MAX_LINES_REQUIRED si fuelMaxLines es %s',
+      async (maxLines) => {
+        const repository = buildFleetVehicleRepository(null);
+        repository.findByPlate.mockResolvedValue(null);
+        const { access } = buildFleetAccessService('CAMPO');
+        const handler = new CreateVehicleHandler(repository, access, buildAudit());
+
+        const command = new CreateVehicleCommand(
+          'uid-1', COMPANY, BRANCH, 'QAF-100', 'Toyota', 'Yaris', 5,
+          undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined, undefined, 35, maxLines as any,
+        );
+
+        await expect(handler.execute(command)).rejects.toMatchObject({
+          code: 'FUEL_MAX_LINES_REQUIRED',
+          httpStatus: 422,
+          extra: { retryable: false },
+        });
+        expect(repository.create).not.toHaveBeenCalled();
+      },
+    );
   });
 });

@@ -32,6 +32,35 @@ function assertCompanyDriverRateDefined(rental: RentalRecord): void {
 }
 
 /**
+ * A1 (hallazgo 21, P1): un alquiler formalizado no puede entregarse sin número correlativo vigente.
+ * Si el contrato fue anulado o todavía no tiene correlativo asignado, bloquea con 422 CONTRACT_NUMBER_REQUIRED.
+ */
+function assertActiveContractNumber(rental: RentalRecord): void {
+  const contract = rental.contract;
+  if (!contract) {
+    throw new UnprocessableEntityException({
+      code: 'CONTRACT_NUMBER_REQUIRED',
+      detail: 'No se puede confirmar la entrega: el alquiler no tiene un contrato formalizado con número vigente.',
+      retryable: false,
+    });
+  }
+  if (contract.isVoided) {
+    throw new UnprocessableEntityException({
+      code: 'CONTRACT_NUMBER_REQUIRED',
+      detail: `No se puede confirmar la entrega: el número de contrato "${contract.correlativeNumber ?? ''}" fue anulado. Reemite un nuevo número de contrato antes de continuar.`,
+      retryable: false,
+    });
+  }
+  if (!contract.correlativeNumber) {
+    throw new UnprocessableEntityException({
+      code: 'CONTRACT_NUMBER_REQUIRED',
+      detail: 'No se puede confirmar la entrega: el contrato aún no tiene un número correlativo asignado. Imprime y asigna un número de contrato antes de continuar.',
+      retryable: false,
+    });
+  }
+}
+
+/**
  * ALQ-09 / BR-INS-003 / BR-INS-004 - Entrega formal del vehículo.
  * TDD-03-alquiler.md seccion 10.2 / 11.4
  * Valida checklist fotográfico y audiovisual completo (35 fotos + 3 videos)
@@ -103,6 +132,27 @@ export class CompleteDeliveryHandler {
     if (existing.alcoholTestResult == null) throw new AlcoholTestRequiredError();
     if (existing.alcoholTestResult !== 'FAVORABLE') throw new AlcoholTestUnfavorableError(existing.alcoholTestResult);
 
+    // TAREA 4 (Ola 2): Pago de garantía obligatorio para entrega salvo conductor de la empresa.
+    const hasCompanyDriver = isCompanyDriverVariantCode(existing.contract?.contractVariant) || existing.contract?.depositRequired === false;
+    if (!hasCompanyDriver && existing.contract?.depositRequired === true) {
+      const deposit = existing.deposit;
+      if (!deposit) {
+        throw new UnprocessableEntityException({
+          code: 'GUARANTEE_PAYMENT_REQUIRED',
+          detail: 'La garantía es obligatoria para entregar el vehículo.',
+        });
+      }
+      const totalAmount = Number(deposit.originalAmount);
+      const credit = Number(deposit.reservationCreditAmount ?? 0);
+      const diffToCollect = totalAmount - credit;
+      if (diffToCollect > 0 && !deposit.payment?.amount) {
+        throw new UnprocessableEntityException({
+          code: 'GUARANTEE_PAYMENT_REQUIRED',
+          detail: 'El cobro de la garantía es obligatorio para entregar el vehículo.',
+        });
+      }
+    }
+
     await this.syncGate?.assertSynced('ENTREGA', command.id, scope);
 
     const evidenceCounts = await this.evidenceRepository.countByType(command.id, scope);
@@ -125,6 +175,43 @@ export class CompleteDeliveryHandler {
     if (this.availabilityService) {
       const opCheck = await this.availabilityService.checkAvailability(existing.vehicleId);
       if (!opCheck.available) {
+        const hasPendingRio = opCheck.blockingReasons.some((r) => r.includes('RIO'));
+        if (hasPendingRio) {
+          const pendingRioItems =
+            typeof this.availabilityService.listPendingRioItems === 'function'
+              ? await this.availabilityService.listPendingRioItems(existing.vehicleId)
+              : (opCheck.pendingRioItems ?? []);
+          const plate = existing.vehiclePlate ?? opCheck.vehiclePlate ?? null;
+          const brand = existing.vehicleBrand ?? opCheck.vehicleBrand ?? null;
+          const model = existing.vehicleModel ?? opCheck.vehicleModel ?? null;
+          const vehicleLabel = [plate, [brand, model].filter(Boolean).join(' ')].filter(Boolean).join(' — ') || existing.vehicleId;
+          const itemsSummary = pendingRioItems
+            .map((item) => item.observations || item.sourceItem || item.sourceZone || item.id)
+            .filter(Boolean)
+            .join('; ');
+          const detail = itemsSummary
+            ? `No se puede completar la entrega: el vehículo ${vehicleLabel} tiene ${pendingRioItems.length} observación(es) RIO pendiente(s) de subsanación (${itemsSummary}).`
+            : `No se puede completar la entrega: el vehículo ${vehicleLabel} tiene observaciones RIO pendientes de subsanación.`;
+
+          throw new UnprocessableEntityException({
+            code: 'RIO_PENDING_RESOLUTION',
+            detail,
+            vehicle: {
+              id: existing.vehicleId,
+              plate,
+              brand,
+              model,
+            },
+            pendingItems: pendingRioItems,
+            data: {
+              vehicleId: existing.vehicleId,
+              blockingReasons: opCheck.blockingReasons,
+              pendingItems: pendingRioItems,
+              incidentId: opCheck.blockingIncidentId,
+            },
+          });
+        }
+
         throw new UnprocessableEntityException({
           code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
           detail: opCheck.primaryMessage,
@@ -137,6 +224,9 @@ export class CompleteDeliveryHandler {
       }
     }
 
+    // A1 (hallazgo 21): validar que el contrato tenga un número correlativo vigente (no anulado ni sin asignar).
+    assertActiveContractNumber(existing);
+
     return this.transactionManager.run(async (tx) => {
       const current = await this.rentals.findById(command.id, scope, tx);
       if (!current) {
@@ -146,6 +236,7 @@ export class CompleteDeliveryHandler {
         throw new RentalStateConflictError('completar entrega en', current.status);
       }
       assertCompanyDriverRateDefined(current);
+      assertActiveContractNumber(current);
       await this.syncGate?.assertSynced('ENTREGA', command.id, scope, tx);
 
       const deliveredAt = this.clock.now();

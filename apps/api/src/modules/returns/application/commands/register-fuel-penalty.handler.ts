@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import { ReturnRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
+import { ReturnFuelReadingsPort } from '../ports/return-fuel-readings.port';
 import { ReturnAccessService } from '../services/return-access.service';
 import {
   FuelPenaltyPerLineRequiredError,
@@ -11,7 +12,7 @@ import {
   ReturnNotFoundError,
   ReturnStateConflictError,
 } from '../../domain/return-errors';
-import { calculateFuelPenalty } from '../../domain/damage-calculator';
+import { calculateFuelPenaltyByLines } from '../../domain/damage-calculator';
 import { roundMoney } from '../../domain/return-rules';
 import { ReturnStatus } from '../../domain/return-status';
 import { RegisterReturnFuelPenaltyCommand } from './register-fuel-penalty.command';
@@ -33,6 +34,7 @@ export class RegisterReturnFuelPenaltyHandler {
     private readonly clock: ClockPort,
     private readonly auditRepository: AuditEventRepositoryPort,
     private readonly outboxRepository: OutboxEventRepositoryPort,
+    @Optional() private readonly fuelReadings?: ReturnFuelReadingsPort,
   ) {}
 
   async execute(command: RegisterReturnFuelPenaltyCommand): Promise<ReturnRecord> {
@@ -62,10 +64,20 @@ export class RegisterReturnFuelPenaltyHandler {
         throw new ReturnStateConflictError('ajustar penalidad por combustible en', current.status);
       }
       const now = this.clock.now();
+      // 2026-12-04 (O-31): la referencia automática se calcula solo con líneas del RNC, nunca con fuelLevelAtReturn.
       let calculatedAmount = 0;
-      if (current.fuelLevelAtReturn) {
+      if (this.fuelReadings) {
         try {
-          calculatedAmount = calculateFuelPenalty(current.fuelLevelAtReturn, current.vehicleFuelPenaltyPerLine);
+          const readings = await this.fuelReadings.findLines(
+            { vehicleId: current.vehicleId, rentalId: current.rentalId, returnId: current.id, scope },
+            tx,
+          );
+          const byLines = calculateFuelPenaltyByLines(
+            readings.deliveryLines,
+            readings.returnLines,
+            current.vehicleFuelPenaltyPerLine,
+          );
+          calculatedAmount = byLines ?? 0;
         } catch (err) {
           if (!(err instanceof FuelPenaltyPerLineRequiredError)) {
             throw err;

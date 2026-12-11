@@ -34,4 +34,7 @@ export class ListRentalsQueryDto {
   @IsOptional()
   @IsUUID()
   cursorId?: string;
+
+  @IsOptional()
+  createdBy?: string;
 }

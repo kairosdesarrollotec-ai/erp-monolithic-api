@@ -1,8 +1,9 @@
 import { VehicleDataWarning } from '../../../../../common/domain/vehicle-data-warnings';
 import { RentalStatus } from '../../../domain/rental-status';
 import { AlcoholTestResult } from '../../../domain/alcohol-test-result';
-import { NotaryResult } from '../../../domain/notary-result';
+import { IdentityMode, NotaryResult, ReniecResult } from '../../../domain/notary-result';
 import { RentalPartyRole } from '../../../domain/rental-party-role';
+import type { RentalChargeBreakdown } from '../../../domain/rental-charge-breakdown';
 
 export interface RentalPartyResponse {
   id: string;
@@ -28,7 +29,20 @@ export interface NotaryEvaluationResponse {
   previousRentalsCount: number | null;
   /** true = falta aprobacion de Gerencia (THIRD_PATH_ELIGIBLE / MANUAL_REVIEW sin approvedBy). */
   pendingApproval: boolean;
+  /** T2 (1-dic-2026): modalidad de verificacion de identidad (NOTARY | RENIEC) y registro RENIEC. */
+  identityMode: IdentityMode | null;
+  reniecVerified: boolean | null;
+  reniecVerifiedBy: string | null;
+  reniecVerifiedAt: string | null;
+  reniecExceptionReason: string | null;
+  reniecExceptionApprovedBy: string | null;
+  reniecVerifierName: string | null;
+  reniecResult: ReniecResult | null;
+  backgroundCheckReviewed: boolean | null;
 }
+
+export const RENTAL_CONTRACT_LIFECYCLE_STATUSES = ['DRAFT', 'ISSUED', 'VOIDED'] as const;
+export type RentalContractLifecycleStatus = (typeof RENTAL_CONTRACT_LIFECYCLE_STATUSES)[number];
 
 export interface RentalContractResponse {
   id: string;
@@ -45,6 +59,13 @@ export interface RentalContractResponse {
   fingerprintTaken: boolean;
   fingerprintMarkedBy?: string | null;
   fingerprintMarkedAt?: string | null;
+  /** R1: espejo del estado de impresión/anulación dentro de rental.contract para alineación con la web. */
+  contractNumber: string | null;
+  contractStatus: RentalContractLifecycleStatus;
+  contractVoidedAt: string | null;
+  contractVoidReason: string | null;
+  contractPrintCount: number;
+  contractLastPrintedAt: string | null;
   createdAt: string;
 }
 
@@ -77,11 +98,13 @@ export interface GuaranteePaymentResponse {
   registeredBy: string | null;
 }
 
-/** BR-CON-004: documento requerido segun la nacionalidad del cliente. */
+/** BR-CON-004 / H-X1: documento o dato requerido segun la nacionalidad del cliente. */
 export interface RequiredDocumentResponse {
   code: string;
   label: string;
   kind: 'DOCUMENT' | 'DATA';
+  tipo: 'archivo' | 'dato';
+  requerido: boolean;
   /** Campo de validate-documents con el que se confirma (null para DATA, p. ej. la fecha de ingreso). */
   field: string | null;
 }
@@ -171,6 +194,8 @@ export interface RentalResponse {
   vehiclePassengerCapacity: number | null;
   /** DEC-ALQ-VEHDATA-001: precio del combustible del vehiculo (null = no registrado). */
   vehicleFuelPrice: number | null;
+  /** 2026-12-04: máximo de líneas de combustible del vehículo (1..64; null si falta completar en Flota). */
+  fuelMaxLines: number | null;
   /** DEC-ALQ-VEHDATA-001: un aviso por cada dato del vehiculo que falta (capacidad, garantia, combustible). No bloquea. */
   vehicleWarnings: VehicleDataWarning[];
   /** DEC-ALQ-CAPWARN-002: acompanantes registrados (parties RESPONSIBLE). */
@@ -182,6 +207,7 @@ export interface RentalResponse {
   alcoholTestResult: AlcoholTestResult | null;
   createdAt: string;
   createdBy: string;
+  createdByName?: string | null;
   updatedAt: string;
   updatedBy: string;
   version: number;
@@ -199,8 +225,32 @@ export interface RentalResponse {
   reservationCredit?: ReservationCreditResponse | null;
   /** Solo en GET /rentals/{id}: cargo del conductor de la empresa; null si el alquiler es sin conductor de la empresa. */
   companyDriverCharge?: CompanyDriverChargeResponse | null;
+  /** H-P1b (10-dic-2026): líneas de cargo persistidas (p. ej. SERVICIO_CONDUCTOR). */
+  chargeLines?: Array<{
+    id: string;
+    concepto: string;
+    dailyRate: number;
+    days: number;
+    subtotal: number;
+    currency: string;
+    registeredBy: string;
+    registeredAt: string;
+    notes: string | null;
+  }>;
+  /** H-P1b (10-dic-2026): desglose unificado de cargos (alquiler + servicio de conductor - reserva = total). */
+  chargeBreakdown?: RentalChargeBreakdown | null;
+  /** H-N21 (10-dic-2026): solo incluido cuando el actor tiene permiso AUDIT.VIEW_ACTORS (Gerencia / Admin). */
+  registradoPor?: { id: string; nombre: string } | null;
+  registradoEn?: string | null;
   /** Solo en GET /rentals/{id}: ampliaciones, la mas reciente primero. */
   extensions?: RentalExtensionResponse[];
   /** Solo en el listado: true si el alquiler tiene una falta grave de ampliacion registrada (BR-ALQ-013). */
   hasExtensionBreach?: boolean;
+  /** T1 (1-dic-2026): correlativo y estado de impresión/anulación del contrato. */
+  contractNumber: string | null;
+  contractStatus: RentalContractLifecycleStatus;
+  contractVoidedAt: string | null;
+  contractVoidReason: string | null;
+  contractPrintCount: number;
+  contractLastPrintedAt: string | null;
 }

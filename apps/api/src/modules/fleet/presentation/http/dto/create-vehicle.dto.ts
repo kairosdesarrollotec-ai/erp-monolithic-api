@@ -121,4 +121,18 @@ export class CreateVehicleDto {
   @IsNumber()
   @Min(0.01, { message: 'fuelPenaltyPerLine es obligatorio y debe ser mayor a 0.' })
   fuelPenaltyPerLine!: number;
+
+  /**
+   * 2026-12-04: obligatorio al crear (entero 1..64). Se deja @IsOptional() en DTO para que su ausencia o
+   * valor inválido responda 422 FUEL_MAX_LINES_REQUIRED desde CreateVehicleHandler (no 400).
+   */
+  @IsOptional()
+  fuelMaxLines?: number | null;
+
+  /** Deprecado en favor de fuelMaxLines. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  fuelLevelLinesCapacity?: number;
 }

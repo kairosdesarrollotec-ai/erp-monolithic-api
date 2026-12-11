@@ -13,6 +13,10 @@ import { RegisterCompanionHandler } from './application/commands/register-compan
 import { SetCompanyDriverDailyRateHandler } from './application/commands/set-company-driver-daily-rate.handler';
 import { ApproveNotaryExceptionHandler } from './application/commands/approve-notary-exception.handler';
 import { FormalizeContractHandler } from './application/commands/formalize-contract.handler';
+import { PrintRentalContractHandler } from './application/commands/print-rental-contract.handler';
+import { VoidContractNumberHandler } from './application/commands/void-contract-number.handler';
+import { ReopenContractingHandler } from './application/commands/reopen-contracting.handler';
+import { ListBranchContractSequencesHandler } from './application/queries/list-branch-contract-sequences.handler';
 import { CompleteDeliveryHandler } from './application/commands/complete-delivery.handler';
 import { CancelRentalHandler } from './application/commands/cancel-rental.handler';
 import { RecordCompanyExpenseHandler } from './application/commands/record-company-expense.handler';
@@ -29,6 +33,7 @@ import { GetRentalHandler } from './application/queries/get-rental.handler';
 import { GetRentalFileHandler } from './application/queries/get-rental-file.handler';
 import { ListRentalsHandler } from './application/queries/list-rentals.handler';
 import { GetContractTemplateHandler } from './application/queries/get-contract-template.handler';
+import { GetRentalContractDocumentHandler } from './application/queries/get-rental-contract-document.handler';
 import { ContractTemplateResolver } from './application/services/contract-template-resolver';
 import { RentalRepositoryPort } from './application/ports/rental-repository.port';
 import { RentalEvidenceRepositoryPort } from './application/ports/rental-evidence-repository.port';
@@ -80,6 +85,10 @@ import { PrismaAirportServiceRepository } from '../reservations/infrastructure/p
     RegisterCompanionHandler,
     SetCompanyDriverDailyRateHandler,
     FormalizeContractHandler,
+    PrintRentalContractHandler,
+    VoidContractNumberHandler,
+    ReopenContractingHandler,
+    ListBranchContractSequencesHandler,
     CompleteDeliveryHandler,
     CancelRentalHandler,
     RecordCompanyExpenseHandler,
@@ -96,6 +105,7 @@ import { PrismaAirportServiceRepository } from '../reservations/infrastructure/p
     GetRentalFileHandler,
     ListRentalsHandler,
     GetContractTemplateHandler,
+    GetRentalContractDocumentHandler,
     ContractTemplateResolver,
     PrismaRentalExtensionPersistence,
     PrismaRentalNotaryContractPersistence,

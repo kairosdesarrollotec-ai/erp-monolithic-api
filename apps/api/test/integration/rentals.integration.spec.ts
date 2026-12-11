@@ -30,6 +30,8 @@ import { PrismaTemplateRepository } from '../../src/modules/templates/infrastruc
 import { ContractTemplateResolver } from '../../src/modules/rentals/application/services/contract-template-resolver';
 import { CompleteDeliveryHandler } from '../../src/modules/rentals/application/commands/complete-delivery.handler';
 import { CompleteDeliveryCommand } from '../../src/modules/rentals/application/commands/complete-delivery.command';
+import { PrintRentalContractHandler } from '../../src/modules/rentals/application/commands/print-rental-contract.handler';
+import { PrintRentalContractCommand } from '../../src/modules/rentals/application/commands/print-rental-contract.command';
 import { GetRentalHandler } from '../../src/modules/rentals/application/queries/get-rental.handler';
 import { GetRentalQuery } from '../../src/modules/rentals/application/queries/get-rental.query';
 import { VehicleOperationalAvailabilityService } from '../../src/modules/fleet/application/services/vehicle-operational-availability.service';
@@ -227,6 +229,22 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
     expect(validated.status).toBe('VALIDATION');
 
     // 3. Registrar alcoholímetro FAVORABLE (VALIDATION → NOTARY_EVALUATION)
+    await evidenceRepository.record({
+      rentalId,
+      scope: { organizationId: org, operatingCompanyId: company, branchId: branch },
+      type: 'VIDEO',
+      zone: 'ALCOHOL_TEST',
+      objectUrl: 'https://storage.test/alcohol-test-video.mp4',
+      uploadedBy: UID,
+    });
+    await evidenceRepository.record({
+      rentalId,
+      scope: { organizationId: org, operatingCompanyId: company, branchId: branch },
+      type: 'PHOTO',
+      zone: 'MTC',
+      objectUrl: 'https://storage.test/mtc-record.jpg',
+      uploadedBy: UID,
+    });
     const alcoholHandler = new RegisterAlcoholTestHandler(
       rentalRepo,
       workContext,
@@ -243,6 +261,14 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
     expect(alcoholed.alcoholTestResult).toBe('FAVORABLE');
 
     // 4. Evaluar notaría (cliente sin alquileres previos → MANDATORY → CONTRACTING automático)
+    await evidenceRepository.record({
+      rentalId,
+      scope: { organizationId: org, operatingCompanyId: company, branchId: branch },
+      type: 'PHOTO',
+      zone: 'BIOMETRIC_SHEET',
+      objectUrl: 'https://storage.googleapis.com/kairos-test/biometric-sheet.pdf',
+      uploadedBy: UID,
+    });
     const evaluateHandler = new EvaluateNotaryHandler(
       rentalRepo,
       workContext,
@@ -250,9 +276,10 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
       txManager,
       audit,
       outbox,
+      evidenceRepository,
     );
     const evaluated = await evaluateHandler.execute(
-      new EvaluateNotaryCommand(rentalId, UID, company, branch, alcoholed.version, true),
+      new EvaluateNotaryCommand(rentalId, UID, company, branch, alcoholed.version, true, false, undefined, 'NOTARY'),
     );
 
     let contractingRental = evaluated.rental;
@@ -291,6 +318,11 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
       audit,
       outbox,
     );
+    // El pago del alquiler exige voucher (PAYMENT_VOUCHER del mismo alquiler).
+    const rentVoucherId = randomUUID();
+    await prisma.rentalDocument.create({
+      data: { id: rentVoucherId, rentalId, documentType: 'PAYMENT_VOUCHER', objectUrl: `https://storage.googleapis.com/kairos-test/vouchers/${rentalId}/rent.jpg` },
+    });
     const formalized = await formalizeHandler.execute(
       new FormalizeContractCommand(
         rentalId,
@@ -309,6 +341,12 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
           payerName: 'Cliente de integracion',
           payerIsExternalAgent: false,
           externalAgentVerified: false,
+        },
+        false,
+        {
+          method: 'EFECTIVO',
+          amount: '500.00',
+          voucherDocumentId: rentVoucherId,
         },
       ),
     );
@@ -336,6 +374,10 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
         uploadedBy: UID,
       });
     }
+    // A1: imprimir y asignar correlativo vigente antes de confirmar entrega
+    const printHandler = new PrintRentalContractHandler(ps, workContext, matrixAuth, audit, new SystemClock());
+    await printHandler.execute(new PrintRentalContractCommand(rentalId, UID, company, branch, false));
+
     const completeHandler = new CompleteDeliveryHandler(
       rentalRepo,
       fleetVehicles,
@@ -420,6 +462,14 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
 
     // Respuestas 2026-10-20 #10: DESFAVORABLE exige la foto de la prueba (zona ALCOHOL_TEST, sin hora) con el alquiler en VALIDATION.
     const alcoholEvidenceRepository = new PrismaRentalEvidenceRepository(ps);
+    await alcoholEvidenceRepository.record({
+      rentalId: rental.id,
+      scope: { organizationId: org, operatingCompanyId: company, branchId: branch },
+      type: 'VIDEO',
+      zone: 'ALCOHOL_TEST',
+      objectUrl: 'https://storage.test/alcohol-test-video.mp4',
+      uploadedBy: UID,
+    });
     await alcoholEvidenceRepository.record({
       rentalId: rental.id,
       scope: { organizationId: org, operatingCompanyId: company, branchId: branch },

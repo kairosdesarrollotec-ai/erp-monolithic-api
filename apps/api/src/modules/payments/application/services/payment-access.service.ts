@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import {
   AuthorizedWorkContext,
   WorkContextAuthorizationService,
@@ -45,5 +45,35 @@ export class PaymentAccessService {
         branchId: context.branchId,
       },
     };
+  }
+
+  /** Autoriza si el rol cuenta con al menos una de las acciones indicadas del módulo PAYMENT. */
+  async authorizeAny(
+    input: { firebaseUid: string; companyId: string; branchId: string },
+    actions: readonly PaymentAction[],
+  ): Promise<PaymentAccess> {
+    const context = await this.workContext.authorize({
+      firebaseUid: input.firebaseUid,
+      companyId: input.companyId,
+      branchId: input.branchId,
+    });
+    const ctxScope = { companyId: context.companyId, branchId: context.branchId };
+    for (const action of actions) {
+      const allowed = await this.matrixAuth.isAllowed(context.organizationId, context.roleId, 'PAYMENT', action, ctxScope);
+      if (allowed) {
+        return {
+          context,
+          scope: {
+            organizationId: context.organizationId,
+            companyId: context.companyId,
+            branchId: context.branchId,
+          },
+        };
+      }
+    }
+    throw new ForbiddenException({
+      code: 'ROLE_NOT_ALLOWED',
+      detail: 'No tienes permiso para registrar cobros en el módulo de Pagos.',
+    });
   }
 }

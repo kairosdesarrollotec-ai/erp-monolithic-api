@@ -84,6 +84,13 @@ export function buildInquiryRepository(existing: InquiryRecord | null = buildInq
         version: 2,
       }),
     ),
+    update: jest.fn().mockImplementation(async (input) =>
+      buildInquiry({
+        ...existing,
+        ...input,
+        version: (existing?.version ?? 1) + 1,
+      }),
+    ),
     findById: jest.fn().mockResolvedValue(existing),
     list: jest.fn().mockResolvedValue([]),
     findCustomerById: jest.fn().mockResolvedValue({

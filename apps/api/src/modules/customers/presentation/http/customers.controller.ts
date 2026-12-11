@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -29,6 +30,7 @@ import { ListCustomersQueryDto } from './dto/list-customers-query.dto';
 import { GetCustomerQueryDto } from './dto/get-customer-query.dto';
 import { CustomerResponse, ListCustomersResponse } from './dto/customer.response';
 import { toCustomerResponse } from './customer.mapper';
+import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
 
 function toUtcDate(dateOnly: string | undefined): Date | undefined {
   return dateOnly ? new Date(`${dateOnly}T00:00:00.000Z`) : undefined;
@@ -42,6 +44,7 @@ export class CustomersController {
     private readonly updateCustomerHandler: UpdateCustomerHandler,
     private readonly listCustomersHandler: ListCustomersHandler,
     private readonly getCustomerHandler: GetCustomerHandler,
+    @Optional() private readonly registeredByAudit?: RegisteredByAuditService,
   ) {}
 
   @Post()
@@ -113,8 +116,33 @@ export class CustomersController {
       ),
     );
 
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: query.companyId,
+          branchId: query.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit
+        ? await this.registeredByAudit.resolveNames(
+            result.items.map((c) => (!c.createdByName ? c.createdBy : null)),
+            query.companyId,
+          )
+        : new Map<string, string>();
+
     return {
-      items: result.items.map(toCustomerResponse),
+      items: result.items.map((c) => ({
+        ...toCustomerResponse(c),
+        ...(canViewActors && this.registeredByAudit
+          ? this.registeredByAudit.format({
+              createdBy: c.createdBy,
+              createdByName: c.createdByName,
+              createdAt: c.createdAt,
+              namesMap,
+            })
+          : {}),
+      })),
       total: result.total,
     };
   }
@@ -128,7 +156,28 @@ export class CustomersController {
     const customer = await this.getCustomerHandler.execute(
       new GetCustomerQuery(req.firebaseUid!, id, query.companyId, query.branchId),
     );
+    const canViewActors = this.registeredByAudit
+      ? await this.registeredByAudit.canViewActors({
+          firebaseUid: req.firebaseUid!,
+          companyId: query.companyId,
+          branchId: query.branchId,
+        })
+      : false;
+    const namesMap =
+      canViewActors && this.registeredByAudit && !customer.createdByName && customer.createdBy
+        ? await this.registeredByAudit.resolveNames([customer.createdBy], query.companyId)
+        : new Map<string, string>();
 
-    return toCustomerResponse(customer);
+    return {
+      ...toCustomerResponse(customer),
+      ...(canViewActors && this.registeredByAudit
+        ? this.registeredByAudit.format({
+            createdBy: customer.createdBy,
+            createdByName: customer.createdByName,
+            createdAt: customer.createdAt,
+            namesMap,
+          })
+        : {}),
+    };
   }
 }

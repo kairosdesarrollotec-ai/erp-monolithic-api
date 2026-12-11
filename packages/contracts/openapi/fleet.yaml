@@ -1,8 +1,11 @@
 openapi: 3.1.0
 info:
   title: KAIROS ERP - Fleet API
-  version: 0.11.0
+  version: 0.12.0
   description: >
+    0.12.0 — Cierre Ola 2 (1-dic-2026, T6): Consulta paginada por cursor de registros RIO (FORMATO_05_RIO) por vehículo
+    (GET /fleet/vehicles/{id}/rio) con filtros por proceso (processType, processId), fechas (from, to),
+    severidad (severityGrade) y estado de observación (observationStatus).
     0.11.0 — HU-15: Bloqueo de puesta fuera de servicio (baja) de vehículo con contrato/reserva activa o compromiso vigente.
     PATCH /fleet/vehicles/{id}/status a OUT_OF_SERVICE responde 422 VEHICLE_HAS_ACTIVE_COMMITMENT
     si el vehículo tiene un alquiler activo (status IN ('ACTIVE', 'RETURN_IN_PROGRESS')), reserva confirmada activa/futura o compromiso vigente.
@@ -409,7 +412,15 @@ paths:
                 $ref: '#/components/schemas/KairosErrorResponse'
         '422':
           description: >
-            FUEL_PENALTY_PER_LINE_REQUIRED - fuelPenaltyPerLine ausente, menor o igual a 0.
+            FUEL_PENALTY_PER_LINE_REQUIRED - fuelPenaltyPerLine ausente o menor o igual a 0;
+            FUEL_MAX_LINES_REQUIRED - fuelMaxLines ausente o fuera del rango entero 1..64.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
+        '409':
+          description: >
+            FUEL_MAX_LINES_CONFLICT - el nuevo fuelMaxLines dejaría fuera de rango lecturas RNC ya registradas para este vehículo.
           content:
             application/json:
               schema:
@@ -491,7 +502,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/VehicleOperationalRecordResponse'
         '400':
-          description: Datos de ficha inválidos
+          description: Datos de ficha inválidos o FUEL_AND_ODOMETER_PHOTOS_REQUIRED (incluye missingZones con FUEL_LEVEL, ODOMETER o ambas; valida también evidencias de entrega en rental_evidence y de devolución en return_evidence).
           content:
             application/json:
               schema:
@@ -510,6 +521,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KairosErrorResponse'
+        '422':
+          description: >
+            CHECKLIST_ITEM_OBSERVATION_REQUIRED: uno o más ítems marcados en mal estado ('M') en FIV/FIVI/FCKE
+            no tienen observación de al menos 5 caracteres (incluye `items` con la lista de ítems faltantes).
+            FUEL_MAX_LINES_REQUIRED: el vehículo no tiene configurado `fuelMaxLines` en Flota (no se asume 16).
+            FUEL_LINES_OUT_OF_RANGE: `fuelLevelLines` / `data.rnc_nivel_combustible_lineas` está fuera del rango `0..fuelMaxLines`.
+            RETURN_ODOMETER_BELOW_DELIVERY: el kilometraje del RNC de devolución es menor al kilometraje del RNC de entrega.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
 
     get:
       operationId: listVehicleOperationalRecords
@@ -524,6 +546,222 @@ paths:
           schema:
             type: string
           description: Filtrar por tipo de formato (p. ej. FORMATO_01_FIVI)
+        - name: observationStatus
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filtrar por estado de observación (PENDIENTE, SUBSANADA)
+        - name: severityGrade
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filtrar por grado de afectación (PENDIENTE_CLASIFICAR, LEVE, MODERADA, GRAVE)
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Listado de fichas operativas del vehículo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleOperationalRecordsListResponse'
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente
+
+  /fleet/vehicles/{id}/operational-observations:
+    get:
+      operationId: listVehicleOperationalObservations
+      summary: Consulta de observaciones operativas abiertas (Formato 05 RIO) por vehículo
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: observationStatus
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Estado de la observación (default PENDIENTE)
+        - name: severityGrade
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filtrar por grado de afectación (PENDIENTE_CLASIFICAR, LEVE, MODERADA, GRAVE)
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Listado de observaciones operativas del vehículo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleOperationalRecordsListResponse'
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente para consultar observaciones operativas
+
+  /fleet/vehicles/{id}/rio:
+    get:
+      operationId: listVehicleRio
+      summary: Historial de registros RIO (Formato 05) por vehículo con paginación por cursor y filtros
+      description: >
+        Devuelve los registros de Formato 05 RIO (auto-creados desde FIV/FIVI/FCKE o manuales) de un vehículo,
+        ordenados por performedAt DESC, id DESC. Incluye pendientes y subsanados salvo que se filtre observationStatus.
+        Permiso requerido: VIEW_VEHICLE_OPERATIONAL_FORMAT.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: processType
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 50
+          description: Filtrar por proceso origen (p. ej. RENTAL, RETURN, FIVI, MAINTENANCE)
+        - name: processId
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+          description: Filtrar por ID del proceso origen (p. ej. UUID de alquiler o devolución)
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Fecha/hora mínima de performedAt (ISO 8601 date o date-time; date-only se interpreta 00:00 America/Lima)
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Fecha/hora máxima de performedAt (ISO 8601 date o date-time; date-only incluye todo el día en America/Lima)
+        - name: severityGrade
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 50
+          description: Filtrar por grado de afectación (PENDIENTE_CLASIFICAR, LEVE, MODERADA, GRAVE)
+        - name: observationStatus
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 50
+          description: Filtrar por estado de observación (PENDIENTE, SUBSANADA); omitir devuelve ambos
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursorPerformedAt
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Cursor de paginación (debe enviarse junto con cursorId)
+        - name: cursorId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Cursor de paginación (debe enviarse junto con cursorPerformedAt)
+      responses:
+        '200':
+          description: Página de registros RIO del vehículo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleRioListResponse'
+        '400':
+          description: Parámetros inválidos (INVALID_CURSOR, INVALID_DATE_RANGE o validación de query)
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente (VIEW_VEHICLE_OPERATIONAL_FORMAT)
+        '404':
+          description: Vehículo no encontrado en la empresa (VEHICLE_NOT_FOUND)
+
+  /fleet/operational-records/{id}/document:
+    get:
+      operationId: getOperationalRecordDocument
+      summary: Obtener URL firmada del documento de una ficha operativa (Formato 05 RIO y otros)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID de la ficha operativa
         - name: companyId
           in: query
           required: true
@@ -538,15 +776,30 @@ paths:
             format: uuid
       responses:
         '200':
-          description: Listado de fichas operativas del vehículo
+          description: URL firmada del documento adjunto
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VehicleOperationalRecordsListResponse'
+                type: object
+                required:
+                  - recordId
+                  - formatType
+                  - documentUrl
+                properties:
+                  recordId:
+                    type: string
+                    format: uuid
+                  formatType:
+                    type: string
+                  documentUrl:
+                    type: string
+                    format: uri
         '401':
-          description: Token de autenticación ausente o inválido
+          description: Token ausente o inválido
         '403':
-          description: Permiso insuficiente
+          description: Permiso insuficiente (FLEET.VIEW_VEHICLE_OPERATIONAL_FORMAT)
+        '404':
+          description: Ficha operativa no encontrada o sin documento adjunto
 
   /fleet/operational-records/{id}/commands/subsanate:
     post:
@@ -629,6 +882,55 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VehicleOperationalRemindersListResponse'
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente
+
+  /fleet/reservation-deposit-policy:
+    get:
+      operationId: getFleetReservationDepositPolicy
+      summary: Obtener monto de reserva vigente para avisos de Flota (permiso FLEET.READ)
+      description: >
+        C4 Ronda 4 (11-dic-2026): devuelve el monto de reserva vigente del parámetro versionado
+        (ADM-03) para cualquier rol con permiso FLEET.READ, sin exigir MANAGE_PARAMETERS.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: companyId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Política vigente de monto de reserva
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [amount, currency, version, effectiveFrom]
+                properties:
+                  amount:
+                    type: number
+                    example: 300
+                  currency:
+                    type: string
+                    example: PEN
+                  version:
+                    type: integer
+                    example: 1
+                  effectiveFrom:
+                    type: string
+                    format: date-time
+                    nullable: true
         '401':
           description: Token de autenticación ausente o inválido
         '403':
@@ -725,6 +1027,7 @@ components:
         - model
         - passengerCapacity
         - fuelPenaltyPerLine
+        - fuelMaxLines
       properties:
         companyId:
           type: string
@@ -800,6 +1103,16 @@ components:
           type: number
           minimum: 0.01
           description: Obligatorio en el alta (decisión 28-oct-2026 #1). Precio en PEN por línea de combustible faltante (línea del RNC, Formato 06); la multa de devolución = líneas faltantes entre entrega y devolución x este precio.
+        fuelMaxLines:
+          type: integer
+          minimum: 1
+          maximum: 64
+          description: Obligatorio en el alta (decisión 2026-12-04). Máximo de líneas del medidor de combustible del vehículo (entero 1..64); ausente o inválido responde 422 FUEL_MAX_LINES_REQUIRED.
+        fuelLevelLinesCapacity:
+          type: integer
+          nullable: true
+          deprecated: true
+          description: Deprecado en favor de fuelMaxLines. Cantidad de líneas del tablero de combustible (P1, provisional).
         photoUrl:
           type: string
           format: uri
@@ -879,6 +1192,16 @@ components:
           type: number
           minimum: 0.01
           description: Obligatorio (decisión 07-nov-2026). Monto por línea faltante de combustible (PEN).
+        fuelMaxLines:
+          type: integer
+          minimum: 1
+          maximum: 64
+          description: Máximo de líneas del medidor de combustible (entero 1..64). Si se omite no cambia; si existen lecturas RNC mayores al nuevo valor responde 409 FUEL_MAX_LINES_CONFLICT.
+        fuelLevelLinesCapacity:
+          type: integer
+          nullable: true
+          deprecated: true
+          description: Deprecado en favor de fuelMaxLines. Cantidad de líneas del tablero de combustible (P1, provisional).
         passengerCapacity:
           type: integer
           minimum: 1
@@ -989,6 +1312,18 @@ components:
           type: number
           nullable: true
           description: 'Penalidad por línea faltante de combustible (PEN).'
+        fuelMaxLines:
+          type: integer
+          nullable: true
+          description: 'Máximo de líneas del medidor de combustible del vehículo (1..64); null en vehículos legados sin lecturas RNC.'
+        fuelMaxLinesMissing:
+          type: boolean
+          description: 'true cuando fuelMaxLines es null y debe completarse en Flota antes de registrar lecturas RNC.'
+        fuelLevelLinesCapacity:
+          type: integer
+          nullable: true
+          deprecated: true
+          description: Deprecado en favor de fuelMaxLines. Cantidad de líneas del tablero de combustible (P1, provisional).
         passengerCapacity:
           type: integer
           nullable: true
@@ -1089,7 +1424,7 @@ components:
     KairosErrorResponse:
       description: >
         Formato de error de negocio del ERP KAIROS. Usado por los handlers
-        para errores de dominio con código identificable.
+        para errores de dominio con código identificable y bandera `retryable`.
       type: object
       required: [code]
       properties:
@@ -1098,12 +1433,16 @@ components:
           description: >
             Código de error de negocio. Valores posibles en este módulo:
             VEHICLE_NOT_FOUND, VEHICLE_PLATE_ALREADY_EXISTS, PASSENGER_CAPACITY_REQUIRED,
-            FLEET_WRITE_NOT_ALLOWED, FLEET_READ_NOT_ALLOWED,
-            CROSS_BRANCH_NOT_ALLOWED.
+            FLEET_WRITE_NOT_ALLOWED, FLEET_READ_NOT_ALLOWED, CROSS_BRANCH_NOT_ALLOWED,
+            CHECKLIST_ITEM_OBSERVATION_REQUIRED, FUEL_AND_ODOMETER_PHOTOS_REQUIRED,
+            OPERATIONAL_FORMAT_TRANSIENT_ERROR, IDEMPOTENCY_KEY_IN_PROGRESS.
           example: VEHICLE_NOT_FOUND
         detail:
           type: string
-          description: Descripción legible del error para el usuario o el log.
+          description: Descripción legible del error en español para el usuario o el log.
+        retryable:
+          type: boolean
+          description: 'true cuando el error es transitorio (p. ej. contención temporal de BD o clave de idempotencia en curso) y el cliente puede reintentar.'
 
     RecordVehicleOperationalFormatRequest:
       type: object
@@ -1218,9 +1557,30 @@ components:
           format: date-time
           nullable: true
           description: Fecha y hora de la subsanación
+        severityGrade:
+          type: string
+          nullable: true
+          description: Grado de afectación de la observación ('PENDIENTE_CLASIFICAR', 'LEVE', 'MODERADA', 'GRAVE')
+        sourceFormatType:
+          type: string
+          nullable: true
+          description: Formato de origen que generó la observación automáticamente (FIV, FCKE, FIVI)
+        sourceRecordId:
+          type: string
+          nullable: true
+          description: ID del registro operativo de origen
+        sourceZone:
+          type: string
+          nullable: true
+          description: Zona o ítem de origen de la observación
         createdAt:
           type: string
           format: date-time
+        documentUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: URL firmada del documento adjunto (si el formato incluye archivo adjunto)
 
     SubsanateOperationalObservationRequest:
       type: object
@@ -1307,3 +1667,73 @@ components:
             $ref: '#/components/schemas/VehicleOperationalReminderResponse'
         total:
           type: integer
+
+    VehicleRioItemResponse:
+      type: object
+      required:
+        - id
+        - vehicleId
+        - formatType
+        - processType
+        - processId
+        - sourceFormatType
+        - sourceRecordId
+        - sourceZone
+        - sourceItem
+        - observations
+        - detail
+        - observationStatus
+        - severityGrade
+        - subsanacionAction
+        - subsanatedBy
+        - subsanatedByName
+        - subsanatedAt
+        - performedBy
+        - performedAt
+        - createdAt
+        - documentUrl
+      properties:
+        id: { type: string, format: uuid }
+        vehicleId: { type: string, format: uuid }
+        formatType: { type: string, example: FORMATO_05_RIO }
+        processType: { type: string, nullable: true }
+        processId: { type: string, nullable: true }
+        sourceFormatType: { type: string, nullable: true, example: FORMATO_02_FIV }
+        sourceRecordId: { type: string, format: uuid, nullable: true }
+        sourceZone: { type: string, nullable: true, example: EXTERIORES }
+        sourceItem: { type: string, nullable: true, example: fiv_puertas_capo_cajuela }
+        observations: { type: string, nullable: true }
+        detail: { type: string, nullable: true }
+        observationStatus: { type: string, nullable: true, example: PENDIENTE }
+        severityGrade: { type: string, nullable: true, example: PENDIENTE_CLASIFICAR }
+        subsanacionAction: { type: string, nullable: true }
+        subsanatedBy: { type: string, nullable: true }
+        subsanatedByName: { type: string, nullable: true }
+        subsanatedAt: { type: string, format: date-time, nullable: true }
+        performedBy: { type: string }
+        performedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        documentUrl: { type: string, format: uri, nullable: true }
+
+    VehicleRioListResponse:
+      type: object
+      required:
+        - items
+        - hasMore
+        - nextCursorPerformedAt
+        - nextCursorId
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VehicleRioItemResponse'
+        hasMore:
+          type: boolean
+        nextCursorPerformedAt:
+          type: string
+          format: date-time
+          nullable: true
+        nextCursorId:
+          type: string
+          format: uuid
+          nullable: true

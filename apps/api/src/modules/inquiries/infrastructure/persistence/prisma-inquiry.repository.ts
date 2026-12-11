@@ -9,6 +9,7 @@ import {
   CreateInquiryInput,
   CreateQuickInquiryInput,
   CompleteQuickInquiryInput,
+  UpdateInquiryInput,
   CreateCustomerInput,
   ListInquiriesFilter,
   QuoteInquiryInput,
@@ -67,6 +68,7 @@ function toSummary(row: InquiryRow): InquirySummaryRecord {
     quickCompletedAt: row.quickCompletedAt,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
+    createdByName: (row as any).createdByName ?? null,
     version: row.version,
   };
 }
@@ -144,6 +146,7 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         isDirtRoad: input.isDirtRoad ?? false,
         dataOrigin: 'CON02',
         createdBy: input.createdBy,
+        createdByName: input.createdByName ?? null,
         // P-06: primera fila del historial (append-only) al registrar.
         interactions: { create: { channel: input.channel, outcome: 'REGISTRADA', note: null } },
       },
@@ -167,6 +170,7 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         status: 'SOLO_PRECIO',
         createdAt: input.inquiryDate ?? new Date(),
         createdBy: input.createdBy,
+        createdByName: input.createdByName ?? null,
         interactions: {
           create: {
             channel: input.channel,
@@ -222,6 +226,62 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
     });
   }
 
+  async update(input: UpdateInquiryInput): Promise<InquiryRecord> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.inquiry.findFirst({
+        where: scopeWhere(input.id, input),
+      });
+      if (!existing) {
+        throw new InquiryVersionConflictError();
+      }
+
+      const where: Prisma.InquiryWhereInput = {
+        ...scopeWhere(input.id, input),
+      };
+      if (input.expectedVersion !== undefined) {
+        where.version = input.expectedVersion;
+      }
+
+      const data: Prisma.InquiryUncheckedUpdateManyInput = {
+        version: { increment: 1 },
+      };
+      if (input.channel !== undefined) data.channel = input.channel;
+      if (input.customerId !== undefined) {
+        data.customerId = input.customerId ?? null;
+      }
+      if (input.touristUse !== undefined) data.touristUse = input.touristUse;
+      if (input.destination !== undefined) data.destination = input.destination;
+      if (input.estimatedDays !== undefined) data.estimatedDays = input.estimatedDays;
+      if (input.travelStartDate !== undefined) data.travelStartDate = input.travelStartDate;
+      if (input.partySize !== undefined) data.partySize = input.partySize;
+      if (input.isDirtRoad !== undefined) data.isDirtRoad = input.isDirtRoad;
+      if (input.contactName !== undefined) data.contactName = input.contactName;
+      if (input.contactPhone !== undefined) data.contactPhone = input.contactPhone;
+      if (input.inquiryDetails !== undefined) data.inquiryDetails = input.inquiryDetails;
+
+      const result = await tx.inquiry.updateMany({
+        where,
+        data,
+      });
+
+      if (result.count === 0) {
+        throw new InquiryVersionConflictError();
+      }
+
+      await appendInteraction(tx, input.id, {
+        channel: input.channel ?? existing.channel ?? 'WHATSAPP',
+        outcome: existing.status,
+        note: 'Consulta modificada',
+      });
+
+      const updated = await tx.inquiry.findFirstOrThrow({
+        where: scopeWhere(input.id, input),
+        include: DETAIL_INCLUDE,
+      });
+      return toRecord(updated);
+    });
+  }
+
   async findById(id: string, scope: InquiryScope, tx?: Prisma.TransactionClient): Promise<InquiryRecord | null> {
     const client = tx ?? this.prisma;
     const row = await client.inquiry.findFirst({ where: scopeWhere(id, scope), include: DETAIL_INCLUDE });
@@ -258,6 +318,7 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         customerId: filter.customerId,
         channel: filter.channel,
         status: filter.status,
+        ...(filter.createdBy ? { createdBy: filter.createdBy } : {}),
         AND: and,
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -331,6 +392,8 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         documentNumber: input.documentNumber,
         nationality: input.nationality,
         countryEntryDate: input.countryEntryDate,
+        ...(input.createdBy ? { createdBy: input.createdBy } : {}),
+        ...(input.createdByName ? { createdByName: input.createdByName } : {}),
       },
       select: { id: true, organizationId: true, operatingCompanyId: true, fullName: true, nationality: true, countryEntryDate: true },
     });

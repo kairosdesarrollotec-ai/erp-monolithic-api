@@ -1,12 +1,29 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
+import { RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
-import { BiometricVerificationRequiredError, RentalStateConflictError } from '../../domain/rental-errors';
-import { evaluateNotaryMatrix, NotaryEvaluationOutput } from '../policies/notary-matrix-policy';
+import {
+  BiometricSheetRequiredError,
+  BiometricVerificationRequiredError,
+  IdentityVerificationRequiredError,
+  ProhibitedVehicleNotaryExemptionError,
+  ReniecRecordRequiredError,
+} from '../../domain/rental-errors';
+import {
+  RENTAL_BIOMETRIC_SHEET_EVIDENCE_ZONE,
+  RENTAL_RENIEC_RECORD_EVIDENCE_ZONE,
+} from '../../domain/alcohol-test-result';
+import { IdentityMode } from '../../domain/notary-result';
+import { assertStepStatusAllowed, STEP3_ALLOWED_STATUSES } from '../../domain/rental-step-reversion';
+import {
+  evaluateNotaryMatrix,
+  NotaryEvaluationOutput,
+  PROHIBITED_NOTARY_EXEMPTION_MODELS,
+} from '../policies/notary-matrix-policy';
 import { depositMultiplierFor, requiredGuarantee, RequiredGuarantee } from '../../domain/guarantee-requirement';
 import { EvaluateNotaryCommand } from './evaluate-notary.command';
 
@@ -16,6 +33,7 @@ export interface EvaluateNotaryResult {
     /** Alquileres previos CERRADOS del cliente considerados (cliente antiguo = mas de 2). */
     previousRentalsCount: number;
     biometricVerified: boolean;
+    identityMode: IdentityMode;
     vehicleThirdPathEligible: boolean;
     /** 2 si DOUBLE_DEPOSIT; 1 en el resto (la tercera via NO duplica garantia). */
     depositMultiplier: 1 | 2;
@@ -25,13 +43,14 @@ export interface EvaluateNotaryResult {
 }
 
 /**
- * ALQ-05 / BR-ALQ-003 / BR-ALQ-004 - Evaluación Notarial y Tercera Vía.
- * Ejecuta la matriz de decisión y SIEMPRE persiste la evaluación (Russbel 22-oct-2026), también cuando requiere
- * aprobación de Gerencia (THIRD_PATH_ELIGIBLE / MANUAL_REVIEW): approve-notary-exception necesita la evaluación guardada
- * para registrar el tipo correcto. Transiciona a CONTRACTING solo si no requiere aprobación.
- *
- * Entradas: cliente antiguo = conteo de alquileres previos (>2) calculado en servidor; biométrico = casilla registrada por
- * el personal (auditada); vehículo de menor costo = marca `thirdPathEligible` de Flota (solo Gerencia la edita).
+ * ALQ-05 / BR-ALQ-003 / BR-ALQ-004 - Evaluación Notarial y Verificación de Identidad (paso 3).
+ * Modalidades (T2, 1-dic-2026):
+ * - NOTARY (con notaría): exige biometricVerified === true y evidencia BIOMETRIC_SHEET (422 BIOMETRIC_SHEET_REQUIRED).
+ * - RENIEC (sin notaría): prohibida en los 4 modelos de alto riesgo (422 PROHIBITED_VEHICLE_NOTARY_EXEMPTION); exige
+ *   reniecVerified === true o excepción de Gerencia con motivo (403 RENIEC_EXCEPTION_FORBIDDEN / 422 IDENTITY_VERIFICATION_REQUIRED),
+ *   y en ambos casos evidencia RENIEC_RECORD (422 RENIEC_RECORD_REQUIRED).
+ *   En la matriz notarial, reniecVerified === true cuenta como biometría favorable para tercera vía; una excepción de Gerencia
+ *   no habilita tercera vía y deriva a MANUAL_REVIEW.
  */
 @Injectable()
 export class EvaluateNotaryHandler {
@@ -42,6 +61,7 @@ export class EvaluateNotaryHandler {
     private readonly transactionManager: TransactionManagerPort,
     private readonly auditRepository: AuditEventRepositoryPort,
     private readonly outboxRepository: OutboxEventRepositoryPort,
+    private readonly evidenceRepository: RentalEvidenceRepositoryPort,
   ) {}
 
   async execute(command: EvaluateNotaryCommand): Promise<EvaluateNotaryResult> {
@@ -63,41 +83,109 @@ export class EvaluateNotaryHandler {
     if (!existing) {
       throw new NotFoundException('Alquiler no encontrado.');
     }
-    if (existing.status !== 'NOTARY_EVALUATION') {
-      throw new RentalStateConflictError('evaluar notaría en', existing.status);
-    }
-
-    // A-01: la casilla de biometria favorable es obligatoria para evaluar (antes se evaluaba sin marcarla).
-    if (command.biometricVerified !== true) {
-      throw new BiometricVerificationRequiredError();
-    }
+    assertStepStatusAllowed(existing.status, STEP3_ALLOWED_STATUSES, 'evaluar notaría en');
 
     const vehicle = await this.rentals.findVehicleById(existing.vehicleId);
     if (!vehicle) {
       throw new NotFoundException('Vehículo del alquiler no encontrado.');
     }
 
+    const reniecException = command.reniecExceptionReason?.trim() || undefined;
+    // Transitorio mientras la web adopta identityMode: si no viene, biometricVerified: true asume NOTARY;
+    // si vienen solo RENIEC o excepcion, asume RENIEC.
+    const identityMode: IdentityMode =
+      command.identityMode ??
+      (command.biometricVerified === true
+        ? 'NOTARY'
+        : command.reniecVerified === true || Boolean(reniecException)
+          ? 'RENIEC'
+          : 'NOTARY');
+
+    const evidences = await this.evidenceRepository.list(existing.id, scope);
+
+    if (identityMode === 'NOTARY') {
+      if (command.biometricVerified !== true) {
+        throw new BiometricVerificationRequiredError();
+      }
+      const hasBiometricSheet = evidences.some((e) => e.zone === RENTAL_BIOMETRIC_SHEET_EVIDENCE_ZONE);
+      if (!hasBiometricSheet) {
+        throw new BiometricSheetRequiredError();
+      }
+    } else {
+      // Modalidad RENIEC (sin notaría): primero validar prohibición de los 4 modelos de alto riesgo.
+      const normalizedModel = (vehicle.model || '').trim().toUpperCase();
+      const isProhibited = PROHIBITED_NOTARY_EXEMPTION_MODELS.some((m) =>
+        normalizedModel.includes(m),
+      );
+      if (isProhibited) {
+        throw new ProhibitedVehicleNotaryExemptionError(vehicle.model);
+      }
+
+      if (reniecException && !command.reniecVerified) {
+        const canException = await this.matrixAuth.isAllowed(
+          context.organizationId,
+          context.roleId,
+          'RENTAL',
+          'APPROVE_NOTARY_EXCEPTION',
+          {
+            companyId: context.companyId,
+            branchId: context.branchId,
+          },
+        );
+        if (!canException) {
+          throw new ForbiddenException({
+            code: 'RENIEC_EXCEPTION_FORBIDDEN',
+            detail: 'Solo Gerencia puede exceptuar la verificacion de RENIEC.',
+          });
+        }
+      }
+      if (!command.reniecVerified && !reniecException) {
+        throw new IdentityVerificationRequiredError(['RENIEC']);
+      }
+
+      const hasReniecRecord = evidences.some((e) => e.zone === RENTAL_RENIEC_RECORD_EVIDENCE_ZONE);
+      if (!hasReniecRecord) {
+        throw new ReniecRecordRequiredError();
+      }
+    }
+
     const previousRentalsCount = await this.rentals.countPreviousRentalsByCustomer(
       existing.customerId,
       context.companyId,
     );
-    const biometricVerified = command.biometricVerified === true;
+    const biometricVerified = identityMode === 'NOTARY';
+    // En modalidad RENIEC, reniecVerified === true cuenta como verificación biométrica/facial favorable para la tercera vía;
+    // una excepción de Gerencia (app caída / revisión de antecedentes) NO habilita tercera vía (deriva a MANUAL_REVIEW).
+    const effectiveBiometricForMatrix =
+      identityMode === 'NOTARY' ? true : command.reniecVerified === true;
     const thirdPathEligible = vehicle.thirdPathEligible === true;
 
     const policy = evaluateNotaryMatrix({
       vehicleModel: vehicle.model,
       previousRentalsCount,
-      biometricVerified,
+      biometricVerified: effectiveBiometricForMatrix,
       thirdPathEligible,
     });
     const evaluation: EvaluateNotaryResult['evaluation'] = {
       ...policy,
       previousRentalsCount,
       biometricVerified,
+      identityMode,
       vehicleThirdPathEligible: thirdPathEligible,
       depositMultiplier: depositMultiplierFor(policy.result),
       requiredGuarantee: requiredGuarantee(vehicle.depositMinimum, policy.result),
     };
+
+    const isReniecMode = identityMode === 'RENIEC';
+    const reniecVerifierName = isReniecMode ? (command.reniecVerifierName?.trim() || null) : null;
+    const reniecResult = isReniecMode ? (command.reniecResult ?? null) : null;
+    const backgroundCheckReviewed = isReniecMode ? (command.backgroundCheckReviewed ?? null) : null;
+    const persistedReniecVerified = isReniecMode ? command.reniecVerified === true : null;
+    const persistedReniecVerifiedBy = isReniecMode && command.reniecVerified ? command.firebaseUid : null;
+    const persistedReniecVerifiedAt = isReniecMode ? new Date() : null;
+    const persistedReniecExceptionReason = isReniecMode ? (reniecException ?? null) : null;
+    const persistedReniecExceptionApprovedBy =
+      isReniecMode && reniecException && !command.reniecVerified ? command.firebaseUid : null;
 
     const updated = await this.transactionManager.run(async (tx) => {
       await this.rentals.saveNotaryEvaluation(
@@ -109,6 +197,15 @@ export class EvaluateNotaryHandler {
           biometricVerified,
           biometricVerifiedBy: biometricVerified ? command.firebaseUid : undefined,
           previousRentalsCount,
+          identityMode,
+          reniecVerified: persistedReniecVerified,
+          reniecVerifiedBy: persistedReniecVerifiedBy,
+          reniecVerifiedAt: persistedReniecVerifiedAt,
+          reniecExceptionReason: persistedReniecExceptionReason,
+          reniecExceptionApprovedBy: persistedReniecExceptionApprovedBy,
+          reniecVerifierName,
+          reniecResult,
+          backgroundCheckReviewed,
         },
         tx,
       );
@@ -117,11 +214,19 @@ export class EvaluateNotaryHandler {
         result: policy.result,
         reason: policy.reason,
         policyVersion: policy.policyVersion,
+        identityMode,
         previousRentalsCount,
         biometricVerified,
         vehicleThirdPathEligible: thirdPathEligible,
         depositMultiplier: evaluation.depositMultiplier,
         requiresApproval: policy.requiresApproval,
+        reniecVerified: persistedReniecVerified,
+        reniecVerifiedBy: persistedReniecVerifiedBy,
+        reniecExceptionReason: persistedReniecExceptionReason ?? undefined,
+        reniecExceptionApprovedBy: persistedReniecExceptionApprovedBy ?? undefined,
+        reniecVerifierName: reniecVerifierName ?? undefined,
+        reniecResult: reniecResult ?? undefined,
+        backgroundCheckReviewed: backgroundCheckReviewed ?? undefined,
       };
 
       // Con aprobacion pendiente (THIRD_PATH_ELIGIBLE / MANUAL_REVIEW) el alquiler sigue en NOTARY_EVALUATION hasta que
@@ -140,14 +245,17 @@ export class EvaluateNotaryHandler {
         return existing;
       }
 
-      const transitioned = await this.rentals.transitionStatus(
-        existing.id,
-        scope,
-        'CONTRACTING',
-        command.expectedVersion,
-        command.firebaseUid,
-        tx,
-      );
+      let transitioned = existing;
+      if (existing.status === 'NOTARY_EVALUATION') {
+        transitioned = await this.rentals.transitionStatus(
+          existing.id,
+          scope,
+          'CONTRACTING',
+          command.expectedVersion,
+          command.firebaseUid,
+          tx,
+        );
+      }
 
       await this.auditRepository.recordRentalEvent(
         {
@@ -155,7 +263,12 @@ export class EvaluateNotaryHandler {
           actorUserId: command.firebaseUid,
           rentalId: existing.id,
           action: 'NOTARY_EVALUATED_AUTOMATIC',
-          changes,
+          changes: {
+            ...changes,
+            fromStatus: existing.status,
+            toStatus: transitioned.status,
+            reSaved: existing.status !== 'NOTARY_EVALUATION',
+          },
         },
         tx,
       );

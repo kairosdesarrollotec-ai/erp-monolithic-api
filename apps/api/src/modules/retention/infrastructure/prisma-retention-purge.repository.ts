@@ -40,6 +40,11 @@ export class PrismaRetentionPurgeRepository extends RetentionPurgePort {
           DELETE FROM "dashboard_items" WHERE "id" IN (
             SELECT "id" FROM "dashboard_items" WHERE "dismissed_at" IS NOT NULL AND "dismissed_at" < ${cutoff}
             ORDER BY "dismissed_at" ASC LIMIT ${limit} FOR UPDATE SKIP LOCKED)`;
+      case 'USER_SESSIONS':
+        return this.prisma.$executeRaw`
+          DELETE FROM "user_sessions" WHERE "id" IN (
+            SELECT "id" FROM "user_sessions" WHERE "started_at" < ${cutoff}
+            ORDER BY "started_at" ASC LIMIT ${limit} FOR UPDATE SKIP LOCKED)`;
     }
   }
 }

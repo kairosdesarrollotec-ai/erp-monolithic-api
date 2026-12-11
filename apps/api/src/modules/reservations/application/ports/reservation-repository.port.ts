@@ -1,8 +1,10 @@
 import type { Prisma } from '@prisma/client';
 import { VehicleDataWarning } from '../../../../common/domain/vehicle-data-warnings';
+import type { VehicleConflict } from '../../../../common/persistence/vehicle-overlap';
 import { ReservationStatus } from '../../domain/reservation-status';
 import { ChannelMode, CustomerLocation } from '../../domain/channel-mode';
 import { PaymentMethod } from '../../domain/reservation-payment-method';
+import type { ReservationHoldChannel } from '../../domain/reservation-hold';
 
 export interface ReservationRecord {
   id: string;
@@ -36,6 +38,16 @@ export interface ReservationRecord {
   payment?: ReservationPaymentRecord | null;
   createdAt: Date;
   createdBy: string;
+  createdByName?: string | null;
+  /** T5 (Ola 2): vencimiento del bloqueo temporal en DRAFT (null si no tiene o ya fue liberado). */
+  holdExpiresAt?: Date | null;
+  /** T5 (Ola 2): canal que determino el plazo del bloqueo temporal (PRESENCIAL | REMOTO). */
+  holdChannel?: ReservationHoldChannel | null;
+  /** R5: fecha de creación y cantidad de ampliaciones usadas del bloqueo temporal vigente. */
+  holdCreatedAt?: Date | null;
+  holdExtendedCount?: number | null;
+  /** 2026-12-04: fecha/hora en que venció el bloqueo temporal del borrador (null si no venció). */
+  holdExpiredAt?: Date | null;
   version: number;
 }
 
@@ -74,6 +86,24 @@ export interface CreateReservationInput {
   currency: string;
   paymentPolicyVersion: number;
   createdBy: string;
+  createdByName?: string | null;
+  /** Instante de referencia para calcular el vencimiento del bloqueo temporal (default: new Date()). */
+  now?: Date;
+}
+
+export interface ExtendReservationHoldInput extends ReservationScope {
+  id: string;
+  additionalMinutes?: number;
+  now?: Date;
+}
+
+export interface ExtendReservationHoldResult {
+  reservation: ReservationRecord;
+  previousExpiresAt: Date;
+  newExpiresAt: Date;
+  appliedMinutes: number;
+  extendedCount: number;
+  holdChannel: ReservationHoldChannel;
 }
 
 export interface ReservationCustomerRecord {
@@ -82,6 +112,10 @@ export interface ReservationCustomerRecord {
   operatingCompanyId: string;
   /** Semaforo de riesgo del cliente (NORMAL | AMBAR | ROJO). ROJO bloquea (CUSTOMER_BLOCKED). */
   status?: string;
+  /** PERUANO | EXTRANJERO; define el set de documentos obligatorios (F6). */
+  nationality?: string | null;
+  /** DNI | RUC | PASAPORTE | CE...; RUC = persona jurídica (N15: set de documentos propio). */
+  documentType?: string | null;
 }
 
 export interface ReservationVehicleRecord {
@@ -113,6 +147,7 @@ export interface ListReservationsFilter extends ReservationScope {
   status?: ReservationStatus;
   cursor?: { createdAt: Date; id: string };
   limit: number;
+  createdBy?: string;
 }
 
 export interface CancelReservationInput extends ReservationScope {
@@ -142,7 +177,7 @@ export interface CancelReservationInput extends ReservationScope {
 export abstract class ReservationRepositoryPort {
   abstract findCustomerById(id: string): Promise<ReservationCustomerRecord | null>;
   abstract findVehicleById(id: string): Promise<ReservationVehicleRecord | null>;
-  abstract isVehicleAvailable(vehicleId: string, startAt: Date, endAt: Date): Promise<boolean>;
+  abstract isVehicleAvailable(vehicleId: string, startAt: Date, endAt: Date, excludeReservationId?: string): Promise<boolean>;
 
   abstract create(
     input: CreateReservationInput,
@@ -200,4 +235,26 @@ export abstract class ReservationRepositoryPort {
     scope: ReservationScope,
     tx: Prisma.TransactionClient,
   ): Promise<boolean>;
+
+  /** T5: consulta el primer conflicto de disponibilidad (compromiso, reserva o bloqueo temporal vigente). */
+  abstract findVehicleConflict?(
+    vehicleId: string,
+    startAt: Date,
+    endAt: Date,
+    excludeReservationId?: string,
+    now?: Date,
+    tx?: Prisma.TransactionClient,
+  ): Promise<VehicleConflict | null>;
+
+  /** T5: amplia el bloqueo temporal de una reserva en DRAFT dentro del tope configurado. */
+  abstract extendHold?(
+    input: ExtendReservationHoldInput,
+    tx: Prisma.TransactionClient,
+  ): Promise<ExtendReservationHoldResult>;
+
+  /** T5: depura bloqueos temporales ya vencidos (expires_at <= now) y registra RESERVATION_HOLD_EXPIRED. */
+  abstract purgeExpiredHolds?(now?: Date): Promise<number>;
+
+  /** 2026-12-04: finaliza de forma idempotente un bloqueo vencido al consultar detalle/timeline. */
+  abstract expireHoldIfDue?(id: string, scope: ReservationScope, now?: Date): Promise<Date | null>;
 }

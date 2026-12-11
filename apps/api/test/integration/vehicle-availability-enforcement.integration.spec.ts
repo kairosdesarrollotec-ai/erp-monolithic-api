@@ -608,7 +608,11 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       ),
     ).rejects.toMatchObject({
       response: expect.objectContaining({
-        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+        code: 'RIO_PENDING_RESOLUTION',
+        vehicle: expect.objectContaining({ id: vehicleId }),
+        pendingItems: expect.arrayContaining([
+          expect.objectContaining({ observations: 'Luces principales quemadas' }),
+        ]),
       }),
       status: 422,
     });
@@ -757,10 +761,13 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       organizationId: org,
       operatingCompanyId: company,
       branchId: branch,
+      destination: 'Lima urbana',
       estimatedDays: 3,
     });
     expect(eligibility.eligible).toBe(false);
-    expect(eligibility.reason).toContain('Formato 05 (RIO) con observación pendiente de subsanación');
+    if (!eligibility.eligible) {
+      expect(eligibility.reason).toContain('Formato 05 (RIO) con observación pendiente de subsanación');
+    }
 
     // Punto 2: Convertir a reserva (ConvertToReservationHandler) -> 422 VEHICLE_BLOCKED_BY_PENDING_ISSUES
     const inqId = await createQuotedInquiry(vehicleId);
@@ -897,7 +904,11 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       ),
     ).rejects.toMatchObject({
       response: expect.objectContaining({
-        code: 'VEHICLE_BLOCKED_BY_PENDING_ISSUES',
+        code: 'RIO_PENDING_RESOLUTION',
+        vehicle: expect.objectContaining({ id: vehicleId }),
+        pendingItems: expect.arrayContaining([
+          expect.objectContaining({ observations: expect.any(String) }),
+        ]),
       }),
       status: 422,
     });

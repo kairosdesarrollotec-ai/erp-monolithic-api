@@ -9,10 +9,12 @@ import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/out
 import { ReturnRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
 import { ReturnOpenIncidentsPort } from '../ports/return-open-incidents.port';
 import { ReturnDashboardAlertPort } from '../ports/return-dashboard-alert.port';
+import { ReturnFuelReadingsPort } from '../ports/return-fuel-readings.port';
 import { ReturnVehicleCommitmentPort } from '../ports/return-vehicle-commitment.port';
 import { ReturnAccessService } from '../services/return-access.service';
 import {
   ActiveIncidentsBlockCloseError,
+  HolderNotificationRequiredError,
   MechanicReportNotAcceptedError,
   RentalNotReturnableError,
   ReturnNotFoundError,
@@ -20,8 +22,17 @@ import {
   ReturnRentalNotFoundError,
   ReturnStateConflictError,
 } from '../../domain/return-errors';
-import { appendNotes, findOpenIncidents, openIncidentLabel, resolveVehicleStatusAfterReturn } from '../../domain/return-rules';
+import {
+  appendNotes,
+  findOpenIncidents,
+  isThirdPartyReturn,
+  openIncidentLabel,
+  requiresHolderNotificationOnThirdPartyReturn,
+  resolveVehicleStatusAfterReturn,
+} from '../../domain/return-rules';
 import { assertCanTransitionReturn } from '../../domain/return-status';
+import { computeCompanyDriverCharge } from '../../../rentals/domain/company-driver-charge';
+import { isCompanyDriverVariantCode } from '../../../rentals/domain/contract-variant';
 import { CloseReturnCommand } from './close-return.command';
 
 export const RETURN_CLOSE_DISMISS_KEY_PREFIXES = ['return-alcohol-escalation:', 'return-damage-cost-rejected:'] as const;
@@ -47,6 +58,7 @@ export class CloseReturnHandler {
     private readonly openIncidentsPort: ReturnOpenIncidentsPort,
     private readonly vehicleCommitments: ReturnVehicleCommitmentPort,
     @Optional() private readonly dashboardAlerts?: ReturnDashboardAlertPort,
+    @Optional() private readonly fuelReadings?: ReturnFuelReadingsPort,
   ) {}
 
   async execute(command: CloseReturnCommand): Promise<ReturnRecord> {
@@ -93,6 +105,12 @@ export class CloseReturnHandler {
       if (hasDamages && !current.mechanicReportAccepted) {
         throw new MechanicReportNotAcceptedError();
       }
+      // H-D3 (10-dic-2026): si devolvió un tercero y no se notificó al titular, por defecto NO bloquea pero informa
+      // `notificacionTitularPendiente: true`; si DEVOLUCION_TERCERO_REQUIERE_NOTIFICACION=true sí exige notificar antes de cerrar.
+      const notificacionTitularPendiente = isThirdPartyReturn(current) && !current.holderNotificationSent;
+      if (notificacionTitularPendiente && requiresHolderNotificationOnThirdPartyReturn()) {
+        throw new HolderNotificationRequiredError();
+      }
       assertCanTransitionReturn(current.status, 'CERRADA');
 
       const rental = await this.rentals.findById(current.rentalId, scope, tx);
@@ -132,6 +150,61 @@ export class CloseReturnHandler {
 
       const vehicleStatus = resolveVehicleStatusAfterReturn(damages);
 
+      // H-P1b (10-dic-2026): si la devolución ocurre antes o después de lo pactado y el alquiler tiene servicio de
+      // conductor de la empresa, recalcula la línea SERVICIO_CONDUCTOR con los días reales y deja traza en auditoría.
+      if (isCompanyDriverVariantCode(rental.contract?.contractVariant) && rental.startAt) {
+        const actualReturnDate = current.receivedAt ?? now;
+        const previousCharge = computeCompanyDriverCharge({
+          dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
+          currency: process.env.COMPANY_DRIVER_DAILY_RATE_CURRENCY,
+          manualDailyRate: rental.companyDriverDailyRate,
+          startAt: rental.startAt,
+          expectedEndAt: rental.expectedEndAt,
+        });
+        const actualCharge = computeCompanyDriverCharge({
+          dailyRate: process.env.COMPANY_DRIVER_DAILY_RATE,
+          currency: process.env.COMPANY_DRIVER_DAILY_RATE_CURRENCY,
+          manualDailyRate: rental.companyDriverDailyRate,
+          startAt: rental.startAt,
+          expectedEndAt: actualReturnDate,
+        });
+        if (actualCharge.configured && actualCharge.days !== previousCharge.days) {
+          if (this.rentals.upsertChargeLine) {
+            await this.rentals.upsertChargeLine(
+              {
+                rentalId: rental.id,
+                concept: 'SERVICIO_CONDUCTOR',
+                dailyRate: actualCharge.dailyRate,
+                days: actualCharge.days,
+                subtotal: actualCharge.total,
+                currency: actualCharge.currency,
+                registeredBy: command.firebaseUid,
+                notes: `Recalculado al cerrar devolución ${updated.id}`,
+              },
+              tx,
+            );
+          }
+          await this.auditRepository.recordRentalEvent(
+            {
+              organizationId: context.organizationId,
+              actorUserId: command.firebaseUid,
+              rentalId: updated.rentalId,
+              action: 'COMPANY_DRIVER_LINE_RECALCULATED',
+              changes: {
+                reason: 'RETURN_CLOSED',
+                returnId: updated.id,
+                previousDays: previousCharge.days,
+                newDays: actualCharge.days,
+                dailyRate: actualCharge.dailyRate,
+                previousSubtotal: previousCharge.total,
+                newSubtotal: actualCharge.total,
+              },
+            },
+            tx,
+          );
+        }
+      }
+
       await this.auditRepository.recordRentalEvent(
         {
           organizationId: context.organizationId,
@@ -145,6 +218,7 @@ export class CloseReturnHandler {
             vehicleCommitmentsReleased: commitmentsReleased,
             signed: !!command.signatureData,
             warrantyActRequested: command.generateWarrantyAct ?? false,
+            notificacionTitularPendiente,
           },
         },
         tx,
@@ -190,6 +264,25 @@ export class CloseReturnHandler {
         await this.dashboardAlerts.dismissByReturn(closed.id, RETURN_CLOSE_DISMISS_KEY_PREFIXES, now);
       } catch {
         // el cierre ya quedó registrado.
+      }
+    }
+    if (this.fuelReadings) {
+      try {
+        const readings = await this.fuelReadings.findLines({
+          vehicleId: closed.vehicleId,
+          rentalId: closed.rentalId,
+          returnId: closed.id,
+          scope,
+        });
+        return {
+          ...closed,
+          deliveryOdometerKm: readings.deliveryOdometerKm ?? null,
+          deliveryFuelLines: readings.deliveryLines,
+          returnOdometerKm: readings.returnOdometerKm ?? null,
+          returnFuelLines: readings.returnLines,
+        };
+      } catch {
+        // no bloqueante: el cierre ya quedó persistido.
       }
     }
     return closed;

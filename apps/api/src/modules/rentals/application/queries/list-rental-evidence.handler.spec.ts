@@ -78,4 +78,53 @@ describe('ListRentalEvidenceHandler', () => {
       handler.execute(new ListRentalEvidenceQuery('non-existent', 'uid-1', 'comp-1', 'branch-1')),
     ).rejects.toThrow(NotFoundException);
   });
+
+  it('A8 (Hallazgo 7): devuelve fotos de zona INTERIOR sin filtrar ni truncar y normaliza casing heredado', async () => {
+    const { handler, evidence } = buildDeps();
+    const thirtyFivePhotos = [
+      ...Array.from({ length: 30 }, (_, i) => ({
+        ...fakeEvidence,
+        id: `ev-front-${i}`,
+        zone: 'FRONTAL',
+        objectUrl: `https://storage.googleapis.com/bucket/front-${i}.jpg`,
+      })),
+      ...Array.from({ length: 5 }, (_, i) => ({
+        ...fakeEvidence,
+        id: `ev-int-${i}`,
+        zone: i === 0 ? ' interior ' : 'INTERIOR',
+        objectUrl: `https://storage.googleapis.com/bucket/interior-${i}.jpg`,
+      })),
+    ];
+    evidence.list.mockResolvedValue(thirtyFivePhotos);
+
+    const result = await handler.execute(
+      new ListRentalEvidenceQuery('rent-1', 'uid-1', 'comp-1', 'branch-1'),
+    );
+
+    expect(result).toHaveLength(35);
+    const interiorPhotos = result.filter((item) => item.zone === 'INTERIOR' && item.type === 'PHOTO');
+    expect(interiorPhotos).toHaveLength(5);
+    expect(interiorPhotos[0].objectUrl).toBe('signed-https://storage.googleapis.com/bucket/interior-0.jpg');
+  });
+
+  it('R9 (Hallazgo 7): colapsa filas heredadas (" interior ", "Interior", "INTERIOR") en una sola zona canónica INTERIOR preservando type', async () => {
+    const { handler, evidence } = buildDeps();
+    evidence.list.mockResolvedValue([
+      { ...fakeEvidence, id: 'ev-leg-1', type: 'PHOTO', zone: ' interior ', objectUrl: 'https://storage.googleapis.com/bucket/int-1.jpg' },
+      { ...fakeEvidence, id: 'ev-leg-2', type: 'PHOTO', zone: 'Interior', objectUrl: 'https://storage.googleapis.com/bucket/int-2.jpg' },
+      { ...fakeEvidence, id: 'ev-leg-3', type: 'VIDEO', zone: 'INTERIOR', objectUrl: 'https://storage.googleapis.com/bucket/int-3.mp4' },
+    ]);
+
+    const result = await handler.execute(
+      new ListRentalEvidenceQuery('rent-1', 'uid-1', 'comp-1', 'branch-1'),
+    );
+
+    const distinctZones = Array.from(new Set(result.map((r) => r.zone)));
+    expect(distinctZones).toEqual(['INTERIOR']);
+    expect(result.map((r) => ({ zone: r.zone, type: r.type }))).toEqual([
+      { zone: 'INTERIOR', type: 'PHOTO' },
+      { zone: 'INTERIOR', type: 'PHOTO' },
+      { zone: 'INTERIOR', type: 'VIDEO' },
+    ]);
+  });
 });

@@ -30,4 +30,9 @@ export abstract class TemplateStoragePort {
    * Si la URL no pertenece al bucket privado de GCS configurado o no hay credenciales, devuelve la URL original.
    */
   abstract generateSignedReadUrl(objectUrl: string): Promise<string>;
+
+  /**
+   * API-1 / T2a: Descarga el contenido binario de la plantilla desde GCS sin exponer el nombre del bucket.
+   */
+  abstract downloadObject(objectUrl: string): Promise<Buffer>;
 }

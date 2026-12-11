@@ -10,6 +10,7 @@ import {
   PaymentProofRequiredError,
   PaymentVoucherNotFoundError,
   ReservationStateConflictError,
+  VehicleNotAvailableError,
 } from '../../domain/reservation-errors';
 import { missingPaymentProof } from '../../domain/reservation-payment-method';
 import { RegisterPaymentCommand } from './register-payment.command';
@@ -83,6 +84,16 @@ export class RegisterPaymentHandler {
     }
 
     return this.transactionManager.run(async (tx) => {
+      const available = await this.reservations.isVehicleAvailable(
+        existing.vehicleId,
+        existing.startAt,
+        existing.endAt,
+        existing.id,
+      );
+      if (!available) {
+        throw new VehicleNotAvailableError();
+      }
+
       if (command.voucherDocumentId) {
         const voucher = await this.documents.findById(command.voucherDocumentId, existing.id, tx);
         if (!voucher || voucher.documentType !== 'PAYMENT_VOUCHER') {

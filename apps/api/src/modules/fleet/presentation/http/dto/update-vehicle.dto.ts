@@ -112,4 +112,18 @@ export class UpdateVehicleDto {
   @IsNumber({}, { message: 'fuelPenaltyPerLine debe ser un número' })
   @Min(0.01, { message: 'fuelPenaltyPerLine es obligatorio y debe ser mayor a 0.' })
   fuelPenaltyPerLine!: number;
+
+  /**
+   * 2026-12-04: entero 1..64. Validado en UpdateVehicleHandler (422 FUEL_MAX_LINES_REQUIRED si es inválido
+   * y 409 FUEL_MAX_LINES_CONFLICT si existen lecturas RNC por encima del nuevo tope).
+   */
+  @IsOptional()
+  fuelMaxLines?: number | null;
+
+  /** Deprecado en favor de fuelMaxLines. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  fuelLevelLinesCapacity?: number;
 }

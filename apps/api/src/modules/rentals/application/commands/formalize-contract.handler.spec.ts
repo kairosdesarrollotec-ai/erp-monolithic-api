@@ -1,6 +1,7 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, ValidationPipe } from '@nestjs/common';
 import { FormalizeContractHandler } from './formalize-contract.handler';
 import { FormalizeContractCommand } from './formalize-contract.command';
+import { FormalizeContractDto } from '../../presentation/http/dto/formalize-contract.dto';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { TemplateRepositoryPort, TemplateRecord } from '../../../templates/application/ports/template-repository.port';
 import { ContractTemplateResolver } from '../services/contract-template-resolver';
@@ -14,6 +15,7 @@ import {
   GuaranteeBelowRequiredError,
   GuaranteePaymentProofRequiredError,
   GuaranteeVoucherNotFoundError,
+  RentPaymentProofRequiredError,
   RentalStateConflictError,
   ReservationCreditExceedsGuaranteeError,
 } from '../../domain/rental-errors';
@@ -98,9 +100,31 @@ describe('FormalizeContractHandler', () => {
     const rental = options.rental ?? fakeRental;
     const rentals = {
       findById: jest.fn().mockResolvedValue(rental),
+      findVehicleById: jest.fn().mockResolvedValue({
+        id: rental.vehicleId ?? 'veh-1',
+        depositMinimum: 500,
+        dailyRate: 100,
+        rateNormal: 100,
+        ratePlus: 120,
+        rateLibre: 150,
+      }),
+      findCompanyBankAccountById: jest.fn().mockImplementation(async (id: string) => {
+        if (id === 'acc-not-found') return null;
+        return {
+          id,
+          organizationId: 'org-1',
+          operatingCompanyId: 'comp-1',
+          bankName: 'BCP',
+          accountNumber: '191-1234567-0-01',
+          currency: 'PEN',
+          active: true,
+          createdAt: new Date(),
+        };
+      }),
       findReservationCreditSource: jest.fn().mockResolvedValue(options.reservation ?? null),
+      findInquiryForRental: jest.fn().mockResolvedValue(null),
       countRentalDocumentsByType: jest.fn().mockResolvedValue(options.responsibilityDocs ?? 0),
-      findRentalDocumentById: jest.fn().mockResolvedValue(options.voucher ?? null),
+      findRentalDocumentById: jest.fn().mockResolvedValue(options.voucher === undefined ? { id: 'doc-rent-voucher', documentType: 'PAYMENT_VOUCHER' } : options.voucher),
       formalizeContract: jest.fn().mockResolvedValue({ ...rental, status: 'PENDING_DELIVERY', version: 5 }),
     } as unknown as jest.Mocked<RentalRepositoryPort>;
 
@@ -154,6 +178,7 @@ describe('FormalizeContractHandler', () => {
     contractVariant?: ConstructorParameters<typeof FormalizeContractCommand>[9];
     /** undefined = comprobante por defecto (EFECTIVO con nº de recibo); null = sin comprobante. */
     payment?: ConstructorParameters<typeof FormalizeContractCommand>[10] | null;
+    rentPayment?: ConstructorParameters<typeof FormalizeContractCommand>[12] | null;
   } = {}) {
     return new FormalizeContractCommand(
       overrides.id ?? 'rent-500',
@@ -174,6 +199,14 @@ describe('FormalizeContractHandler', () => {
             payerName: 'Luis Vargas',
             payerIsExternalAgent: false,
             externalAgentVerified: false,
+          }),
+      true,
+      overrides.rentPayment === null
+        ? undefined
+        : (overrides.rentPayment ?? {
+            method: 'EFECTIVO',
+            amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
           }),
     );
   }
@@ -640,13 +673,31 @@ describe('FormalizeContractHandler', () => {
     it('sin depositAmount usa la tarifa de Flota', async () => {
       const deps = buildDeps({ rental: withMin() });
       await deps.handler.execute(
-        new FormalizeContractCommand('rent-500', 'uid-1', 'comp-1', 'branch-1', 4, 'doc', undefined, undefined, undefined, undefined, {
-          method: 'EFECTIVO',
-          operationNumber: 'R-2',
-          payerName: 'Luis',
-          payerIsExternalAgent: false,
-          externalAgentVerified: false,
-        }),
+        new FormalizeContractCommand(
+          'rent-500',
+          'uid-1',
+          'comp-1',
+          'branch-1',
+          4,
+          'doc',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          {
+            method: 'EFECTIVO',
+            operationNumber: 'R-2',
+            payerName: 'Luis',
+            payerIsExternalAgent: false,
+            externalAgentVerified: false,
+          },
+          true,
+          {
+            method: 'EFECTIVO',
+            amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
+          },
+        ),
       );
       expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
         expect.objectContaining({ depositAmount: '500.00', currency: 'PEN' }),
@@ -699,6 +750,11 @@ describe('FormalizeContractHandler', () => {
             externalAgentVerified: false,
           },
           true,
+          {
+            method: 'EFECTIVO',
+            amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
+          },
         ),
       );
 
@@ -746,6 +802,11 @@ describe('FormalizeContractHandler', () => {
             externalAgentVerified: false,
           },
           false,
+          {
+            method: 'EFECTIVO',
+            amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
+          },
         ),
       );
 
@@ -768,6 +829,531 @@ describe('FormalizeContractHandler', () => {
         }),
         fakeTx,
       );
+    });
+
+    describe('TAREA 4 (Ola 2): dos pagos independientes (alquiler y garantía) y cuenta bancaria destino', () => {
+      it('TRANSFERENCIA sin cuenta bancaria destino -> formaliza (el sistema no pide cuenta, solo comprobante)', async () => {
+        const deps = buildDeps({ rental: withMin() });
+        (deps.rentals.findRentalDocumentById as jest.Mock).mockResolvedValue({ id: 'doc-voucher-1', documentType: 'PAYMENT_VOUCHER' });
+        await deps.handler.execute(
+            new FormalizeContractCommand(
+              'rent-500',
+              'uid-1',
+              'comp-1',
+              'branch-1',
+              4,
+              'doc-1',
+              '500.00',
+              'PEN',
+              undefined,
+              undefined,
+              {
+                method: 'TRANSFERENCIA',
+                operationNumber: 'OP-9988',
+                payerName: 'Pedro Perez',
+                payerIsExternalAgent: false,
+                externalAgentVerified: false,
+                voucherDocumentId: 'doc-voucher-1',
+              },
+              true,
+              { method: 'EFECTIVO', amount: '450.00', operationNumber: 'REC-001', voucherDocumentId: 'doc-voucher-1' },
+            ),
+        );
+        expect(deps.rentals.formalizeContract).toHaveBeenCalled();
+      });
+
+      it('TRANSFERENCIA y pago independiente de alquiler -> guarda ambos pagos sin cuenta destino', async () => {
+        const deps = buildDeps({ rental: withMin() });
+        (deps.rentals.findRentalDocumentById as jest.Mock).mockResolvedValue({ id: 'doc-voucher-1', documentType: 'PAYMENT_VOUCHER' });
+        await deps.handler.execute(
+          new FormalizeContractCommand(
+            'rent-500',
+            'uid-1',
+            'comp-1',
+            'branch-1',
+            4,
+            'doc-1',
+            '500.00',
+            'PEN',
+            undefined,
+            undefined,
+            {
+              method: 'TRANSFERENCIA',
+              operationNumber: 'OP-9988',
+              payerName: 'Pedro Perez',
+              payerIsExternalAgent: false,
+              externalAgentVerified: false,
+              voucherDocumentId: 'doc-voucher-1',
+            },
+            true,
+            {
+              method: 'EFECTIVO',
+              amount: '450.00',
+              operationNumber: 'REC-001',
+              voucherDocumentId: 'doc-voucher-1',
+            },
+          ),
+        );
+
+        expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+          expect.objectContaining({
+            depositAmount: '500.00',
+            payment: expect.objectContaining({
+              method: 'TRANSFERENCIA',
+            }),
+            rentPayment: expect.objectContaining({
+              method: 'EFECTIVO',
+              amount: '450.00',
+            }),
+          }),
+          fakeTx,
+        );
+      });
+
+      describe('DEC-ALQ-RESERVA-ANTICIPO-001 (7-dic-2026): reserva como anticipo íntegro de la garantía', () => {
+        it('caso 1: reserva 300, garantía 800, alquiler 300 -> garantía a cobrar 500, alquiler exigido 300 completo, reservationCreditAmount=300 y rentPayment independiente', async () => {
+          const deps = buildDeps({
+            rental: {
+              ...reservationRental,
+              vehicleDepositMinimum: 800,
+              startAt: new Date('2026-10-01T10:00:00Z'),
+              expectedEndAt: new Date('2026-10-04T10:00:00Z'), // 3 días x 100 = 300
+            },
+            reservation: reservationSource({ amount: '300.00' }),
+          });
+          (deps.rentals.findVehicleById as jest.Mock).mockResolvedValue({
+            id: 'veh-1',
+            dailyRate: 100,
+            rateNormal: 100,
+          });
+
+          // Si intenta descontar la reserva del alquiler (enviar 200 en vez de 300), falla con 422 INVALID_RENT_AMOUNT
+          await expect(
+            deps.handler.execute(
+              command({
+                depositAmount: '800.00',
+                rentPayment: { method: 'EFECTIVO', amount: '200.00', voucherDocumentId: 'doc-rent-voucher' },
+              }),
+            ),
+          ).rejects.toMatchObject({ code: 'INVALID_RENT_AMOUNT', httpStatus: 422 });
+
+          await deps.handler.execute(
+            command({
+              depositAmount: '800.00',
+              rentPayment: { method: 'EFECTIVO', amount: '300.00', operationNumber: 'REC-ALQ-300', voucherDocumentId: 'doc-voucher-1' },
+            }),
+          );
+
+          expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+            expect.objectContaining({
+              depositAmount: '800.00',
+              reservationCreditAmount: '300.00',
+              reservationCreditExcess: '0.00',
+              payment: expect.objectContaining({ amount: '500.00' }),
+              rentPayment: expect.objectContaining({ amount: '300.00', operationNumber: 'REC-ALQ-300' }),
+            }),
+            fakeTx,
+          );
+          expect(deps.rentals.formalizeContract).not.toHaveBeenCalledWith(
+            expect.objectContaining({ reservationCreditTarget: expect.anything() }),
+            expect.anything(),
+          );
+        });
+
+        it('caso 2: alquiler directo (sin reserva) -> garantía completa a cobrar y alquiler completo', async () => {
+          const deps = buildDeps({
+            rental: {
+              ...fakeRental,
+              reservationId: null,
+              vehicleDepositMinimum: 800,
+              startAt: new Date('2026-10-01T10:00:00Z'),
+              expectedEndAt: new Date('2026-10-04T10:00:00Z'),
+            },
+          });
+          (deps.rentals.findVehicleById as jest.Mock).mockResolvedValue({
+            id: 'veh-1',
+            dailyRate: 100,
+            rateNormal: 100,
+          });
+
+          await deps.handler.execute(
+            command({
+              depositAmount: '800.00',
+              rentPayment: { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
+            }),
+          );
+
+          expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+            expect.objectContaining({
+              depositAmount: '800.00',
+              reservationCreditAmount: '0.00',
+              payment: expect.objectContaining({ amount: '800.00' }),
+              rentPayment: expect.objectContaining({ amount: '300.00' }),
+            }),
+            fakeTx,
+          );
+        });
+
+        it('N17: alquiler directo sin fechas factura los días de la cotización (2 días x 300 = 600) y rechaza menos', async () => {
+          const deps = buildDeps({
+            rental: {
+              ...fakeRental,
+              reservationId: null,
+              inquiryId: 'inq-1',
+              vehicleDepositMinimum: 800,
+              startAt: null,
+              expectedEndAt: null,
+            },
+          });
+          (deps.rentals.findVehicleById as jest.Mock).mockResolvedValue({ id: 'veh-1', dailyRate: 300, rateNormal: 300 });
+          (deps.rentals.findInquiryForRental as jest.Mock).mockResolvedValue({
+            id: 'inq-1',
+            quotations: [{ id: 'q-1', vehicleId: 'veh-1', estimatedDays: 2, validUntil: new Date(), createdAt: new Date() }],
+          });
+
+          // Con 1 día (300) falla: el alquiler exigido es 600.
+          await expect(
+            deps.handler.execute(
+              command({
+                depositAmount: '800.00',
+                rentPayment: { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
+              }),
+            ),
+          ).rejects.toMatchObject({ code: 'INVALID_RENT_AMOUNT', httpStatus: 422 });
+
+          await deps.handler.execute(
+            command({
+              depositAmount: '800.00',
+              rentPayment: { method: 'EFECTIVO', amount: '600.00', voucherDocumentId: 'doc-rent-voucher' },
+            }),
+          );
+          expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+            expect.objectContaining({ rentPayment: expect.objectContaining({ amount: '600.00' }) }),
+            fakeTx,
+          );
+        });
+
+        it('caso 3: doble depósito (reserva 300, base 900) -> garantía exigida 1800, a cobrar 1500', async () => {
+          const deps = buildDeps({
+            rental: {
+              ...reservationRental,
+              vehicleDepositMinimum: 900,
+              notaryEvaluation: {
+                id: 'ne-dbl',
+                rentalId: 'rent-500',
+                policyVersion: 1,
+                result: 'DOUBLE_DEPOSIT',
+                reason: 'Sin notaría',
+                evaluatedAt: new Date('2026-10-01T09:00:00Z'),
+                approvedBy: null,
+                justification: null,
+              },
+              startAt: new Date('2026-10-01T10:00:00Z'),
+              expectedEndAt: new Date('2026-10-04T10:00:00Z'),
+            },
+            reservation: reservationSource({ amount: '300.00' }),
+          });
+          (deps.rentals.findVehicleById as jest.Mock).mockResolvedValue({
+            id: 'veh-1',
+            dailyRate: 100,
+            rateNormal: 100,
+          });
+
+          await deps.handler.execute(
+            new FormalizeContractCommand(
+              'rent-500',
+              'uid-1',
+              'comp-1',
+              'branch-1',
+              4,
+              'doc-ref-001',
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              {
+                method: 'EFECTIVO',
+                operationNumber: 'REC-DBL-1500',
+                payerName: 'Luis Vargas',
+                payerIsExternalAgent: false,
+                externalAgentVerified: false,
+              },
+              true,
+              { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
+            ),
+          );
+
+          expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+            expect.objectContaining({
+              depositAmount: '1800.00',
+              reservationCreditAmount: '300.00',
+              payment: expect.objectContaining({ amount: '1500.00' }),
+              rentPayment: expect.objectContaining({ amount: '300.00' }),
+            }),
+            fakeTx,
+          );
+        });
+
+        it('caso 4: reserva cubre 100% de la garantía (300/300) -> garantía a cobrar 0 sin comprobante; alquiler igual se exige completo', async () => {
+          const deps = buildDeps({
+            rental: {
+              ...reservationRental,
+              vehicleDepositMinimum: 300,
+              startAt: new Date('2026-10-01T10:00:00Z'),
+              expectedEndAt: new Date('2026-10-04T10:00:00Z'),
+            },
+            reservation: reservationSource({ amount: '300.00' }),
+          });
+          (deps.rentals.findVehicleById as jest.Mock).mockResolvedValue({
+            id: 'veh-1',
+            dailyRate: 100,
+            rateNormal: 100,
+          });
+
+          // Sin pago de alquiler -> 422 RENT_PAYMENT_REQUIRED
+          await expect(
+            deps.handler.execute(
+              command({
+                depositAmount: '300.00',
+                payment: null,
+                rentPayment: null,
+              }),
+            ),
+          ).rejects.toMatchObject({ code: 'RENT_PAYMENT_REQUIRED', httpStatus: 422 });
+
+          // Con alquiler completo y sin comprobante de garantía -> OK
+          await deps.handler.execute(
+            command({
+              depositAmount: '300.00',
+              payment: null,
+              rentPayment: { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
+            }),
+          );
+
+          expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+            expect.objectContaining({
+              depositAmount: '300.00',
+              reservationCreditAmount: '300.00',
+              payment: undefined,
+              rentPayment: expect.objectContaining({ amount: '300.00' }),
+            }),
+            fakeTx,
+          );
+        });
+
+        it('caso 5a: conductor de la empresa con reserva (alquiler 500, reserva 300) -> sin garantía, alquiler exigido = 200', async () => {
+          const deps = buildDeps({
+            rental: {
+              ...reservationRental,
+              vehicleDepositMinimum: 800,
+              startAt: new Date('2026-10-01T10:00:00Z'),
+              expectedEndAt: new Date('2026-10-06T10:00:00Z'), // 5 días x 100 = 500
+            },
+            reservation: reservationSource({ amount: '300.00' }),
+          });
+          (deps.rentals.findVehicleById as jest.Mock).mockResolvedValue({
+            id: 'veh-1',
+            dailyRate: 100,
+            rateNormal: 100,
+          });
+
+          // 150 < 200 exigidos -> 422 INVALID_RENT_AMOUNT
+          await expect(
+            deps.handler.execute(
+              command({
+                contractVariant: { holderType: 'NATURAL', withCompanyDriver: true },
+                payment: null,
+                rentPayment: { method: 'EFECTIVO', amount: '150.00', voucherDocumentId: 'doc-rent-voucher' },
+              }),
+            ),
+          ).rejects.toMatchObject({ code: 'INVALID_RENT_AMOUNT', httpStatus: 422 });
+
+          await deps.handler.execute(
+            command({
+              contractVariant: { holderType: 'NATURAL', withCompanyDriver: true },
+              payment: null,
+              rentPayment: { method: 'EFECTIVO', amount: '200.00', voucherDocumentId: 'doc-rent-voucher' },
+            }),
+          );
+
+          expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+            expect.objectContaining({
+              depositRequired: false,
+              depositAmount: '0.00',
+              reservationCreditAmount: '0.00',
+              reservationCreditExcess: '0.00',
+              payment: undefined,
+              rentPayment: expect.objectContaining({ amount: '200.00' }),
+            }),
+            fakeTx,
+          );
+          expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
+            expect.objectContaining({
+              action: 'CONTRACT_FORMALIZED',
+              changes: expect.objectContaining({
+                reservationCreditAppliedToRent: '300.00',
+                reservationCreditUnapplied: '0.00',
+              }),
+            }),
+            fakeTx,
+          );
+        });
+
+        it('caso 5b: conductor de la empresa con crédito mayor que el alquiler (alquiler 200, reserva 300) -> exigido 0, sin saldo a favor y sobrante auditado en reservationCreditUnapplied', async () => {
+          const deps = buildDeps({
+            rental: {
+              ...reservationRental,
+              vehicleDepositMinimum: 800,
+              startAt: new Date('2026-10-01T10:00:00Z'),
+              expectedEndAt: new Date('2026-10-03T10:00:00Z'), // 2 días x 100 = 200
+            },
+            reservation: reservationSource({ amount: '300.00' }),
+          });
+          (deps.rentals.findVehicleById as jest.Mock).mockResolvedValue({
+            id: 'veh-1',
+            dailyRate: 100,
+            rateNormal: 100,
+          });
+
+          await deps.handler.execute(
+            command({
+              contractVariant: { holderType: 'NATURAL', withCompanyDriver: true },
+              payment: null,
+              rentPayment: null,
+            }),
+          );
+
+          expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+            expect.objectContaining({
+              depositRequired: false,
+              depositAmount: '0.00',
+              reservationCreditExcess: '0.00',
+              payment: undefined,
+              rentPayment: undefined,
+            }),
+            fakeTx,
+          );
+          expect(deps.auditRepository.recordRentalEvent).toHaveBeenCalledWith(
+            expect.objectContaining({
+              action: 'CONTRACT_FORMALIZED',
+              changes: expect.objectContaining({
+                reservationCreditAppliedToRent: '200.00',
+                reservationCreditUnapplied: '100.00',
+              }),
+            }),
+            fakeTx,
+          );
+        });
+
+        it('caso 8: enviar reservationCreditTarget en el body de FormalizeContractDto es rechazado con 400 por ValidationPipe global (forbidNonWhitelisted)', async () => {
+          const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true });
+          const body = {
+            companyId: '11111111-1111-4111-8111-111111111111',
+            branchId: '22222222-2222-4222-8222-222222222222',
+            documentRef: 'doc-ref-001',
+            fingerprintTaken: true,
+            depositAmount: '800.00',
+            depositCurrency: 'PEN',
+            rentPayment: { method: 'EFECTIVO', amount: '300.00', voucherDocumentId: 'doc-rent-voucher' },
+            reservationCreditTarget: 'RENT',
+          };
+
+          await expect(
+            pipe.transform(body, { type: 'body', metatype: FormalizeContractDto }),
+          ).rejects.toThrow(BadRequestException);
+
+          try {
+            await pipe.transform(body, { type: 'body', metatype: FormalizeContractDto });
+          } catch (err) {
+            expect((err as BadRequestException).getStatus()).toBe(400);
+            expect((err as BadRequestException).getResponse()).toMatchObject({
+              statusCode: 400,
+              message: expect.arrayContaining([expect.stringContaining('reservationCreditTarget')]),
+            });
+          }
+        });
+      });
+
+      it('pago de alquiler sin voucher (cualquier medio) -> 422 PAYMENT_PROOF_REQUIRED y no formaliza', async () => {
+        const deps = buildDeps();
+        const error = await deps.handler
+          .execute(command({ rentPayment: { method: 'EFECTIVO', amount: '500.00', operationNumber: 'REC-1' } }))
+          .catch((e) => e);
+        expect(error).toBeInstanceOf(RentPaymentProofRequiredError);
+        expect(error.extra).toEqual({ missing: ['voucherDocumentId'] });
+        expect(deps.rentals.formalizeContract).not.toHaveBeenCalled();
+      });
+
+      it('pago de alquiler por TRANSFERENCIA sin nº de operacion ni voucher -> lista ambos faltantes', async () => {
+        const deps = buildDeps();
+        const error = await deps.handler
+          .execute(command({ rentPayment: { method: 'TRANSFERENCIA', amount: '500.00' } }))
+          .catch((e) => e);
+        expect(error.extra).toEqual({ missing: ['operationNumber', 'voucherDocumentId'] });
+      });
+
+      it('rentPayment obligatorio: formalizar sin rentPayment lanza 422 RENT_PAYMENT_REQUIRED', async () => {
+        const deps = buildDeps();
+        await expect(
+          deps.handler.execute(command({ rentPayment: null })),
+        ).rejects.toMatchObject({
+          code: 'RENT_PAYMENT_REQUIRED',
+        });
+      });
+
+      it('monto menor al exigido: rentPayment menor a la tarifa diaria calculada lanza 422 INVALID_RENT_AMOUNT', async () => {
+        const deps = buildDeps();
+        await expect(
+          deps.handler.execute(command({ rentPayment: { method: 'EFECTIVO', amount: '10.00', voucherDocumentId: 'doc-rent-voucher' } })),
+        ).rejects.toMatchObject({
+          code: 'INVALID_RENT_AMOUNT',
+        });
+      });
+
+      it('alquiler por TRANSFERENCIA con campos de cuenta destino enviados por un cliente viejo: se ignoran y no se guardan', async () => {
+        const deps = buildDeps();
+        await deps.handler.execute(
+          command({
+            rentPayment: {
+              method: 'TRANSFERENCIA',
+              amount: '500.00',
+              operationNumber: 'OP-ALQ-1',
+              voucherDocumentId: 'doc-rent-voucher',
+              destinationBankAccountId: 'acc-not-found',
+            },
+          }),
+        );
+        const saved = (deps.rentals.formalizeContract as jest.Mock).mock.calls[0][0];
+        expect(saved.rentPayment).not.toHaveProperty('destinationBankAccountId');
+        expect(saved.rentPayment).not.toHaveProperty('destinationBankName');
+        expect(saved.rentPayment).not.toHaveProperty('destinationAccountNumber');
+      });
+
+      it('conductor de la empresa: no cobra garantia pero exige y cobra el alquiler', async () => {
+        const deps = buildDeps();
+        const cmd = command({
+          contractVariant: { holderType: 'NATURAL', withCompanyDriver: true },
+          rentPayment: {
+            method: 'EFECTIVO',
+            amount: '500.00',
+            voucherDocumentId: 'doc-rent-voucher',
+          },
+        });
+
+        const result = await deps.handler.execute(cmd);
+        expect(result.status).toBe('PENDING_DELIVERY');
+        expect(deps.rentals.formalizeContract).toHaveBeenCalledWith(
+          expect.objectContaining({
+            depositRequired: false,
+            depositAmount: '0.00',
+            rentPayment: expect.objectContaining({
+              method: 'EFECTIVO',
+              amount: '500.00',
+            }),
+          }),
+          fakeTx,
+        );
+      });
     });
   });
 });

@@ -35,11 +35,20 @@ export interface VehicleResponse {
   ratePlus?: number | null;
   rateLibre?: number | null;
   fuelPenaltyPerLine?: number | null;
+  /** 2026-12-04: máximo de líneas del medidor de combustible (1..64); null si aún no fue completado en Flota. */
+  fuelMaxLines: number | null;
+  /** true cuando el vehículo legado no tiene fuelMaxLines configurado (null). */
+  fuelMaxLinesMissing: boolean;
+  /** Deprecado: alias de fuelMaxLines para compatibilidad transitoria. */
+  fuelLevelLinesCapacity?: number | null;
   operationalAvailable?: boolean;
   operationalBlockReason?: string | null;
   blockingIncidentId?: string | null;
   createdAt: string;
   updatedAt: string;
+  /** H-N21 (10-dic-2026): solo incluido cuando el actor tiene AUDIT.VIEW_ACTORS (Gerencia / Admin). */
+  registradoPor?: { id: string; nombre: string } | null;
+  registradoEn?: string | null;
   /** Solo presente en GET /fleet/vehicles cuando se envian availableFrom y availableTo. */
   availability?: VehicleAvailabilityResponse;
 }
