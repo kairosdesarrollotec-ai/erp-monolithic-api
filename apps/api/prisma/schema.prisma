@@ -3037,6 +3037,7 @@ model ReturnPendingCharge {
 
   @@unique([returnId, concept], map: "return_pending_charges_return_concept_key")
   @@index([operatingCompanyId, status, createdAt(sort: Desc)], map: "return_pending_charges_company_status_idx")
+  @@index([operatingCompanyId, status, paidAt(sort: Desc)], map: "return_pending_charges_company_paid_at_idx")
   @@index([customerId, status], map: "return_pending_charges_customer_status_idx")
   @@map("return_pending_charges")
 }
