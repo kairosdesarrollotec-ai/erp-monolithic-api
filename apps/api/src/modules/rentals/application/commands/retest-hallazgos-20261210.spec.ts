@@ -584,7 +584,11 @@ describe('Hallazgos re-test 10-dic-2026 (H-P1, H-P1b, H-D2, H-D3, H-X1, H-F1, H-
       };
       const withActors = toRentalResponse(rental, { canViewActors: true });
       const withoutActors = toRentalResponse(rental, { canViewActors: false });
-      expect(withActors.registradoPor).toEqual({ id: 'uid-ger', nombre: 'María Gerencia' });
+      expect(withActors.registradoPor).toEqual({
+        id: 'uid-ger',
+        correo: null,
+        nombre: 'María Gerencia',
+      });
       expect(withActors.registradoEn).toBe('2026-12-10T12:00:00.000Z');
       expect(withoutActors.registradoPor).toBeUndefined();
       expect(withoutActors.registradoEn).toBeUndefined();
@@ -613,7 +617,11 @@ describe('Hallazgos re-test 10-dic-2026 (H-P1, H-P1b, H-D2, H-D3, H-X1, H-F1, H-
         { resolveNames: jest.fn().mockResolvedValue(new Map([['uid-op', 'Luis Operador']])) } as any,
       );
       const allowedRes = await movHandlerAllow.execute(new ListPaymentMovementsQuery('uid-1', 'comp-1', 'branch-1'));
-      expect(allowedRes.data[0].registradoPor).toEqual({ id: 'uid-op', nombre: 'Luis Operador' });
+      expect(allowedRes.data[0].registradoPor).toEqual({
+        id: 'uid-op',
+        correo: null,
+        nombre: 'Luis Operador',
+      });
       expect(allowedRes.data[0].registradoEn).toBe('2026-12-10T12:00:00.000Z');
 
       const movHandlerDeny = new ListPaymentMovementsHandler(
@@ -637,7 +645,10 @@ describe('Hallazgos re-test 10-dic-2026 (H-P1, H-P1b, H-D2, H-D3, H-X1, H-F1, H-
           createdAt,
           namesMap: new Map([['uid-x', 'Pedro']]),
         }),
-      ).toEqual({ registradoPor: { id: 'uid-x', nombre: 'Pedro' }, registradoEn: '2026-12-10T12:00:00.000Z' });
+      ).toEqual({
+        registradoPor: { id: 'uid-x', correo: null, nombre: 'Pedro' },
+        registradoEn: '2026-12-10T12:00:00.000Z',
+      });
     });
 
     it('Punto 9: acepta video 360° de 2 s por defecto y lo rechaza solo si RESERVA_VIDEO_360_MIN_SEGUNDOS está activo', async () => {

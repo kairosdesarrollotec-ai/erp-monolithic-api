@@ -2156,6 +2156,7 @@ components:
         - status
         - createdAt
         - createdBy
+        - createdByEmail
         - createdByName
         - updatedAt
         - updatedBy
@@ -2224,7 +2225,17 @@ components:
         alcoholTestResult: { $ref: '#/components/schemas/AlcoholTestResult', nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
+        createdByEmail: { type: [string, 'null'] }
         createdByName: { type: [string, 'null'] }
+        registradoPor:
+          type: object
+          nullable: true
+          description: 'H-N21: solo incluido cuando el actor cuenta con AUDIT.VIEW_ACTORS.'
+          properties:
+            id: { type: string }
+            correo: { type: [string, 'null'] }
+            nombre: { type: string }
+        registradoEn: { type: string, format: date-time, nullable: true }
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
         version: { type: integer }

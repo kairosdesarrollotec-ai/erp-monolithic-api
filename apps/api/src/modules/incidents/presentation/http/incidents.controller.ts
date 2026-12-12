@@ -119,22 +119,22 @@ export class IncidentsController {
           branchId: query.branchId,
         })
       : false;
-    const namesMap =
-      canViewActors && this.registeredByAudit
-        ? await this.registeredByAudit.resolveNames(
-            results.map((r) => r.createdBy),
-            query.companyId,
-          )
-        : new Map<string, string>();
+    const actorUids = results.flatMap((r) => [
+      ...(canViewActors ? [r.createdBy] : []),
+      r.responsibleUserId,
+    ]);
+    const actorsMap = this.registeredByAudit
+      ? await this.registeredByAudit.resolveActors(actorUids, query.companyId)
+      : undefined;
 
     return results.map((r) => ({
-      ...toIncidentResponse(r),
+      ...toIncidentResponse(r, actorsMap),
       ...(canViewActors && this.registeredByAudit
         ? this.registeredByAudit.format({
             createdBy: r.createdBy,
             createdByName: (r as { createdByName?: string | null }).createdByName ?? null,
             createdAt: r.createdAt,
-            namesMap,
+            actorsMap,
           })
         : {}),
     }));
@@ -156,19 +156,23 @@ export class IncidentsController {
           branchId: query.branchId,
         })
       : false;
-    const namesMap =
-      canViewActors && this.registeredByAudit && found.createdBy
-        ? await this.registeredByAudit.resolveNames([found.createdBy], query.companyId)
-        : new Map<string, string>();
+    const actorUids = [
+      ...(canViewActors ? [found.createdBy] : []),
+      found.responsibleUserId,
+      ...found.actions.map((a) => a.authorUserId),
+    ];
+    const actorsMap = this.registeredByAudit
+      ? await this.registeredByAudit.resolveActors(actorUids, query.companyId)
+      : undefined;
 
     return {
-      ...toIncidentDetailResponse(found),
+      ...toIncidentDetailResponse(found, actorsMap),
       ...(canViewActors && this.registeredByAudit
         ? this.registeredByAudit.format({
             createdBy: found.createdBy,
             createdByName: (found as { createdByName?: string | null }).createdByName ?? null,
             createdAt: found.createdAt,
-            namesMap,
+            actorsMap,
           })
         : {}),
     };

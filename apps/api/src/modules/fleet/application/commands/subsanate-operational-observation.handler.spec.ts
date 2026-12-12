@@ -54,7 +54,8 @@ describe('SubsanateOperationalObservationHandler', () => {
     expect(result.observationStatus).toBe('SUBSANADA');
     expect(result.subsanacionAction).toBe('Se envió al taller autorizado y se reparó la fisura');
     expect(result.subsanatedBy).toBe('uid-gerente');
-    expect(result.subsanatedByName).toBe('Carlos Gerente');
+    // No confía en el actorName enviado por el navegador ('Carlos Gerente'); usa la ficha del actor
+    expect(result.subsanatedByName).toBe('Gerente Operaciones');
     expect(result.subsanatedAt).toEqual(clock.now());
 
     expect(prisma.vehicleOperationalRecord.update).toHaveBeenCalledWith({
@@ -63,7 +64,7 @@ describe('SubsanateOperationalObservationHandler', () => {
         observationStatus: 'SUBSANADA',
         subsanacionAction: 'Se envió al taller autorizado y se reparó la fisura',
         subsanatedBy: 'uid-gerente',
-        subsanatedByName: 'Carlos Gerente',
+        subsanatedByName: 'Gerente Operaciones',
         subsanatedAt: clock.now(),
       },
     });
@@ -76,7 +77,8 @@ describe('SubsanateOperationalObservationHandler', () => {
       changes: {
         detail: 'Observación de Formato 05 (RIO) subsanada · Se envió al taller autorizado y se reparó la fisura',
         subsanacionAction: 'Se envió al taller autorizado y se reparó la fisura',
-        subsanatedByName: 'Carlos Gerente',
+        subsanatedByEmail: null,
+        subsanatedByName: 'Gerente Operaciones',
         subsanatedAt: clock.now().toISOString(),
       },
     });
@@ -109,22 +111,23 @@ describe('SubsanateOperationalObservationHandler', () => {
     );
   });
 
-  it('falla con BadRequestException si no se puede resolver el nombre del colaborador (no usa texto genérico)', async () => {
+  it('usa «Usuario no identificado» (sin fragmento de uid) si no existe ficha ni resolvedor', async () => {
     const { access } = buildFleetAccessService('GERENCIA');
     const prisma = createPrismaMock(validRecord, null);
     const handler = new SubsanateOperationalObservationHandler(access, prisma as any, clock, auditMock as any);
 
-    await expect(
-      handler.execute(
-        new SubsanateOperationalObservationCommand(
-          'uid-desconocido',
-          COMPANY,
-          BRANCH,
-          'rec-rio-1',
-          'Intento de subsanación sin nombre',
-        ),
+    const result = await handler.execute(
+      new SubsanateOperationalObservationCommand(
+        'uid-desconocido',
+        COMPANY,
+        BRANCH,
+        'rec-rio-1',
+        'Subsanación de respaldo sin ficha',
       ),
-    ).rejects.toThrow(BadRequestException);
+    );
+    expect(result.subsanatedBy).toBe('uid-desconocido');
+    expect(result.subsanatedByEmail).toBeNull();
+    expect(result.subsanatedByName).toBe('Usuario no identificado');
   });
 
   it('rechaza con ForbiddenException si el rol no es GERENCIA ni PLATFORM_ADMIN (ej. CAMPO)', async () => {

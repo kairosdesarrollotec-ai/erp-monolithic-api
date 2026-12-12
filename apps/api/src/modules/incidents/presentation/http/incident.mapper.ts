@@ -1,7 +1,17 @@
 import type { IncidentDetailRecord, IncidentRecord } from '../../application/ports/incident-repository.port';
+import {
+  resolveActorFields,
+  type ResolvedActor,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import type { IncidentDetailResponse, IncidentResponse } from './dto/incident.response';
 
-export function toIncidentResponse(record: IncidentRecord): IncidentResponse {
+export function toIncidentResponse(
+  record: IncidentRecord,
+  actorsMap?: ReadonlyMap<string, ResolvedActor>,
+): IncidentResponse {
+  const responsible = actorsMap
+    ? resolveActorFields({ uid: record.responsibleUserId, actorsMap })
+    : null;
   return {
     id: record.id,
     companyId: record.operatingCompanyId,
@@ -16,6 +26,12 @@ export function toIncidentResponse(record: IncidentRecord): IncidentResponse {
     suggestion: record.suggestion,
     reportedAt: record.reportedAt.toISOString(),
     responsibleUserId: record.responsibleUserId,
+    ...(responsible
+      ? {
+          responsibleUserEmail: responsible.correo,
+          responsibleUserName: responsible.nombre,
+        }
+      : {}),
     resolutionSummary: record.resolutionSummary,
     resolvedAt: record.resolvedAt ? record.resolvedAt.toISOString() : null,
     version: record.version,
@@ -24,15 +40,24 @@ export function toIncidentResponse(record: IncidentRecord): IncidentResponse {
   };
 }
 
-export function toIncidentDetailResponse(record: IncidentDetailRecord): IncidentDetailResponse {
+export function toIncidentDetailResponse(
+  record: IncidentDetailRecord,
+  actorsMap?: ReadonlyMap<string, ResolvedActor>,
+): IncidentDetailResponse {
   return {
-    ...toIncidentResponse(record),
-    actions: record.actions.map((action) => ({
-      id: action.id,
-      kind: action.kind,
-      description: action.description,
-      authorUserId: action.authorUserId,
-      createdAt: action.createdAt.toISOString(),
-    })),
+    ...toIncidentResponse(record, actorsMap),
+    actions: record.actions.map((action) => {
+      const author = actorsMap
+        ? resolveActorFields({ uid: action.authorUserId, actorsMap })
+        : null;
+      return {
+        id: action.id,
+        kind: action.kind,
+        description: action.description,
+        authorUserId: action.authorUserId,
+        ...(author ? { authorEmail: author.correo, authorName: author.nombre } : {}),
+        createdAt: action.createdAt.toISOString(),
+      };
+    }),
   };
 }

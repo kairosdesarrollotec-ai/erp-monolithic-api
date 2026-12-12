@@ -60,7 +60,7 @@ export interface EmployeeResponse {
   createdAt: string;
   updatedAt: string;
   /** H-N21 (10-dic-2026): solo incluido cuando el actor tiene AUDIT.VIEW_ACTORS (Gerencia / Admin). */
-  registradoPor?: { id: string; nombre: string } | null;
+  registradoPor?: { id: string; correo?: string | null; nombre: string } | null;
   registradoEn?: string | null;
 }
 
@@ -308,6 +308,7 @@ export interface LeaveRequestResponse {
   reason: string;
   status: LeaveStatus;
   authorizedById: string | null;
+  authorizedByEmail?: string | null;
   authorizedByName: string | null;
   resolutionNotes: string | null;
   resolvedAt: string | null;
@@ -364,6 +365,7 @@ export interface FieldTripResponse {
   status: FieldTripStatus;
   authorizationLevel: number | null;
   authorizedById: string | null;
+  authorizedByEmail?: string | null;
   authorizedByName: string | null;
   authorizedAt: string | null;
   level1TimeoutAt: string | null;
@@ -372,6 +374,7 @@ export interface FieldTripResponse {
   lateMinutes: number;
   returnNotes: string | null;
   rejectedById: string | null;
+  rejectedByEmail?: string | null;
   rejectedByName: string | null;
   rejectedAt: string | null;
   rejectedAtLevel: number | null;
@@ -423,7 +426,11 @@ export interface ExpectationDocumentResponse {
   fileUrl: string | null;
   signedAt: string | null;
   registeredBy: string;
+  registeredByEmail?: string | null;
+  registeredByName?: string | null;
   signedRegisteredBy: string | null;
+  signedRegisteredByEmail?: string | null;
+  signedRegisteredByName?: string | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;

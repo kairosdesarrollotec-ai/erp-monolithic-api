@@ -15,6 +15,8 @@ import { GetUserActivityHandler } from './application/queries/get-user-activity.
 import { AuthorizationModule } from '../authorization/authorization.module';
 import { UsersModule } from '../users/users.module';
 import { PrismaModule } from '../../common/persistence/prisma.module';
+import { IdentityLookupPort } from '../admin/application/ports/identity-lookup.port';
+import { FirebaseIdentityLookupAdapter } from '../admin/infrastructure/identity/firebase-identity-lookup.adapter';
 
 @Module({
   imports: [
@@ -31,6 +33,7 @@ import { PrismaModule } from '../../common/persistence/prisma.module';
     UserActivityInterceptor,
     GetEntityTimelineHandler,
     GetUserActivityHandler,
+    { provide: IdentityLookupPort, useClass: FirebaseIdentityLookupAdapter },
     { provide: AuditEventRepositoryPort, useClass: PrismaAuditEventRepository },
     { provide: LoginFailureTrackerPort, useClass: PrismaLoginFailureTracker },
     { provide: AuditEventQueryPort, useExisting: AuditEventRepositoryPort },

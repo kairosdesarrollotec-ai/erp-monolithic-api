@@ -158,13 +158,13 @@ export class FleetController {
           branchId: query.branchId,
         })
       : false;
-    const namesMap =
+    const actorsMap =
       canViewActors && this.registeredByAudit
-        ? await this.registeredByAudit.resolveNames(
-            result.items.map((v) => (!v.createdByName ? v.createdBy : null)),
+        ? await this.registeredByAudit.resolveActors(
+            result.items.map((v) => v.createdBy),
             query.companyId,
           )
-        : new Map<string, string>();
+        : undefined;
 
     const items = await Promise.all(
       result.items.map(async (v) => {
@@ -176,7 +176,7 @@ export class FleetController {
                 createdBy: v.createdBy,
                 createdByName: v.createdByName,
                 createdAt: v.createdAt,
-                namesMap,
+                actorsMap,
               })
             : {}),
         };
@@ -202,10 +202,10 @@ export class FleetController {
           branchId: query.branchId,
         })
       : false;
-    const namesMap =
-      canViewActors && this.registeredByAudit && !vehicle.createdByName && vehicle.createdBy
-        ? await this.registeredByAudit.resolveNames([vehicle.createdBy], query.companyId)
-        : new Map<string, string>();
+    const actorsMap =
+      canViewActors && this.registeredByAudit && vehicle.createdBy
+        ? await this.registeredByAudit.resolveActors([vehicle.createdBy], query.companyId)
+        : undefined;
 
     const base = await this.withSignedPhotoUrl(toVehicleResponse(vehicle));
     return {
@@ -215,7 +215,7 @@ export class FleetController {
             createdBy: vehicle.createdBy,
             createdByName: vehicle.createdByName,
             createdAt: vehicle.createdAt,
-            namesMap,
+            actorsMap,
           })
         : {}),
     };

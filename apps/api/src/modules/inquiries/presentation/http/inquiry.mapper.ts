@@ -1,4 +1,8 @@
 import { InquiryRecord, InquirySummaryRecord } from '../../application/ports/inquiry-repository.port';
+import {
+  resolveActorFields,
+  type ResolvedActor,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import { requiredDocumentsFor } from '../../domain/inquiry-nationality';
 import { InquiryResponse, InquirySummaryResponse } from './dto/inquiry.response';
 
@@ -8,9 +12,16 @@ function toDateOnly(value: Date | null): string | null {
 
 export function toInquirySummaryResponse(
   record: InquirySummaryRecord,
-  options?: { canViewActors?: boolean },
+  options?: { canViewActors?: boolean; actorsMap?: ReadonlyMap<string, ResolvedActor> },
 ): InquirySummaryResponse {
   const canView = options?.canViewActors ?? true;
+  const resolvedCreator = canView
+    ? resolveActorFields({
+        uid: record.createdBy,
+        actorsMap: options?.actorsMap,
+        fallbackName: record.createdByName,
+      })
+    : { correo: null, nombre: null };
   return {
     id: record.id,
     companyId: record.operatingCompanyId,
@@ -33,7 +44,20 @@ export function toInquirySummaryResponse(
     version: record.version,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
-    createdByName: canView ? (record.createdByName ?? null) : null,
+    createdByEmail: canView ? resolvedCreator.correo : null,
+    createdByName: canView ? resolvedCreator.nombre : null,
+    ...(options?.canViewActors
+      ? {
+          registradoPor: record.createdBy
+            ? {
+                id: record.createdBy,
+                correo: resolvedCreator.correo,
+                nombre: resolvedCreator.nombre ?? 'Usuario no identificado',
+              }
+            : null,
+          registradoEn: record.createdAt.toISOString(),
+        }
+      : {}),
   };
 }
 
@@ -44,7 +68,7 @@ function latestQuotation(record: InquiryRecord) {
 
 export function toInquiryResponse(
   record: InquiryRecord,
-  options?: { canViewActors?: boolean },
+  options?: { canViewActors?: boolean; actorsMap?: ReadonlyMap<string, ResolvedActor> },
 ): InquiryResponse {
   return {
     ...toInquirySummaryResponse(record, options),

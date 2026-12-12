@@ -392,15 +392,27 @@ components:
         status: { $ref: '#/components/schemas/ExpenseStatus' }
         voidReason: { type: string, nullable: true, minLength: 5, maxLength: 500 }
         voidedBy: { type: string, nullable: true }
+        voidedByEmail: { type: string, nullable: true, description: 'Correo de quien anuló el gasto' }
         voidedByName: { type: string, nullable: true, description: 'Nombre de quien anuló el gasto' }
         voidedAt: { type: string, format: date-time, nullable: true }
         version: { type: integer, example: 1 }
         createdBy: { type: string }
+        createdByEmail: { type: string, nullable: true, description: 'Correo de quien registró el gasto' }
         createdByName: { type: string, nullable: true, description: 'Nombre de quien registró el gasto' }
         createdAt: { type: string, format: date-time }
         updatedBy: { type: string, nullable: true }
+        updatedByEmail: { type: string, nullable: true, description: 'Correo de quien editó por última vez el gasto' }
         updatedByName: { type: string, nullable: true, description: 'Nombre de quien editó por última vez el gasto' }
         updatedAt: { type: string, format: date-time }
+        registradoPor:
+          type: object
+          nullable: true
+          description: 'Solo incluido cuando el actor cuenta con AUDIT.VIEW_ACTORS.'
+          properties:
+            id: { type: string }
+            correo: { type: string, nullable: true }
+            nombre: { type: string }
+        registradoEn: { type: string, format: date-time, nullable: true }
 
     CreateExpenseRequest:
       type: object

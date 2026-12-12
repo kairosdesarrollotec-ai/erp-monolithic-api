@@ -43,7 +43,12 @@ import { deriveContractLifecycleStatus } from '../../presentation/http/rental.ma
 import { REQUIRED_DELIVERY_PHOTOS, REQUIRED_DELIVERY_VIDEOS } from '../commands/complete-delivery.handler';
 import { GetRentalFileQuery } from './get-rental-file.query';
 import { VehiclePhotoStoragePort } from '../../../fleet/application/ports/vehicle-photo-storage.port';
-import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
+import {
+  isSyntheticOrTechnicalActorName,
+  type ResolvedActor,
+  UNKNOWN_ACTOR_LABEL,
+  UserActorNameResolverService,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import { isGsUri } from '../../../../common/storage/gcs-url.helper';
 
 export const MAX_SIGNED_LINKS_PER_FILE = 100;
@@ -511,7 +516,7 @@ export class GetRentalFileHandler {
     const closedById = ret?.status === 'CERRADA' ? (ret.closedBy ?? ret.updatedBy ?? null) : null;
 
     const uidsToResolve = [
-      !rental.createdByName ? createdById : null,
+      createdById,
       verifiedById,
       reniecVerifiedById,
       alcoholTestedById,
@@ -523,10 +528,17 @@ export class GetRentalFileHandler {
       closedById,
     ].filter((u): u is string => Boolean(u));
 
-    let actorNames = new Map<string, string>();
+    let actorMap = new Map<string, ResolvedActor>();
     if (uidsToResolve.length > 0) {
       if (this.nameResolver) {
-        actorNames = await this.nameResolver.resolveNames(uidsToResolve, query.companyId);
+        actorMap =
+          typeof this.nameResolver.resolveActors === 'function'
+            ? await this.nameResolver.resolveActors(uidsToResolve, query.companyId)
+            : new Map(
+                Array.from((await this.nameResolver.resolveNames(uidsToResolve, query.companyId)).entries()).map(
+                  ([uid, nombre]) => [uid, { correo: nombre.includes('@') ? nombre : null, nombre }],
+                ),
+              );
       } else if (typeof this.prisma.employee?.findMany === 'function') {
         const emps = await this.prisma.employee.findMany({
           where: { firebaseUid: { in: Array.from(new Set(uidsToResolve)) }, operatingCompanyId: query.companyId },
@@ -534,37 +546,74 @@ export class GetRentalFileHandler {
         });
         for (const emp of emps) {
           if (emp.firebaseUid) {
-            const name = emp.fullName?.trim() || emp.email?.trim() || `Usuario ${emp.firebaseUid.slice(0, 8)}`;
-            actorNames.set(emp.firebaseUid, name);
+            const correo = emp.email?.trim() || null;
+            const nombre = emp.fullName?.trim() || correo || UNKNOWN_ACTOR_LABEL;
+            actorMap.set(emp.firebaseUid, { correo, nombre });
           }
         }
       }
     }
 
-    const resolveActor = (uid: string | null): string | null => {
+    const resolveActor = (uid: string | null): ResolvedActor | null => {
       if (!uid) return null;
-      return actorNames.get(uid) ?? null;
+      return actorMap.get(uid) ?? null;
     };
 
-    const resolveInspectorName = (uid: string | null, recordActor: string | null): string | null => {
+    const resolveInspector = (
+      uid: string | null,
+      recordActor: string | null,
+    ): { email: string | null; name: string | null } => {
       const fromUid = resolveActor(uid);
-      if (fromUid) return fromUid;
+      if (fromUid) return { email: fromUid.correo, name: fromUid.nombre };
       if (recordActor) {
         const fromRecordUid = resolveActor(recordActor);
-        if (fromRecordUid) return fromRecordUid;
-        if (!looksLikeRawUid(recordActor)) return recordActor;
+        if (fromRecordUid) return { email: fromRecordUid.correo, name: fromRecordUid.nombre };
+        if (!looksLikeRawUid(recordActor) && !isSyntheticOrTechnicalActorName(recordActor)) {
+          return {
+            email: recordActor.includes('@') ? recordActor : null,
+            name: recordActor,
+          };
+        }
       }
-      return null;
+      return { email: null, name: null };
     };
 
-    const createdByName = rental.createdByName?.trim() || resolveActor(createdById);
-    const verifiedByName = resolveActor(verifiedById);
-    const reniecVerifiedByName = resolveActor(reniecVerifiedById);
-    const alcoholTestedByName = resolveActor(alcoholTestedById);
-    const biometricVerifiedByName = resolveActor(biometricVerifiedById);
-    const deliveryInspectorName = resolveInspectorName(deliveryInspectorId, deliveryRecordActor);
-    const returnInspectorName = resolveInspectorName(returnInspectorId, returnRecordActor);
-    const closedByName = resolveActor(closedById);
+    const createdByActor = resolveActor(createdById);
+    const createdByFallbackName = !isSyntheticOrTechnicalActorName(rental.createdByName, createdById)
+      ? rental.createdByName?.trim() || null
+      : null;
+    const createdByEmail =
+      createdByActor?.correo ??
+      (createdByFallbackName?.includes('@') ? createdByFallbackName : null);
+    const createdByName = createdByActor?.nombre ?? createdByFallbackName ?? createdByEmail ?? null;
+
+    const verifiedByActor = resolveActor(verifiedById);
+    const verifiedByEmail = verifiedByActor?.correo ?? null;
+    const verifiedByName = verifiedByActor?.nombre ?? null;
+
+    const reniecVerifiedByActor = resolveActor(reniecVerifiedById);
+    const reniecVerifiedByEmail = reniecVerifiedByActor?.correo ?? null;
+    const reniecVerifiedByName = reniecVerifiedByActor?.nombre ?? null;
+
+    const alcoholTestedByActor = resolveActor(alcoholTestedById);
+    const alcoholTestedByEmail = alcoholTestedByActor?.correo ?? null;
+    const alcoholTestedByName = alcoholTestedByActor?.nombre ?? null;
+
+    const biometricVerifiedByActor = resolveActor(biometricVerifiedById);
+    const biometricVerifiedByEmail = biometricVerifiedByActor?.correo ?? null;
+    const biometricVerifiedByName = biometricVerifiedByActor?.nombre ?? null;
+
+    const deliveryInspector = resolveInspector(deliveryInspectorId, deliveryRecordActor);
+    const deliveryInspectorEmail = deliveryInspector.email;
+    const deliveryInspectorName = deliveryInspector.name;
+
+    const returnInspector = resolveInspector(returnInspectorId, returnRecordActor);
+    const returnInspectorEmail = returnInspector.email;
+    const returnInspectorName = returnInspector.name;
+
+    const closedByActor = resolveActor(closedById);
+    const closedByEmail = closedByActor?.correo ?? null;
+    const closedByName = closedByActor?.nombre ?? null;
     const notaryBiometricStatus = deriveNotaryBiometricStatus(rental.notaryEvaluation);
 
     // --- Montos ------------------------------------------------------------------------------------------------------
@@ -742,7 +791,9 @@ export class GetRentalFileHandler {
         status: req.status,
         documentUrl: await signUrl(req.documentUrl),
         verifiedAt: req.status === 'PRESENT' ? verifiedAt : null,
-        verifiedBy: req.status === 'PRESENT' ? (verifiedByName ?? verifiedById) : null,
+        verifiedBy: req.status === 'PRESENT' ? verifiedByName : null,
+        verifiedByEmail: req.status === 'PRESENT' ? verifiedByEmail : null,
+        verifiedByName: req.status === 'PRESENT' ? verifiedByName : null,
       });
     }
 
@@ -959,8 +1010,11 @@ export class GetRentalFileHandler {
           status: 'VERIFIED',
           reason: 'Verificado en evaluación notarial',
           verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
-          verifiedBy: rental.notaryEvaluation.reniecVerifiedBy ?? null,
+          verifiedBy:
+            reniecVerifiedByName ??
+            (reniecVerifiedById && !looksLikeRawUid(reniecVerifiedById) ? reniecVerifiedById : null),
           verifiedById: reniecVerifiedById,
+          verifiedByEmail: reniecVerifiedByEmail,
           verifiedByName: reniecVerifiedByName,
           identityMode: rental.notaryEvaluation.identityMode ?? null,
           verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
@@ -973,8 +1027,11 @@ export class GetRentalFileHandler {
           status: 'EXCEPTION',
           reason: rental.notaryEvaluation.reniecExceptionReason,
           verifiedAt: rental.notaryEvaluation.reniecVerifiedAt ? rental.notaryEvaluation.reniecVerifiedAt.toISOString() : null,
-          verifiedBy: rental.notaryEvaluation.reniecExceptionApprovedBy ?? null,
+          verifiedBy:
+            reniecVerifiedByName ??
+            (reniecVerifiedById && !looksLikeRawUid(reniecVerifiedById) ? reniecVerifiedById : null),
           verifiedById: reniecVerifiedById,
+          verifiedByEmail: reniecVerifiedByEmail,
           verifiedByName: reniecVerifiedByName,
           identityMode: rental.notaryEvaluation.identityMode ?? null,
           verifierName: rental.notaryEvaluation.reniecVerifierName ?? null,
@@ -991,6 +1048,7 @@ export class GetRentalFileHandler {
           verifiedAt: null,
           verifiedBy: null,
           verifiedById: null,
+          verifiedByEmail: null,
           verifiedByName: null,
           identityMode: rental.notaryEvaluation?.identityMode ?? null,
           verifierName: null,
@@ -1007,14 +1065,18 @@ export class GetRentalFileHandler {
       companyId: query.companyId,
       branchId: query.branchId,
       createdBy: createdById,
+      createdByEmail,
       createdByName,
       verifiedAt,
       verifiedById,
+      verifiedByEmail,
       verifiedByName,
       reniecVerifiedById,
+      reniecVerifiedByEmail,
       reniecVerifiedByName,
       alcoholTestedAt,
       alcoholTestedById,
+      alcoholTestedByEmail,
       alcoholTestedByName,
       notaryBiometricStatus,
       rentPayment: rentPaymentSummary,
@@ -1098,8 +1160,9 @@ export class GetRentalFileHandler {
             notaryBiometricStatus === 'CONFORME' || notaryBiometricStatus === 'NO_CONFORME'
               ? iso(rental.notaryEvaluation?.evaluatedAt)
               : null,
-          verifiedBy: biometricVerifiedByName ?? biometricVerifiedById,
+          verifiedBy: biometricVerifiedByName,
           verifiedById: biometricVerifiedById,
+          verifiedByEmail: biometricVerifiedByEmail,
           verifiedByName: biometricVerifiedByName,
           transactionId: null,
           documentUrl: signedBiometricSheetUrl,
@@ -1108,8 +1171,9 @@ export class GetRentalFileHandler {
           performed: rental.alcoholTestResult !== null,
           result: rental.alcoholTestResult,
           testedAt: alcoholTestedAt,
-          testedBy: alcoholTestedByName ?? alcoholTestedById,
+          testedBy: alcoholTestedByName,
           testedById: alcoholTestedById,
+          testedByEmail: alcoholTestedByEmail,
           testedByName: alcoholTestedByName,
           photoUrl: signedAlcoholPhotoUrl,
           videoUrl: signedAlcoholVideoUrl,
@@ -1181,6 +1245,7 @@ export class GetRentalFileHandler {
         inspectedAt: iso(lastChecklistUpload ?? deliveryRecords[0]?.performedAt ?? (delivered ? startAt : null)),
         inspectedBy: deliveryInspectorName,
         inspectedById: deliveryInspectorId,
+        inspectedByEmail: deliveryInspectorEmail,
         inspectedByName: deliveryInspectorName,
         formatCode: shortFormatCode(deliveryRecords[0]?.formatType),
         odometerKm: firstNumber(deliveryRncRecords, 'odometerKm') ?? firstNumber(deliveryRecords, 'odometerKm'),
@@ -1202,6 +1267,7 @@ export class GetRentalFileHandler {
         inspectedAt: iso(ret?.inspectedAt),
         inspectedBy: ret && (ret.inspectedAt !== null || returnChecklist.length > 0 || returnRecords.length > 0) ? returnInspectorName : null,
         inspectedById: ret && (ret.inspectedAt !== null || returnChecklist.length > 0 || returnRecords.length > 0) ? returnInspectorId : null,
+        inspectedByEmail: ret && (ret.inspectedAt !== null || returnChecklist.length > 0 || returnRecords.length > 0) ? returnInspectorEmail : null,
         inspectedByName: ret && (ret.inspectedAt !== null || returnChecklist.length > 0 || returnRecords.length > 0) ? returnInspectorName : null,
         formatCode: shortFormatCode(returnRecords[0]?.formatType),
         // 2026-12-04 (O-31): única fuente de verdad para combustible y odómetro en devolución = RNC (Formato 06),
@@ -1234,6 +1300,7 @@ export class GetRentalFileHandler {
             closedAt: iso(ret.closedAt),
             closedBy: closedByName ?? (closedById && !looksLikeRawUid(closedById) ? closedById : null),
             closedById,
+            closedByEmail,
             closedByName,
             damagesTotal: roundMoney(ret.damages.reduce((acc, d) => acc + Number(d.estimatedAmount ?? 0), 0)),
             latenessFee: lateFee,

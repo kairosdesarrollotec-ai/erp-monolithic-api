@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -13,6 +14,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { AuthenticatedRequest, FirebaseAuthGuard } from '../../../users/infrastructure/auth/firebase-auth.guard';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
 import { RequestLeaveCommand } from '../../application/commands/request-leave.command';
 import { RequestLeaveHandler } from '../../application/commands/request-leave.handler';
@@ -48,6 +50,7 @@ export class LeavesController {
     private readonly requestEvidenceUpload: RequestLeaveEvidenceUploadSessionHandler,
     private readonly recordEvidence: RecordLeaveEvidenceHandler,
     private readonly listEvidence: ListLeaveEvidenceHandler,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   @Post('employees/:id/leaves')
@@ -78,7 +81,12 @@ export class LeavesController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<LeaveRequestResponse[]> {
     const result = await this.getEmployeeLeaves.execute(new GetEmployeeLeavesQuery(req.firebaseUid!, id));
-    return result.items.map((l) => toLeaveRequestResponse(l, result.employeeName));
+    const actorUids = result.items.map((l) => l.authorizedById);
+    const actorsMap =
+      this.actorNameResolver && actorUids.some(Boolean)
+        ? await this.actorNameResolver.resolveActors(actorUids)
+        : undefined;
+    return result.items.map((l) => toLeaveRequestResponse(l, result.employeeName, actorsMap));
   }
 
   /** ADP-04: paso 1 de la evidencia adjunta — URL firmada de subida (mismo patrón que Devoluciones/Alquileres). */
@@ -129,6 +137,10 @@ export class LeavesController {
     const resolved = await this.resolveLeave.execute(
       new ResolveLeaveCommand(req.firebaseUid!, id, dto.status, dto.resolutionNotes),
     );
-    return toLeaveRequestResponse(resolved);
+    const actorsMap =
+      this.actorNameResolver && resolved.authorizedById
+        ? await this.actorNameResolver.resolveActors([resolved.authorizedById])
+        : undefined;
+    return toLeaveRequestResponse(resolved, undefined, actorsMap);
   }
 }

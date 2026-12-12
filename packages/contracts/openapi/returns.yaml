@@ -1724,6 +1724,8 @@ components:
         sent: { type: boolean }
         sentAt: { type: string, format: date-time, nullable: true }
         sentBy: { type: string, nullable: true }
+        sentByEmail: { type: string, nullable: true }
+        sentByName: { type: string, nullable: true }
         channel: { type: string, nullable: true }
         observations: { type: string, nullable: true }
         pending: { type: boolean, description: True si el vehículo fue entregado por un tercero y aún no se formaliza la notificación al titular }
@@ -1884,6 +1886,7 @@ components:
         - scheduledAt
         - createdAt
         - createdBy
+        - createdByEmail
         - createdByName
         - updatedAt
         - updatedBy
@@ -2059,6 +2062,7 @@ components:
         notes: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
+        createdByEmail: { type: [string, 'null'] }
         createdByName: { type: [string, 'null'] }
         registradoPor:
           type: object
@@ -2066,6 +2070,7 @@ components:
           description: 'H-N21: solo incluido cuando el actor cuenta con AUDIT.VIEW_ACTORS.'
           properties:
             id: { type: string }
+            correo: { type: [string, 'null'] }
             nombre: { type: string }
         registradoEn: { type: string, format: date-time, nullable: true }
         updatedAt: { type: string, format: date-time }

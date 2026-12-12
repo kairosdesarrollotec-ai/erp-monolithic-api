@@ -17,6 +17,8 @@ export interface RentalFileRequirementResponse {
   documentUrl: string | null;
   verifiedAt: string | null;
   verifiedBy: string | null;
+  verifiedByEmail?: string | null;
+  verifiedByName?: string | null;
 }
 
 export interface RentalFileOtherEvidenceItemResponse {
@@ -33,6 +35,7 @@ export interface RentalFileInspectionResponse {
   inspectedAt: string | null;
   inspectedBy: string | null;
   inspectedById?: string | null;
+  inspectedByEmail?: string | null;
   inspectedByName?: string | null;
   formatCode: string | null;
   odometerKm: number | null;
@@ -79,14 +82,18 @@ export interface RentalFileResponse {
   companyId: string;
   branchId: string;
   createdBy: string | null;
+  createdByEmail?: string | null;
   createdByName: string | null;
   verifiedAt: string | null;
   verifiedById: string | null;
+  verifiedByEmail?: string | null;
   verifiedByName: string | null;
   reniecVerifiedById: string | null;
+  reniecVerifiedByEmail?: string | null;
   reniecVerifiedByName: string | null;
   alcoholTestedAt: string | null;
   alcoholTestedById: string | null;
+  alcoholTestedByEmail?: string | null;
   alcoholTestedByName: string | null;
   notaryBiometricStatus: NotaryBiometricStatus;
   rentPayment: RentalFileRentPaymentResponse | null;
@@ -157,6 +164,7 @@ export interface RentalFileResponse {
       verifiedAt?: string | null;
       verifiedBy?: string | null;
       verifiedById?: string | null;
+      verifiedByEmail?: string | null;
       verifiedByName?: string | null;
       identityMode?: string | null;
       verifierName?: string | null;
@@ -175,6 +183,7 @@ export interface RentalFileResponse {
       verifiedAt: string | null;
       verifiedBy: string | null;
       verifiedById?: string | null;
+      verifiedByEmail?: string | null;
       verifiedByName?: string | null;
       transactionId: string | null;
       documentUrl?: string | null;
@@ -185,6 +194,7 @@ export interface RentalFileResponse {
       testedAt: string | null;
       testedBy: string | null;
       testedById?: string | null;
+      testedByEmail?: string | null;
       testedByName?: string | null;
       photoUrl: string | null;
       videoUrl?: string | null;
@@ -258,6 +268,7 @@ export interface RentalFileResponse {
     closedAt: string | null;
     closedBy: string | null;
     closedById?: string | null;
+    closedByEmail?: string | null;
     closedByName?: string | null;
     damagesTotal: number | null;
     latenessFee: number | null;
@@ -301,6 +312,7 @@ export interface RentalFileResponse {
     verifiedAt?: string | null;
     verifiedBy?: string | null;
     verifiedById?: string | null;
+    verifiedByEmail?: string | null;
     verifiedByName?: string | null;
     identityMode?: string | null;
     verifierName?: string | null;

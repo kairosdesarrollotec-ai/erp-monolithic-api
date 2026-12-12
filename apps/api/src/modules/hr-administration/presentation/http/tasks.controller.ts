@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -17,6 +18,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthenticatedRequest, FirebaseAuthGuard } from '../../../users/infrastructure/auth/firebase-auth.guard';
+import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { parseVersionIfMatch } from '../../../../common/http/etag';
 import { IdempotencyInterceptor } from '../../../../common/http/idempotency.interceptor';
 import { CreateTaskHandler } from '../../application/commands/create-task.handler';
@@ -47,7 +49,18 @@ export class TasksController {
     private readonly deleteTask: DeleteTaskHandler,
     private readonly listTasks: ListTasksHandler,
     private readonly getTask: GetTaskHandler,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
+
+  private async resolveTaskActors(
+    tasks: ReadonlyArray<{ createdBy: string; steps: ReadonlyArray<{ doneBy: string | null }> }>,
+    companyId: string,
+  ) {
+    if (!this.actorNameResolver) return undefined;
+    const uids = tasks.flatMap((t) => [t.createdBy, ...t.steps.map((s) => s.doneBy)]);
+    if (!uids.some(Boolean)) return undefined;
+    return this.actorNameResolver.resolveActors(uids, companyId);
+  }
 
   @Post('employees/:id/tasks')
   @HttpCode(201)
@@ -70,7 +83,8 @@ export class TasksController {
       ),
     );
     res.setHeader('ETag', `"${created.version}"`);
-    return toTaskResponse(created);
+    const actorsMap = await this.resolveTaskActors([created], dto.companyId);
+    return toTaskResponse(created, actorsMap);
   }
 
   @Get('employees/:id/tasks')
@@ -90,7 +104,8 @@ export class TasksController {
         isOverdue,
       ),
     );
-    return tasks.map(toTaskResponse);
+    const actorsMap = await this.resolveTaskActors(tasks, query.companyId);
+    return tasks.map((task) => toTaskResponse(task, actorsMap));
   }
 
   @Get('tasks')
@@ -109,7 +124,8 @@ export class TasksController {
         isOverdue,
       ),
     );
-    return tasks.map(toTaskResponse);
+    const actorsMap = await this.resolveTaskActors(tasks, query.companyId);
+    return tasks.map((task) => toTaskResponse(task, actorsMap));
   }
 
   @Get('tasks/:id')
@@ -124,7 +140,8 @@ export class TasksController {
       new GetTaskQuery(id, req.firebaseUid!, companyId, branchId),
     );
     res.setHeader('ETag', `"${task.version}"`);
-    return toTaskResponse(task);
+    const actorsMap = await this.resolveTaskActors([task], companyId);
+    return toTaskResponse(task, actorsMap);
   }
 
   @Post('tasks/:id/steps/:stepId/commands/complete')
@@ -151,7 +168,8 @@ export class TasksController {
       ),
     );
     res?.setHeader('ETag', `"${updated.version}"`);
-    return toTaskResponse(updated);
+    const actorsMap = await this.resolveTaskActors([updated], dto.companyId);
+    return toTaskResponse(updated, actorsMap);
   }
 
   @Patch('tasks/:id')
@@ -179,7 +197,8 @@ export class TasksController {
       ),
     );
     res.setHeader('ETag', `"${updated.version}"`);
-    return toTaskResponse(updated);
+    const actorsMap = await this.resolveTaskActors([updated], dto.companyId);
+    return toTaskResponse(updated, actorsMap);
   }
 
   @Delete('tasks/:id')

@@ -248,9 +248,10 @@ export interface ReturnResponse {
   notes: string | null;
   createdAt: string;
   createdBy: string;
+  createdByEmail?: string | null;
   createdByName?: string | null;
   /** H-N21 (10-dic-2026): solo incluido con permiso AUDIT.VIEW_ACTORS (Gerencia / Admin). */
-  registradoPor?: { id: string; nombre: string } | null;
+  registradoPor?: { id: string; correo?: string | null; nombre: string } | null;
   registradoEn?: string | null;
   updatedAt: string;
   updatedBy: string;
@@ -305,6 +306,8 @@ export interface HolderNotificationResponse {
   sent: boolean;
   sentAt: string | null;
   sentBy: string | null;
+  sentByEmail?: string | null;
+  sentByName?: string | null;
   channel: string | null;
   observations: string | null;
   pending: boolean;

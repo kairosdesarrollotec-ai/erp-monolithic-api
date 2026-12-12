@@ -1,5 +1,10 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
+import {
+  resolveActorFields,
+  type ResolvedActor,
+  UserActorNameResolverService,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
 import type { VehicleOperationalRecordResult } from '../commands/record-vehicle-operational-format.handler';
@@ -28,6 +33,7 @@ export class ListVehicleOperationalRecordsHandler {
     private readonly access: FleetAccessService,
     private readonly prisma: PrismaService,
     @Optional() private readonly photoStorage?: VehiclePhotoStoragePort,
+    @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
   ) {}
 
   async execute(query: ListVehicleOperationalRecordsQuery): Promise<ListVehicleOperationalRecordsResult> {
@@ -72,6 +78,14 @@ export class ListVehicleOperationalRecordsHandler {
       this.prisma.vehicleOperationalRecord.count({ where }),
     ]);
 
+    const actorUids = items
+      .flatMap((r) => [r.subsanatedBy, r.performedBy])
+      .filter((u): u is string => Boolean(u));
+    const actorsMap: Map<string, ResolvedActor> | undefined =
+      this.actorNameResolver && actorUids.length > 0
+        ? await this.actorNameResolver.resolveActors(actorUids, scope.operatingCompanyId)
+        : undefined;
+
     const mappedItems: VehicleOperationalRecordResult[] = await Promise.all(
       items.map(async (r) => {
         const data = (r.data ?? {}) as Record<string, unknown>;
@@ -80,6 +94,16 @@ export class ListVehicleOperationalRecordsHandler {
         if (rawUrl && typeof rawUrl === 'string' && rawUrl.trim()) {
           documentUrl = this.photoStorage ? await this.photoStorage.generateSignedReadUrl(rawUrl) : rawUrl;
         }
+        const subsanatedActor = resolveActorFields({
+          uid: r.subsanatedBy,
+          actorsMap,
+          fallbackName: r.subsanatedByName,
+        });
+        const performedActor = resolveActorFields({
+          uid: r.performedBy,
+          actorsMap,
+          fallbackName: r.performedBy,
+        });
 
         return {
           id: r.id,
@@ -99,9 +123,12 @@ export class ListVehicleOperationalRecordsHandler {
           sourceZone: r.sourceZone,
           subsanacionAction: r.subsanacionAction,
           subsanatedBy: r.subsanatedBy,
-          subsanatedByName: r.subsanatedByName,
+          subsanatedByEmail: subsanatedActor.correo,
+          subsanatedByName: subsanatedActor.nombre,
           subsanatedAt: r.subsanatedAt,
           performedBy: r.performedBy,
+          performedByEmail: performedActor.correo,
+          performedByName: performedActor.nombre,
           performedAt: r.performedAt,
           createdAt: r.createdAt,
           documentUrl,

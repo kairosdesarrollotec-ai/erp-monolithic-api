@@ -9,7 +9,12 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { UserActorNameResolverService } from '../../../audit/application/services/user-actor-name-resolver.service';
+import {
+  resolveActorFields,
+  type ResolvedActor,
+  UNKNOWN_ACTOR_LABEL,
+  UserActorNameResolverService,
+} from '../../../audit/application/services/user-actor-name-resolver.service';
 import { PaymentAccessService } from '../services/payment-access.service';
 import { formatPendingChargeConcept, roundMoney2 } from '../../domain/pending-charge-rules';
 import type { PendingChargeItem } from '../queries/list-pending-charges.handler';
@@ -64,9 +69,12 @@ export class CollectPendingChargeHandler {
         })
       : false;
 
-    const actorName = this.nameResolver
-      ? await this.nameResolver.resolveName(command.firebaseUid, scope.companyId)
+    const resolvedCollector = this.nameResolver
+      ? typeof this.nameResolver.resolveActor === 'function'
+        ? await this.nameResolver.resolveActor(command.firebaseUid, scope.companyId)
+        : { correo: null, nombre: (await this.nameResolver.resolveName(command.firebaseUid, scope.companyId)) ?? UNKNOWN_ACTOR_LABEL }
       : null;
+    const actorName = resolvedCollector?.nombre ?? null;
 
     return this.prisma.$transaction(async (tx) => {
       if (typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
@@ -114,7 +122,8 @@ export class CollectPendingChargeHandler {
                 select: { objectUrl: true },
               })
             : null;
-          return this.toResponseItem(existing, doc?.objectUrl ?? null, canViewActors);
+          const actorsMap = await this.resolveChargeActors(existing, scope.companyId, canViewActors, resolvedCollector, command.firebaseUid);
+          return this.toResponseItem(existing, doc?.objectUrl ?? null, canViewActors, actorsMap);
         }
 
         throw new ConflictException({
@@ -203,8 +212,40 @@ export class CollectPendingChargeHandler {
         );
       }
 
-      return this.toResponseItem(updated, voucherDoc.objectUrl, canViewActors);
+      const actorsMap = await this.resolveChargeActors(updated, scope.companyId, canViewActors, resolvedCollector, command.firebaseUid);
+      return this.toResponseItem(updated, voucherDoc.objectUrl, canViewActors, actorsMap);
     });
+  }
+
+  private async resolveChargeActors(
+    row: { createdBy: string; paidBy: string | null },
+    companyId: string,
+    canViewActors: boolean,
+    resolvedCollector: ResolvedActor | null,
+    collectorUid: string,
+  ): Promise<Map<string, ResolvedActor>> {
+    const actorsMap = new Map<string, ResolvedActor>();
+    if (!canViewActors) return actorsMap;
+    if (resolvedCollector) {
+      actorsMap.set(collectorUid, resolvedCollector);
+    }
+    const uidsToResolve = [row.createdBy, row.paidBy].filter(
+      (u): u is string => Boolean(u && !actorsMap.has(u)),
+    );
+    if (this.nameResolver && uidsToResolve.length > 0) {
+      const fetched =
+        typeof this.nameResolver.resolveActors === 'function'
+          ? await this.nameResolver.resolveActors(uidsToResolve, companyId)
+          : new Map(
+              Array.from((await this.nameResolver.resolveNames(uidsToResolve, companyId)).entries()).map(
+                ([uid, nombre]) => [uid, { correo: nombre.includes('@') ? nombre : null, nombre }],
+              ),
+            );
+      for (const [uid, actor] of fetched.entries()) {
+        actorsMap.set(uid, actor);
+      }
+    }
+    return actorsMap;
   }
 
   private toResponseItem(
@@ -233,10 +274,17 @@ export class CollectPendingChargeHandler {
     },
     voucherUrl: string | null,
     canViewActors: boolean,
+    actorsMap?: ReadonlyMap<string, ResolvedActor>,
   ): PendingChargeItem {
     const monto = roundMoney2(Number(row.amount));
     const montoPagado = roundMoney2(Number(row.paidAmount ?? 0));
     const saldoPendiente = roundMoney2(Math.max(0, monto - montoPagado));
+    const createdActor = canViewActors
+      ? resolveActorFields({ uid: row.createdBy, actorsMap })
+      : null;
+    const paidActor = canViewActors
+      ? resolveActorFields({ uid: row.paidBy, actorsMap, fallbackName: row.paidByName })
+      : null;
     return {
       id: row.id,
       returnId: row.returnId,
@@ -261,12 +309,24 @@ export class CollectPendingChargeHandler {
       paidAt: row.paidAt ? row.paidAt.toISOString() : null,
       ...(canViewActors
         ? {
-            registradoPor: row.createdBy ? { id: row.createdBy, nombre: row.createdBy } : null,
+            registradoPor: row.createdBy
+              ? {
+                  id: row.createdBy,
+                  correo: createdActor?.correo ?? null,
+                  nombre: createdActor?.nombre ?? UNKNOWN_ACTOR_LABEL,
+                }
+              : null,
             registradoEn: row.createdAt.toISOString(),
             cobradoPor: row.paidBy
-              ? { id: row.paidBy, nombre: row.paidByName?.trim() || row.paidBy }
+              ? {
+                  id: row.paidBy,
+                  correo: paidActor?.correo ?? null,
+                  nombre: paidActor?.nombre ?? UNKNOWN_ACTOR_LABEL,
+                }
               : null,
             cobradoEn: row.paidAt ? row.paidAt.toISOString() : null,
+            paidByEmail: paidActor?.correo ?? null,
+            paidByName: paidActor?.nombre ?? null,
           }
         : {}),
     };
