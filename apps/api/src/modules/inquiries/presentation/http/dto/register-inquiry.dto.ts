@@ -12,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { INQUIRY_CHANNELS, InquiryChannel } from '../../../domain/inquiry-channel';
 
 const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -41,8 +42,8 @@ export class RegisterInquiryDto {
   @IsUUID() branchId!: string;
 
   /** DAT-CON-004 */
-  @IsIn(['WHATSAPP', 'LLAMADA', 'PRESENCIAL', 'WEB', 'REDES'])
-  channel!: 'WHATSAPP' | 'LLAMADA' | 'PRESENCIAL' | 'WEB' | 'REDES';
+  @IsIn(INQUIRY_CHANNELS)
+  channel!: InquiryChannel;
 
   /** Cliente formal existente. Mutuamente exclusivo con `prospect`. */
   @IsOptional() @IsUUID() customerId?: string;

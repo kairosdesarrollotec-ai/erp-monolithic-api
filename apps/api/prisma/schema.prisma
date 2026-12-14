@@ -621,6 +621,10 @@ enum InquiryChannel {
   PRESENCIAL
   WEB
   REDES
+  OFICINA
+  TIKTOK
+  INSTAGRAM
+  FACEBOOK
 }
 
 /// TDD-CON-001.md seccion 8 - 4 estados del modelo fisico (seccion 9):

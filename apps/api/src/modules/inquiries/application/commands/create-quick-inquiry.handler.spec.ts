@@ -177,4 +177,47 @@ describe('CreateQuickInquiryHandler (Fase 2 Ítem F)', () => {
       handler.execute(new CreateQuickInquiryCommand(UID, COMPANY, BRANCH, 'WHATSAPP', '999888777', '   ')),
     ).rejects.toThrow(BadRequestException);
   });
+  it.each(['OFICINA', 'TIKTOK', 'INSTAGRAM', 'FACEBOOK'] as const)(
+    'acepta el canal nuevo %s en el registro rápido',
+    async (channel) => {
+      const inquiries = {
+        findCustomerByPhone: jest.fn().mockResolvedValue(null),
+        createQuick: jest.fn().mockResolvedValue({
+          id: 'inq-quick-canal',
+          organizationId: ORG,
+          operatingCompanyId: COMPANY,
+          branchId: BRANCH,
+          customerId: null,
+          channel,
+          status: 'SOLO_PRECIO',
+          contactName: null,
+          contactPhone: '+51999888777',
+          inquiryDetails: 'Preguntó precio',
+          createdAt: NOW,
+        }),
+      } as any;
+      const handler = new CreateQuickInquiryHandler(inquiries, workContext, matrixAuth, clock);
+
+      await handler.execute(
+        new CreateQuickInquiryCommand(UID, COMPANY, BRANCH, channel, '999888777', 'Preguntó precio'),
+      );
+
+      expect(inquiries.createQuick).toHaveBeenCalledWith(expect.objectContaining({ channel }));
+    },
+  );
+
+  it.each(['WEB', 'REDES', 'PRESENCIAL', 'CORREO'])(
+    'rechaza el canal %s en el registro rápido',
+    async (channel) => {
+      const inquiries = { findCustomerByPhone: jest.fn(), createQuick: jest.fn() } as any;
+      const handler = new CreateQuickInquiryHandler(inquiries, workContext, matrixAuth, clock);
+
+      await expect(
+        handler.execute(
+          new CreateQuickInquiryCommand(UID, COMPANY, BRANCH, channel as any, '999888777', 'Detalle'),
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(inquiries.createQuick).not.toHaveBeenCalled();
+    },
+  );
 });

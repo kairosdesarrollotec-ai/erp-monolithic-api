@@ -1,4 +1,5 @@
 import { IsIn, IsISO8601, IsOptional, IsUUID, Matches } from 'class-validator';
+import { INQUIRY_CHANNELS, InquiryChannel } from '../../../domain/inquiry-channel';
 
 /**
  * Hallazgo MEDIO de revalidacion PR#7: `limit` se valida aqui como entero
@@ -24,8 +25,8 @@ export class ListInquiriesQueryDto {
   @IsOptional() createdBy?: string;
 
   @IsOptional()
-  @IsIn(['WHATSAPP', 'LLAMADA', 'PRESENCIAL', 'WEB', 'REDES'])
-  channel?: 'WHATSAPP' | 'LLAMADA' | 'PRESENCIAL' | 'WEB' | 'REDES';
+  @IsIn(INQUIRY_CHANNELS)
+  channel?: InquiryChannel;
 
   @IsOptional()
   @IsIn(['SOLO_PRECIO', 'REGISTRADA', 'COTIZADA', 'CONVERTIDA', 'CERRADA_SIN_CONVERSION', 'CANCELADA'])

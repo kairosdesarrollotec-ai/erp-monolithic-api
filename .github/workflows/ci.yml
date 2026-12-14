@@ -101,6 +101,15 @@ jobs:
       - name: Todas las migraciones sobre una base LIMPIA
         run: npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
 
+      - name: Todas las tablas de public con RLS habilitado (advisor de Supabase)
+        run: |
+          SIN_RLS=$(psql -d kairos_ci -X -v ON_ERROR_STOP=1 -tAc "select relname from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r','p') and not relrowsecurity order by 1")
+          if [ -n "$SIN_RLS" ]; then
+            echo "::error::Tablas sin RLS (agregar ENABLE ROW LEVEL SECURITY en su migracion):"
+            echo "$SIN_RLS"
+            exit 1
+          fi
+
       - name: Sin drift entre migraciones y schema.prisma
         run: |
           psql -d postgres -c "CREATE DATABASE kairos_ci_shadow"
