@@ -422,7 +422,7 @@ components:
       enum: [SOLO_PRECIO, REGISTRADA, COTIZADA, CONVERTIDA, CERRADA_SIN_CONVERSION, CANCELADA]
     InquiryChannel:
       type: string
-      enum: [WHATSAPP, LLAMADA, PRESENCIAL, WEB, REDES]
+      enum: [WHATSAPP, LLAMADA, PRESENCIAL, WEB, REDES, OFICINA, TIKTOK, INSTAGRAM, FACEBOOK]
     InquiryNationality:
       type: string
       description: DAT-CON-002

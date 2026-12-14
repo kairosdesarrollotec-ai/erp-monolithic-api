@@ -11,7 +11,7 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { InquiryChannel } from '../../../domain/inquiry-channel';
+import { INQUIRY_CHANNELS, InquiryChannel } from '../../../domain/inquiry-channel';
 
 const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -20,7 +20,7 @@ export class UpdateInquiryDto {
   @IsUUID() branchId!: string;
 
   @IsOptional()
-  @IsIn(['WHATSAPP', 'LLAMADA', 'PRESENCIAL', 'WEB', 'REDES'])
+  @IsIn(INQUIRY_CHANNELS)
   channel?: InquiryChannel;
 
   @IsOptional()

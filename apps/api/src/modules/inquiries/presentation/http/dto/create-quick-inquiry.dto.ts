@@ -6,13 +6,14 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import { InquiryChannel, QUICK_INQUIRY_CHANNELS } from '../../../domain/inquiry-channel';
 
 export class CreateQuickInquiryDto {
   @IsUUID() companyId!: string;
   @IsUUID() branchId!: string;
 
-  @IsIn(['WHATSAPP', 'LLAMADA'])
-  channel!: 'WHATSAPP' | 'LLAMADA';
+  @IsIn(QUICK_INQUIRY_CHANNELS)
+  channel!: InquiryChannel;
 
   @IsString() @IsNotEmpty() @MaxLength(40)
   contactPhone!: string;
