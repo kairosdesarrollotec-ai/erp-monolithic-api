@@ -5,6 +5,7 @@ import { MatrixAuthorizationService } from '../../../authorization/matrix-author
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { InquiryCustomerRedError } from '../../domain/inquiry-errors';
 import { normalizePeruvianPhone } from '../../domain/phone-normalization';
+import { QUICK_INQUIRY_CHANNELS } from '../../domain/inquiry-channel';
 import { CreateQuickInquiryCommand } from './create-quick-inquiry.command';
 
 /**
@@ -37,11 +38,10 @@ export class CreateQuickInquiryHandler {
       });
     }
 
-    const allowedChannels = ['WHATSAPP', 'LLAMADA'];
-    if (!allowedChannels.includes(command.channel)) {
+    if (!(QUICK_INQUIRY_CHANNELS as readonly string[]).includes(command.channel)) {
       throw new BadRequestException({
         code: 'INVALID_QUICK_INQUIRY_CHANNEL',
-        detail: 'El canal para registro rápido debe ser WHATSAPP o LLAMADA.',
+        detail: 'El canal para registro rápido debe ser WhatsApp, llamada, oficina, TikTok, Instagram o Facebook.',
       });
     }
 
