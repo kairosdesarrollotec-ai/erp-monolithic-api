@@ -116,6 +116,16 @@ export function assertFleetSubsanateOperationalObservation(role: WorkerRole | nu
   }
 }
 
+/** A3 (H2): corregir placa de un vehículo — exclusivo Gerencia, Administración y Platform Admin. */
+export function assertFleetCorrectPlate(role: WorkerRole | null): void {
+  if (role !== 'GERENCIA' && role !== 'ADMINISTRACION' && role !== 'PLATFORM_ADMIN') {
+    throw new ForbiddenException({
+      code: 'FLEET_CORRECT_PLATE_NOT_ALLOWED',
+      detail: `El rol "${role ?? 'sin clave de sistema'}" no tiene permiso para corregir la placa de un vehículo.`,
+    });
+  }
+}
+
 /**
  * Valida que el usuario tenga permiso para operar sobre una sede distinta a
  * la de su contexto de trabajo (IDOR por sede - Finding #2, PR#34).

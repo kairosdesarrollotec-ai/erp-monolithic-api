@@ -89,6 +89,7 @@ export const PERMISSION_ACTION_CATALOG: readonly PermissionActionDescriptor[] = 
   { module: 'FLEET', action: 'REGISTER_VEHICLE_OPERATIONAL_FORMAT', label: 'Flota: registrar fichas operativas (Formatos 01 al 09)' },
   { module: 'FLEET', action: 'VIEW_VEHICLE_OPERATIONAL_FORMAT', label: 'Flota: consultar fichas operativas y recordatorios' },
   { module: 'FLEET', action: 'SUBSANATE_OPERATIONAL_OBSERVATION', label: 'Flota: subsanar observación de Formato 05 (RIO)' },
+  { module: 'FLEET', action: 'CORRECT_PLATE', label: 'Flota: corregir placa de vehículo (Gerencia/Administración)' },
   // CUSTOMER (2 acciones — customer-role.policy.ts)
   { module: 'CUSTOMER', action: 'READ', label: 'Clientes: consultar' },
   { module: 'CUSTOMER', action: 'WRITE', label: 'Clientes: crear/editar' },

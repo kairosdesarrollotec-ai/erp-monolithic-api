@@ -23,6 +23,8 @@ import { CreateVehicleHandler } from '../../application/commands/create-vehicle.
 import { CreateVehicleCommand } from '../../application/commands/create-vehicle.command';
 import { UpdateVehicleStatusHandler } from '../../application/commands/update-vehicle-status.handler';
 import { UpdateVehicleHandler } from '../../application/commands/update-vehicle.handler';
+import { CorrectVehiclePlateHandler } from '../../application/commands/correct-vehicle-plate.handler';
+import { CorrectVehiclePlateDto } from './dto/correct-vehicle-plate.dto';
 import { UpdateVehicleStatusCommand } from '../../application/commands/update-vehicle-status.command';
 import { UpdateVehicleCommand } from '../../application/commands/update-vehicle.command';
 import { ListVehiclesHandler } from '../../application/queries/list-vehicles.handler';
@@ -72,6 +74,7 @@ export class FleetController {
     @Optional() private readonly registeredByAudit?: RegisteredByAuditService,
     @Optional() private readonly fleetAccess?: FleetAccessService,
     @Optional() private readonly reservationDepositPolicy?: ReservationDepositPolicyPort,
+    @Optional() private readonly correctVehiclePlateHandler?: CorrectVehiclePlateHandler,
   ) {}
 
   private async withSignedPhotoUrl(response: VehicleResponse): Promise<VehicleResponse> {
@@ -238,6 +241,27 @@ export class FleetController {
       ),
     );
 
+    return this.withSignedPhotoUrl(toVehicleResponse(vehicle));
+  }
+
+  @Patch('vehicles/:id/plate')
+  @UseInterceptors(IdempotencyInterceptor)
+  async correctPlate(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CorrectVehiclePlateDto,
+  ): Promise<VehicleResponse> {
+    if (!this.correctVehiclePlateHandler) {
+      throw new Error('CorrectVehiclePlateHandler no configurado.');
+    }
+    const vehicle = await this.correctVehiclePlateHandler.execute({
+      firebaseUid: req.firebaseUid!,
+      vehicleId: id,
+      companyId: dto.companyId,
+      branchId: dto.branchId,
+      plate: dto.plate,
+      reason: dto.reason,
+    });
     return this.withSignedPhotoUrl(toVehicleResponse(vehicle));
   }
 
