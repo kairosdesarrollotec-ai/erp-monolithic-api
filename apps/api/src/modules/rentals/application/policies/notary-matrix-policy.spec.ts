@@ -36,16 +36,26 @@ describe('evaluateNotaryMatrix', () => {
     expect(output.requiresResponsibilityDocument).toBe(true);
   });
 
-  it('cliente antiguo + biometrico verificado pero vehiculo NO de menor costo => DOUBLE_DEPOSIT (SC-ALQ-002.04)', () => {
-    const output = evaluateNotaryMatrix({
+  it('cliente antiguo + biometrico verificado pero vehiculo NO de menor costo => NOTARY_STANDARD dentro de horario y DOUBLE_DEPOSIT fuera de horario (Bloque F)', () => {
+    const withinHours = evaluateNotaryMatrix({
       vehicleModel: 'Nissan Versa',
       previousRentalsCount: 3,
       biometricVerified: true,
       thirdPathEligible: false,
+      notaryOpen: true,
     });
+    expect(withinHours.result).toBe('NOTARY_STANDARD');
+    expect(withinHours.requiresApproval).toBe(false);
 
-    expect(output.result).toBe('DOUBLE_DEPOSIT');
-    expect(output.requiresApproval).toBe(false);
+    const outsideHours = evaluateNotaryMatrix({
+      vehicleModel: 'Nissan Versa',
+      previousRentalsCount: 3,
+      biometricVerified: true,
+      thirdPathEligible: false,
+      notaryOpen: false,
+    });
+    expect(outsideHours.result).toBe('DOUBLE_DEPOSIT');
+    expect(outsideHours.requiresApproval).toBe(true);
   });
 
   it('cliente recurrente con riesgo ALTO no accede a tercer camino y requiere notaria MANDATORY', () => {
@@ -61,16 +71,26 @@ describe('evaluateNotaryMatrix', () => {
     expect(output.requiresApproval).toBe(false);
   });
 
-  it('cliente nuevo (<= 2 alquileres) requiere DOUBLE_DEPOSIT', () => {
-    const output = evaluateNotaryMatrix({
+  it('cliente nuevo (<= 2 alquileres) dentro de horario => NOTARY_STANDARD (ya no DOUBLE_DEPOSIT); fuera de horario => DOUBLE_DEPOSIT con Gerencia', () => {
+    const withinHours = evaluateNotaryMatrix({
       vehicleModel: 'Hyundai Accent',
       previousRentalsCount: 2,
       biometricVerified: true,
       thirdPathEligible: true,
+      notaryOpen: true,
     });
+    expect(withinHours.result).toBe('NOTARY_STANDARD');
+    expect(withinHours.requiresApproval).toBe(false);
 
-    expect(output.result).toBe('DOUBLE_DEPOSIT');
-    expect(output.requiresApproval).toBe(false);
+    const outsideHours = evaluateNotaryMatrix({
+      vehicleModel: 'Hyundai Accent',
+      previousRentalsCount: 2,
+      biometricVerified: true,
+      thirdPathEligible: true,
+      notaryOpen: false,
+    });
+    expect(outsideHours.result).toBe('DOUBLE_DEPOSIT');
+    expect(outsideHours.requiresApproval).toBe(true);
   });
 
   it('cliente antiguo sin biometrico verificado => MANUAL_REVIEW (revision manual de Gerencia)', () => {

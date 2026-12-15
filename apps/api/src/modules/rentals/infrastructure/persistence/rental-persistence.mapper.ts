@@ -65,6 +65,10 @@ export function toNotaryEvaluationRecord(row: {
   reniecVerifierName?: string | null;
   reniecResult?: string | null;
   backgroundCheckReviewed?: boolean | null;
+  requestedAttendanceAt?: Date | null;
+  scheduleReasonCode?: string | null;
+  notaryScheduleSnapshot?: string | null;
+  nextAvailableSlotAt?: Date | null;
 } | null): NotaryEvaluationRecord | null {
   if (!row) return null;
   return {
@@ -88,6 +92,10 @@ export function toNotaryEvaluationRecord(row: {
     reniecVerifierName: row.reniecVerifierName ?? null,
     reniecResult: (row.reniecResult as ReniecResult | null) ?? null,
     backgroundCheckReviewed: row.backgroundCheckReviewed ?? null,
+    requestedAttendanceAt: row.requestedAttendanceAt ?? null,
+    scheduleReasonCode: row.scheduleReasonCode ?? null,
+    notaryScheduleSnapshot: row.notaryScheduleSnapshot ?? null,
+    nextAvailableSlotAt: row.nextAvailableSlotAt ?? null,
   };
 }
 

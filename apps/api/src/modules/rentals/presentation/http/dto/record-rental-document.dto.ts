@@ -1,15 +1,7 @@
 import { IsIn, IsString, IsUUID } from 'class-validator';
-import { RentalDocumentType } from '../../../application/ports/rental-document-storage.port';
+import { RENTAL_DOCUMENT_TYPES, RentalDocumentType } from '../../../application/ports/rental-document-storage.port';
 
-const DOCUMENT_TYPES: RentalDocumentType[] = [
-  'LICENSE',
-  'ID_DOCUMENT',
-  'PROOF_OF_ADDRESS',
-  'BANK_STATEMENT',
-  'PAYMENT_VOUCHER',
-  'RESPONSIBILITY_DOCUMENT',
-  'OTHER',
-];
+const DOCUMENT_TYPES: RentalDocumentType[] = [...RENTAL_DOCUMENT_TYPES];
 
 export class RecordRentalDocumentDto {
   @IsUUID() companyId!: string;

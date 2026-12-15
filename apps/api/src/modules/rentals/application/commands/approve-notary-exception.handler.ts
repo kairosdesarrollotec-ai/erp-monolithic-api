@@ -66,7 +66,11 @@ export class ApproveNotaryExceptionHandler {
     if (!evaluation) {
       throw new NotaryEvaluationRequiredError();
     }
-    if (evaluation.result !== 'THIRD_PATH_ELIGIBLE' && evaluation.result !== 'MANUAL_REVIEW') {
+    if (
+      evaluation.result !== 'THIRD_PATH_ELIGIBLE' &&
+      evaluation.result !== 'MANUAL_REVIEW' &&
+      evaluation.result !== 'DOUBLE_DEPOSIT'
+    ) {
       throw new NotaryExceptionNotApplicableError(evaluation.result);
     }
 
@@ -114,6 +118,11 @@ export class ApproveNotaryExceptionHandler {
             approvedBy: command.firebaseUid,
             justification: command.justification.trim(),
             newStatus: 'CONTRACTING',
+            scheduleReasonCode: evaluation.scheduleReasonCode ?? undefined,
+            requestedAttendanceAt: evaluation.requestedAttendanceAt
+              ? evaluation.requestedAttendanceAt.toISOString()
+              : undefined,
+            notaryScheduleSnapshot: evaluation.notaryScheduleSnapshot ?? undefined,
           },
         },
         tx,

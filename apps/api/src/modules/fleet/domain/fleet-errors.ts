@@ -60,9 +60,10 @@ export class FuelMaxLinesRequiredError extends DomainUnprocessableError {
   readonly code = 'FUEL_MAX_LINES_REQUIRED';
 
   constructor(
-    message = `El máximo de líneas de combustible (fuelMaxLines) es obligatorio y debe ser un entero entre 1 y ${MAX_FUEL_LINES}.`,
+    message = `El máximo de líneas del medidor de combustible (fuelMaxLines) es obligatorio y debe ser un entero entre 1 y ${MAX_FUEL_LINES}.`,
+    meta?: { vehicleId?: string; plate?: string; missingField?: string },
   ) {
-    super(message, { retryable: false });
+    super(message, { retryable: false, ...(meta ?? {}) });
   }
 }
 

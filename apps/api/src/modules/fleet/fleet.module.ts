@@ -3,6 +3,7 @@ import { FleetController } from './presentation/http/fleet.controller';
 import { CreateVehicleHandler } from './application/commands/create-vehicle.handler';
 import { UpdateVehicleStatusHandler } from './application/commands/update-vehicle-status.handler';
 import { UpdateVehicleHandler } from './application/commands/update-vehicle.handler';
+import { CorrectVehiclePlateHandler } from './application/commands/correct-vehicle-plate.handler';
 import { ListVehiclesHandler } from './application/queries/list-vehicles.handler';
 import { GetVehicleHandler } from './application/queries/get-vehicle.handler';
 import { RequestPhotoUploadSessionHandler } from './application/commands/request-photo-upload-session.handler';
@@ -34,6 +35,7 @@ import { VehicleOperationalAvailabilityService } from './application/services/ve
     CreateVehicleHandler,
     UpdateVehicleStatusHandler,
     UpdateVehicleHandler,
+    CorrectVehiclePlateHandler,
     ListVehiclesHandler,
     GetVehicleHandler,
     RequestPhotoUploadSessionHandler,

@@ -102,6 +102,7 @@ export class RegisterInquiryHandler {
       channel: command.channel,
       touristUse: command.touristUse,
       destination: command.snapshot.destination,
+      ...(command.snapshot.destinationId !== undefined ? { destinationId: command.snapshot.destinationId } : {}),
       estimatedDays: command.snapshot.estimatedDays,
       travelStartDate: command.snapshot.travelStartDate,
       partySize: command.snapshot.partySize,

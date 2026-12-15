@@ -187,6 +187,16 @@ export interface RentalFileResponse {
       verifiedByName?: string | null;
       transactionId: string | null;
       documentUrl?: string | null;
+      /** Bloque F3: traza de evaluación notarial y autorización de excepción en el expediente. */
+      result?: string | null;
+      approvedById?: string | null;
+      approvedByEmail?: string | null;
+      approvedByName?: string | null;
+      justification?: string | null;
+      requestedAttendanceAt?: string | null;
+      scheduleReasonCode?: string | null;
+      notaryScheduleSnapshot?: string | null;
+      nextAvailableSlotAt?: string | null;
     };
     alcoholTest: {
       performed: boolean;

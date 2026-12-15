@@ -1,16 +1,12 @@
 import { IsIn, IsInt, IsUUID, Min } from 'class-validator';
 import { Type } from 'class-transformer';
-import { RentalDocumentContentType, RentalDocumentType } from '../../../application/ports/rental-document-storage.port';
+import {
+  RENTAL_DOCUMENT_TYPES,
+  RentalDocumentContentType,
+  RentalDocumentType,
+} from '../../../application/ports/rental-document-storage.port';
 
-const DOCUMENT_TYPES: RentalDocumentType[] = [
-  'LICENSE',
-  'ID_DOCUMENT',
-  'PROOF_OF_ADDRESS',
-  'BANK_STATEMENT',
-  'PAYMENT_VOUCHER',
-  'RESPONSIBILITY_DOCUMENT',
-  'OTHER',
-];
+const DOCUMENT_TYPES: RentalDocumentType[] = [...RENTAL_DOCUMENT_TYPES];
 
 const CONTENT_TYPES: RentalDocumentContentType[] = [
   'image/jpeg',

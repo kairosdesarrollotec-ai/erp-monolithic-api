@@ -31,6 +31,7 @@ export function toInquirySummaryResponse(
     touristUse: record.touristUse,
     customerId: record.customerId,
     destination: record.destination,
+    ...(record.destinationId !== undefined ? { destinationId: record.destinationId } : {}),
     estimatedDays: record.estimatedDays,
     travelStartDate: toDateOnly(record.travelStartDate),
     partySize: record.partySize,

@@ -20,6 +20,7 @@ export interface ProspectInput {
  */
 export interface RegisterInquirySnapshot {
   destination: string;
+  destinationId?: string;
   estimatedDays: number;
   travelStartDate?: Date;
   partySize?: number;

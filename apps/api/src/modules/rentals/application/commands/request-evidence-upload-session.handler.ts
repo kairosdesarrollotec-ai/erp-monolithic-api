@@ -26,6 +26,7 @@ import {
   getMaxChecklistPhotos,
   getMaxChecklistVideos,
 } from '../../../../common/domain/checklist-evidence';
+import { formatFileTooLargeMessage, UPLOAD_RULES } from '../../../../common/domain/upload-rules';
 import { RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
 import { RequestEvidenceUploadSessionCommand } from './request-evidence-upload-session.command';
 
@@ -33,8 +34,8 @@ import { RequestEvidenceUploadSessionCommand } from './request-evidence-upload-s
 // (SDD-00 §16.5) para fotos; el limite de video es un supuesto propio de
 // esta tarea (no hay un BR que fije un tamano maximo de video) - ajustar
 // si BA/Arquitectura define uno distinto.
-export const MAX_EVIDENCE_PHOTO_BYTES = 12 * 1024 * 1024;
-export const MAX_EVIDENCE_VIDEO_BYTES = 200 * 1024 * 1024;
+export const MAX_EVIDENCE_PHOTO_BYTES = UPLOAD_RULES.RENTAL_EVIDENCE_PHOTO.maxBytes;
+export const MAX_EVIDENCE_VIDEO_BYTES = UPLOAD_RULES.RENTAL_EVIDENCE_VIDEO.maxBytes;
 
 @Injectable()
 export class RequestEvidenceUploadSessionHandler {
@@ -93,7 +94,7 @@ export class RequestEvidenceUploadSessionHandler {
     if (command.contentLength > maxBytes) {
       throw new PayloadTooLargeException({
         code: 'EVIDENCE_FILE_TOO_LARGE',
-        detail: `El archivo supera el tamaño máximo permitido de ${Math.round(maxBytes / (1024 * 1024))} MB (recibido: ${command.contentLength} bytes).`,
+        detail: formatFileTooLargeMessage(command.contentLength, maxBytes),
         maxBytes,
         receivedBytes: command.contentLength,
         retryable: false,

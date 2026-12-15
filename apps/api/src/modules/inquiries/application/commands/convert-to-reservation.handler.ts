@@ -181,7 +181,7 @@ export class ConvertToReservationHandler {
               id: command.id,
               ...scope,
               expectedVersion: command.expectedVersion,
-              interaction: { channel: current.channel, outcome: 'CONVERTIDA_A_RESERVA', note: `Reserva ${startAt.toISOString()}` },
+              interaction: { channel: current.channel, outcome: 'COTIZADA', note: `Reserva en borrador ${startAt.toISOString()}` },
             },
             ['COTIZADA'],
             tx,

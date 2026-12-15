@@ -56,6 +56,8 @@ export class RegisterInquiryDto {
 
   /** DAT-CON-003 */
   @IsString() @IsNotEmpty() @MaxLength(200) destination!: string;
+  /** #38: referencia opcional al catálogo de destinos de Ayacucho. */
+  @IsOptional() @IsUUID() destinationId?: string;
   @IsInt() @IsPositive() estimatedDays!: number;
 
   /** CON-02 "periodo/fecha" y "personas" (opcionales). Fechas YYYY-MM-DD. */

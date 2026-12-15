@@ -157,17 +157,17 @@ describe('ApproveNotaryExceptionHandler', () => {
     );
   });
 
-  it('sin evaluacion guardada -> 422 NOTARY_EVALUATION_REQUIRED; resultado que no admite excepcion (DOUBLE_DEPOSIT) -> 422 NOTARY_EXCEPTION_NOT_APPLICABLE', async () => {
+  it('sin evaluacion guardada -> 422 NOTARY_EVALUATION_REQUIRED; resultado que no admite excepcion (NOTARY_STANDARD) -> 422 NOTARY_EXCEPTION_NOT_APPLICABLE', async () => {
     const none = buildDeps('GERENCIA');
     none.rentals.findById.mockResolvedValue({ ...fakeRental, notaryEvaluation: null });
     const h1 = new ApproveNotaryExceptionHandler(none.rentals, none.workContext, none.matrixAuth, none.transactionManager, none.auditRepository, none.outboxRepository);
     await expect(h1.execute(new ApproveNotaryExceptionCommand('rent-400', 'uid-gerencia', 'comp-1', 'branch-1', 3, 'Justificacion suficiente aqui.'))).rejects.toBeInstanceOf(NotaryEvaluationRequiredError);
 
-    const dd = buildDeps('GERENCIA');
-    dd.rentals.findById.mockResolvedValue({ ...fakeRental, notaryEvaluation: { ...fakeRental.notaryEvaluation!, result: 'DOUBLE_DEPOSIT' } });
-    const h2 = new ApproveNotaryExceptionHandler(dd.rentals, dd.workContext, dd.matrixAuth, dd.transactionManager, dd.auditRepository, dd.outboxRepository);
+    const std = buildDeps('GERENCIA');
+    std.rentals.findById.mockResolvedValue({ ...fakeRental, notaryEvaluation: { ...fakeRental.notaryEvaluation!, result: 'NOTARY_STANDARD' } });
+    const h2 = new ApproveNotaryExceptionHandler(std.rentals, std.workContext, std.matrixAuth, std.transactionManager, std.auditRepository, std.outboxRepository);
     await expect(h2.execute(new ApproveNotaryExceptionCommand('rent-400', 'uid-gerencia', 'comp-1', 'branch-1', 3, 'Justificacion suficiente aqui.'))).rejects.toBeInstanceOf(NotaryExceptionNotApplicableError);
-    expect(dd.rentals.approveNotaryException).not.toHaveBeenCalled();
+    expect(std.rentals.approveNotaryException).not.toHaveBeenCalled();
   });
 
   it('rol sin permiso: MatrixAuthorizationService lanza error de autorizacion', async () => {

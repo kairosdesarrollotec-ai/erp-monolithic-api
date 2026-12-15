@@ -18,6 +18,7 @@ export interface InquirySummaryResponse {
   touristUse: boolean;
   customerId: string | null;
   destination: string | null;
+  destinationId?: string | null;
   estimatedDays: number | null;
   travelStartDate: string | null;
   partySize: number | null;

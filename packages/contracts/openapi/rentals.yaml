@@ -418,6 +418,48 @@ paths:
         '428':
           description: Falta header If-Match
 
+  /rentals/notary-schedule:
+    get:
+      operationId: getNotarySchedule
+      summary: Consultar horario de notaría vigente y evaluación para una fecha/hora (Bloque F2/F4)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: at, in: query, required: false, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Horario configurado de notaría y evaluación de disponibilidad
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notaryName, timezone, summary, windows, evaluation]
+                properties:
+                  notaryName: { type: string }
+                  timezone: { type: string }
+                  summary: { type: string }
+                  windows:
+                    type: array
+                    items:
+                      type: object
+                      required: [dayOfWeek, startTime, endTime]
+                      properties:
+                        dayOfWeek: { type: integer }
+                        startTime: { type: string }
+                        endTime: { type: string }
+                  evaluation:
+                    type: object
+                    required: [evaluatedAt, isOpen, reasonCode, closedReason, holidayDescription, nextAvailableSlot, nextAvailableSlotLabel]
+                    properties:
+                      evaluatedAt: { type: string, format: date-time }
+                      isOpen: { type: boolean }
+                      reasonCode: { type: string, enum: [OPEN, HORARIO_NOTARIA_NO_COINCIDE] }
+                      closedReason: { type: string, nullable: true }
+                      holidayDescription: { type: string, nullable: true }
+                      nextAvailableSlot: { type: string, format: date-time, nullable: true }
+                      nextAvailableSlotLabel: { type: string, nullable: true }
+        '401':
+          description: Token de autenticación ausente o inválido
+
   /rentals/{id}/commands/evaluate-notary:
     post:
       operationId: evaluateNotary
@@ -459,6 +501,13 @@ paths:
                       requiredGuarantee:
                         nullable: true
                         allOf: [{ $ref: '#/components/schemas/RequiredGuarantee' }]
+                      requestedAttendanceAt: { type: string, format: date-time }
+                      notaryOpen: { type: boolean }
+                      notaryClosedReason: { type: string, nullable: true }
+                      notaryScheduleSnapshot: { type: string }
+                      nextAvailableSlotAt: { type: string, format: date-time, nullable: true }
+                      nextAvailableSlotLabel: { type: string, nullable: true }
+                      scheduleReasonCode: { type: string, nullable: true, enum: [HORARIO_NOTARIA_NO_COINCIDE] }
         '401':
           description: Token de autenticación ausente o inválido
         '403':
@@ -1393,6 +1442,7 @@ components:
       type: string
       enum:
         - MANDATORY
+        - NOTARY_STANDARD
         - DOUBLE_DEPOSIT
         - THIRD_PATH_ELIGIBLE
         - MANUAL_REVIEW
@@ -1488,6 +1538,7 @@ components:
           allOf: [{ $ref: '#/components/schemas/ReniecResult' }]
           description: 'Opcional. Resultado de la verificacion RENIEC sin notaria.'
         backgroundCheckReviewed: { type: boolean, description: 'Opcional. Indica si se revisaron antecedentes en verificacion sin notaria.' }
+        attendanceAt: { type: string, format: date-time, description: 'Bloque F3. Fecha y hora ISO-8601 en que el cliente asistiría a la notaría (por defecto ahora, evaluada en America/Lima).' }
 
     RequiredGuarantee:
       type: object
@@ -1885,6 +1936,10 @@ components:
         reniecVerifiedAt: { type: string, format: date-time, nullable: true }
         reniecExceptionReason: { type: string, nullable: true }
         reniecExceptionApprovedBy: { type: string, nullable: true }
+        requestedAttendanceAt: { type: string, format: date-time, nullable: true }
+        scheduleReasonCode: { type: string, nullable: true }
+        notaryScheduleSnapshot: { type: string, nullable: true }
+        nextAvailableSlotAt: { type: string, format: date-time, nullable: true }
         reniecVerifierName: { type: string, nullable: true }
         reniecResult:
           nullable: true

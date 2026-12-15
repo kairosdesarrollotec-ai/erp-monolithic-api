@@ -12,6 +12,7 @@ import {
   ReservationStateConflictError,
 } from '../../domain/reservation-errors';
 import { isRemoteReservation } from '../../domain/channel-mode';
+import { missingCustomerDocumentSlots } from '../../../../common/domain/customer-document-catalog';
 import { CustomerBlockedError } from '../../../rentals/domain/rental-errors';
 import { ConfirmReservationCommand } from './confirm-reservation.command';
 
@@ -84,7 +85,7 @@ export class ConfirmReservationHandler {
     if (customer?.status === 'ROJO') {
       throw new CustomerBlockedError('reserva');
     }
-    this.assertRequirementsComplete(existing.paymentValidatedAt, existing.documentsCompletedAt);
+    this.assertRequirementsComplete(existing, customer);
     this.assertRemoteRequirements(existing);
     await this.assertWithinVehicleGuarantee(existing);
 
@@ -97,7 +98,7 @@ export class ConfirmReservationHandler {
         if (current.status !== 'DRAFT') {
           throw new ReservationStateConflictError('confirmar', current.status);
         }
-        this.assertRequirementsComplete(current.paymentValidatedAt, current.documentsCompletedAt);
+        this.assertRequirementsComplete(current, customer);
         this.assertRemoteRequirements(current);
 
         const confirmed = await this.reservations.confirm(command.id, scope, command.expectedVersion, tx);
@@ -153,10 +154,27 @@ export class ConfirmReservationHandler {
     }
   }
 
-  private assertRequirementsComplete(paymentValidatedAt: Date | null, documentsCompletedAt: Date | null): void {
+  private assertRequirementsComplete(
+    reservation: ReservationRecord,
+    customer?: { nationality?: string | null; documentType?: string | null } | null,
+  ): void {
     const missing: string[] = [];
-    if (!paymentValidatedAt) missing.push('pago del monto de reserva vigente');
-    if (!documentsCompletedAt) missing.push('documentos/contrato');
+    if (!reservation.paymentValidatedAt) missing.push('pago del monto de reserva vigente');
+
+    if (!reservation.documentsCompletedAt) {
+      if (reservation.uploadedDocumentTypes !== undefined) {
+        const missingDocs = missingCustomerDocumentSlots(
+          customer?.nationality ?? reservation.customerNationality,
+          reservation.uploadedDocumentTypes,
+          customer?.documentType ?? reservation.customerDocumentType,
+        );
+        if (missingDocs.length > 0) {
+          missing.push(...missingDocs.map((slot) => slot.label));
+        }
+      } else {
+        missing.push('documentos/contrato');
+      }
+    }
     if (missing.length > 0) {
       throw new RequirementsIncompleteError(missing);
     }

@@ -3,8 +3,9 @@ import { checkReservationDocumentContent } from '../../domain/reservation-docume
 import { ReservationDocumentStoragePort, ReservationDocumentContentType, ReservationDocumentType } from '../ports/reservation-document-storage.port';
 import { ReservationRepositoryPort } from '../ports/reservation-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { formatFileTooLargeMessage, UPLOAD_RULES } from '../../../../common/domain/upload-rules';
 
-const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024; // 20 MB
+const MAX_DOCUMENT_BYTES = UPLOAD_RULES.CUSTOMER_DOCUMENT.maxBytes;
 
 export interface RequestReservationDocumentUploadSessionCommand {
   firebaseUid: string;
@@ -34,9 +35,7 @@ export class RequestReservationDocumentUploadSessionHandler {
     });
 
     if (command.contentLength > MAX_DOCUMENT_BYTES) {
-      throw new PayloadTooLargeException(
-        `El archivo supera el tamaño máximo permitido de 20 MB (recibido: ${command.contentLength} bytes).`,
-      );
+      throw new PayloadTooLargeException(formatFileTooLargeMessage(command.contentLength, MAX_DOCUMENT_BYTES));
     }
 
     const contentCheck = checkReservationDocumentContent(command.documentType, command.contentType);

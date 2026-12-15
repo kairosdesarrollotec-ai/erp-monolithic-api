@@ -302,7 +302,8 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       ),
     );
     expect(res.reservation.status).toBe('DRAFT');
-    expect(res.inquiry.status).toBe('CONVERTIDA');
+    // A2 (H10): con la reserva en borrador la consulta sigue COTIZADA hasta confirmar la reserva.
+    expect(res.inquiry.status).toBe('COTIZADA');
 
     // 1.2 Bloqueo por Formato 01 (FIVI) vencido
     const vehicleId2 = await createTestVehicle('VF');
@@ -368,7 +369,8 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       ),
     );
     expect(res2.reservation.status).toBe('DRAFT');
-    expect(res2.inquiry.status).toBe('CONVERTIDA');
+    // A2 (H10): con la reserva en borrador la consulta sigue COTIZADA hasta confirmar la reserva.
+    expect(res2.inquiry.status).toBe('COTIZADA');
   });
 
   it('2. Bloqueo en CreateRentalHandler (directo) con incidencia GRAVE e incidencia LEVE con aviso', async () => {

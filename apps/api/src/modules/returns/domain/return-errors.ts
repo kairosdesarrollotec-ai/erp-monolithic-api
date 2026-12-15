@@ -214,7 +214,7 @@ export class ReturnEvidenceVideoTooShortError extends DomainUnprocessableError {
 
   constructor(durationSeconds: number, minSeconds: number) {
     super(
-      `El video del checklist de devolución debe durar al menos ${minSeconds} segundos (5 minutos); se recibió ${durationSeconds} s.`,
+      `El video duró ${Math.floor(Math.max(0, durationSeconds) / 60)}:${String(Math.floor(Math.max(0, durationSeconds)) % 60).padStart(2, '0')}; el mínimo es ${Math.floor(minSeconds / 60)}:${String(minSeconds % 60).padStart(2, '0')} (${minSeconds} s).`,
       { durationSeconds, minSeconds },
     );
   }

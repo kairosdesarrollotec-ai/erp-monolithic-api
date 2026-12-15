@@ -250,6 +250,12 @@ export class GetRentalFileHandler {
             biometricVerified: true,
             biometricVerifiedBy: true,
             evaluatedAt: true,
+            approvedBy: true,
+            justification: true,
+            requestedAttendanceAt: true,
+            scheduleReasonCode: true,
+            notaryScheduleSnapshot: true,
+            nextAvailableSlotAt: true,
             reniecVerified: true,
             reniecVerifiedAt: true,
             reniecVerifiedBy: true,
@@ -285,7 +291,7 @@ export class GetRentalFileHandler {
             paymentOperationNumber: true,
             paymentValidatedAt: true,
             paymentVoucherDocumentId: true,
-            documents: { select: { id: true, objectUrl: true } },
+            documents: { select: { id: true, documentType: true, objectUrl: true } },
           },
         },
         incidents: {
@@ -494,6 +500,7 @@ export class GetRentalFileHandler {
       alcoholEvent?.createdAt ?? alcoholVideo?.uploadedAt ?? alcoholPhoto?.uploadedAt ?? null,
     );
     const biometricVerifiedById = rental.notaryEvaluation?.biometricVerifiedBy ?? null;
+    const notaryApprovedById = rental.notaryEvaluation?.approvedBy ?? null;
 
     const lastDeliveryChecklistUploader =
       [...checklistEvidence].reverse().find((e) => Boolean(e.uploadedBy))?.uploadedBy ?? null;
@@ -521,6 +528,7 @@ export class GetRentalFileHandler {
       reniecVerifiedById,
       alcoholTestedById,
       biometricVerifiedById,
+      notaryApprovedById,
       deliveryInspectorId,
       deliveryRecordActor,
       returnInspectorId,
@@ -682,6 +690,12 @@ export class GetRentalFileHandler {
     const urlByDocumentType = new Map<string, string>();
     for (const doc of rental.documents) {
       if (!urlByDocumentType.has(doc.documentType)) urlByDocumentType.set(doc.documentType, doc.objectUrl); // ya vienen del mas reciente
+    }
+    // Compatibilidad hacia atrás (A1): si el alquiler viene de una reserva anterior al copiado automático, reutilizar sus docs.
+    if (rental.reservation?.documents) {
+      for (const doc of rental.reservation.documents) {
+        if (!urlByDocumentType.has(doc.documentType)) urlByDocumentType.set(doc.documentType, doc.objectUrl);
+      }
     }
     const rawDepositVoucherUrl = deposit?.paymentVoucherDocumentId
       ? (rental.documents.find((d) => d.id === deposit.paymentVoucherDocumentId)?.objectUrl ?? null)
@@ -1166,6 +1180,15 @@ export class GetRentalFileHandler {
           verifiedByName: biometricVerifiedByName,
           transactionId: null,
           documentUrl: signedBiometricSheetUrl,
+          result: rental.notaryEvaluation?.result ?? null,
+          approvedById: notaryApprovedById,
+          approvedByEmail: notaryApprovedById ? (actorMap.get(notaryApprovedById)?.correo ?? null) : null,
+          approvedByName: notaryApprovedById ? (actorMap.get(notaryApprovedById)?.nombre ?? null) : null,
+          justification: rental.notaryEvaluation?.justification ?? null,
+          requestedAttendanceAt: iso(rental.notaryEvaluation?.requestedAttendanceAt),
+          scheduleReasonCode: rental.notaryEvaluation?.scheduleReasonCode ?? null,
+          notaryScheduleSnapshot: rental.notaryEvaluation?.notaryScheduleSnapshot ?? null,
+          nextAvailableSlotAt: iso(rental.notaryEvaluation?.nextAvailableSlotAt),
         },
         alcoholTest: {
           performed: rental.alcoholTestResult !== null,
