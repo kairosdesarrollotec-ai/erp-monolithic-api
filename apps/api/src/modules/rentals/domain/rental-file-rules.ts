@@ -292,12 +292,21 @@ export interface FileRequirement {
   documentUrl: string | null;
 }
 
-/** Tipo de archivo de `rental_documents` que respalda cada requisito. */
-const DOCUMENT_TYPE_BY_REQUIREMENT: Readonly<Record<string, string>> = {
-  IDENTITY_DOCUMENT: 'ID_DOCUMENT',
-  DRIVER_LICENSE: 'LICENSE',
-  ADDRESS_PROOF: 'PROOF_OF_ADDRESS',
+/** Tipos de archivo de `rental_documents` que respaldan cada requisito (soporta catálogo unificado + legados). */
+const DOCUMENT_TYPES_BY_REQUIREMENT: Readonly<Record<string, readonly string[]>> = {
+  IDENTITY_DOCUMENT: ['DNI_FRONT', 'DNI_BACK', 'PASSPORT', 'FOREIGNER_CARD', 'DRIVER_DNI_FRONT', 'DRIVER_DNI_BACK', 'ID_DOCUMENT'],
+  DRIVER_LICENSE: ['LICENSE_FRONT', 'LICENSE_BACK', 'DRIVER_LICENSE', 'LICENSE'],
+  ADDRESS_PROOF: ['UTILITY_BILL', 'LODGING_PROOF', 'PROOF_OF_ADDRESS'],
 };
+
+function findUrlForRequirement(code: string, urlByDocumentType: ReadonlyMap<string, string>): string | null {
+  const candidates = DOCUMENT_TYPES_BY_REQUIREMENT[code] ?? [];
+  for (const type of candidates) {
+    const url = urlByDocumentType.get(type);
+    if (url) return url;
+  }
+  return null;
+}
 
 /**
  * Requisitos segun la nacionalidad (BR-CON-004, `required-documents.ts`). Pasaporte y carne de extranjeria se muestran
@@ -331,7 +340,7 @@ export function buildRequirements(input: {
       out.push({ code, label, status: input.hasEntryDate ? 'PRESENT' : 'MISSING', documentUrl: null });
       continue;
     }
-    const url = input.urlByDocumentType.get(DOCUMENT_TYPE_BY_REQUIREMENT[code]) ?? null;
+    const url = findUrlForRequirement(code, input.urlByDocumentType);
     out.push({ code, label, status: url ? 'PRESENT' : 'MISSING', documentUrl: url });
   }
   return out;

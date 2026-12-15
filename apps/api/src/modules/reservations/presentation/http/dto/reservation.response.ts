@@ -65,7 +65,7 @@ export interface ReservationResponse {
   /** DAT-RES-001: ubicacion declarada del cliente al momento de la reserva (null en reservas creadas sin este dato). */
   customerLocation: CustomerLocation | null;
   version: number;
-  customer: { id: string; name: string };
+  customer: { id: string; name: string; nationality?: string | null; documentType?: string | null };
   vehicle: { id: string; plate: string; label: string };
   /** DEC-ALQ-VEHDATA-001: un aviso por cada dato del vehiculo que falta (capacidad, garantia, combustible). No bloquea. */
   vehicleWarnings: VehicleDataWarning[];
@@ -82,6 +82,8 @@ export interface ReservationResponse {
     missingDocuments?: string[];
   };
   missingRequirements: string[];
+  /** A2 (H10): lista legible en español de cada requisito faltante para confirmar la reserva. */
+  missingRequirementLabels?: string[];
   /** Decision 8: comprobante del pago registrado (null si aun no se registro). */
   payment: ReservationPaymentResponse | null;
   confirmedAt: string | null;

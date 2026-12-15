@@ -558,6 +558,12 @@ export abstract class RentalRepositoryPort {
     tx: Prisma.TransactionClient,
     realDates?: { startsAt: Date; endsAt: Date },
   ): Promise<number>;
+  /** A1 (H1): reutiliza los documentos del cliente subidos en la reserva al convertir a alquiler. */
+  copyReservationCustomerDocumentsToRental?(
+    reservationId: string,
+    rentalId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<number>;
   /** Alquiler ya creado para una reserva (reintento idempotente de convert). */
   abstract findByReservationId(
     reservationId: string,

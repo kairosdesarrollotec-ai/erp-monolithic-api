@@ -854,11 +854,15 @@ components:
             signedAcceptanceUploaded: { type: boolean, description: 'SC-RES-003. True si se subio el documento de aceptacion firmado.' }
             missingDocuments:
               type: array
-              items: { type: string, enum: [CUSTOMER_DOCUMENT, VIDEO_360, SIGNED_ACCEPTANCE] }
-              description: 'R5 (Hallazgo 28): lista de documentos faltantes para poder confirmar la reserva según su modalidad.'
+              items: { type: string }
+              description: 'R5 / A1: lista de códigos de documentos faltantes para poder confirmar la reserva según su modalidad.'
         missingRequirements:
           type: array
           items: { type: string }
+        missingRequirementLabels:
+          type: array
+          items: { type: string }
+          description: 'A2 (H10): lista legible en español de los requisitos faltantes para confirmar la reserva.'
         payment:
           nullable: true
           allOf:

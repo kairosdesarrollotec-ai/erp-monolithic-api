@@ -5,6 +5,7 @@ import {
 } from '../../../audit/application/services/user-actor-name-resolver.service';
 import { isRemoteReservation } from '../../domain/channel-mode';
 import { getReservationHoldConfig, resolveHoldChannel } from '../../domain/reservation-hold';
+import { missingCustomerDocumentSlots } from '../../../../common/domain/customer-document-catalog';
 import {
   AirportServiceResponse,
   ReservationHoldReleasedReason,
@@ -75,21 +76,44 @@ export function toSaleResolutionResponse(record: ReservationSaleResolutionRecord
 
 export function toReservationResponse(record: ReservationRecord, extras: ReservationResponseExtras = {}): ReservationResponse {
   const missingRequirements: string[] = [];
+  const missingRequirementLabels: string[] = [];
   const missingDocuments: string[] = [];
-  if (!record.paymentValidatedAt) missingRequirements.push('PAYMENT_VALIDATION');
+  if (!record.paymentValidatedAt) {
+    missingRequirements.push('PAYMENT_VALIDATION');
+    missingRequirementLabels.push(`Pago de reserva (${record.currency} ${record.requiredPaymentAmount})`);
+  }
+  const uploadedCustomerDocTypes = record.uploadedDocumentTypes;
+  const missingCustomerSlots =
+    record.documentsCompletedAt != null
+      ? []
+      : uploadedCustomerDocTypes !== undefined
+        ? missingCustomerDocumentSlots(record.customerNationality, uploadedCustomerDocTypes, record.customerDocumentType)
+        : null;
+
   if (!record.documentsCompletedAt) {
-    missingRequirements.push('DOCUMENTS_COMPLETE');
-    missingDocuments.push('CUSTOMER_DOCUMENT');
+    if (missingCustomerSlots === null) {
+      missingRequirements.push('DOCUMENTS_COMPLETE');
+      missingDocuments.push('CUSTOMER_DOCUMENT');
+      missingRequirementLabels.push('Documentos del cliente');
+    } else if (missingCustomerSlots.length > 0) {
+      missingRequirements.push('DOCUMENTS_COMPLETE');
+      for (const slot of missingCustomerSlots) {
+        missingDocuments.push(slot.code);
+        missingRequirementLabels.push(slot.label);
+      }
+    }
   }
   const isRemote = isRemoteReservation(record);
   if (isRemote) {
     if (!record.video360Uploaded) {
       missingRequirements.push('VIDEO_360');
       missingDocuments.push('VIDEO_360');
+      missingRequirementLabels.push('Video 360° del vehículo');
     }
     if (!record.signedAcceptanceUploaded) {
       missingRequirements.push('SIGNED_ACCEPTANCE');
       missingDocuments.push('SIGNED_ACCEPTANCE');
+      missingRequirementLabels.push('Documento de aceptación firmado');
     }
   }
 
@@ -152,7 +176,12 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
     canComeToOffice: record.canComeToOffice ?? null,
     customerLocation: record.customerLocation ?? null,
     version: record.version,
-    customer: { id: record.customerId, name: record.customerName },
+    customer: {
+      id: record.customerId,
+      name: record.customerName,
+      ...(record.customerNationality !== undefined ? { nationality: record.customerNationality } : {}),
+      ...(record.customerDocumentType !== undefined ? { documentType: record.customerDocumentType } : {}),
+    },
     vehicle: { id: record.vehicleId, plate: record.vehiclePlate, label: record.vehicleLabel },
     vehicleWarnings: record.vehicleWarnings ?? [],
     startAt: record.startAt.toISOString(),
@@ -167,6 +196,7 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
       missingDocuments,
     },
     missingRequirements,
+    missingRequirementLabels,
     payment: record.payment
       ? {
           amount: record.payment.amount,

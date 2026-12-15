@@ -285,7 +285,7 @@ export class GetRentalFileHandler {
             paymentOperationNumber: true,
             paymentValidatedAt: true,
             paymentVoucherDocumentId: true,
-            documents: { select: { id: true, objectUrl: true } },
+            documents: { select: { id: true, documentType: true, objectUrl: true } },
           },
         },
         incidents: {
@@ -682,6 +682,12 @@ export class GetRentalFileHandler {
     const urlByDocumentType = new Map<string, string>();
     for (const doc of rental.documents) {
       if (!urlByDocumentType.has(doc.documentType)) urlByDocumentType.set(doc.documentType, doc.objectUrl); // ya vienen del mas reciente
+    }
+    // Compatibilidad hacia atrás (A1): si el alquiler viene de una reserva anterior al copiado automático, reutilizar sus docs.
+    if (rental.reservation?.documents) {
+      for (const doc of rental.reservation.documents) {
+        if (!urlByDocumentType.has(doc.documentType)) urlByDocumentType.set(doc.documentType, doc.objectUrl);
+      }
     }
     const rawDepositVoucherUrl = deposit?.paymentVoucherDocumentId
       ? (rental.documents.find((d) => d.id === deposit.paymentVoucherDocumentId)?.objectUrl ?? null)

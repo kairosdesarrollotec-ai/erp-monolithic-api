@@ -105,7 +105,7 @@ describe('ConvertToReservationHandler (caso de uso unico Consulta -> Reserva)', 
 
     expect(transactions.run).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'ReadCommitted' });
     expect(inquiries.findById).toHaveBeenLastCalledWith('inq-1', SCOPE, transactions.tx);
-    expect(inquiries.convertToReservation).toHaveBeenCalledWith({ id: 'inq-1', ...SCOPE, expectedVersion: 2, interaction: expect.objectContaining({ channel: 'WHATSAPP', outcome: 'CONVERTIDA_A_RESERVA' }) }, ['COTIZADA'], transactions.tx);
+    expect(inquiries.convertToReservation).toHaveBeenCalledWith({ id: 'inq-1', ...SCOPE, expectedVersion: 2, interaction: expect.objectContaining({ channel: 'WHATSAPP', outcome: 'COTIZADA' }) }, ['COTIZADA'], transactions.tx);
     expect(reservations.create).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationId: ORG,

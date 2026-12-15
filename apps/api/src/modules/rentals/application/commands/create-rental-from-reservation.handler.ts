@@ -202,6 +202,10 @@ export class CreateRentalFromReservationHandler {
             tx,
           );
 
+      const reusedDocuments = this.rentals.copyReservationCustomerDocumentsToRental
+        ? await this.rentals.copyReservationCustomerDocumentsToRental(reservation.id, created.id, tx)
+        : 0;
+
       await this.auditRepository.recordReservationEvent(
         {
           organizationId: context.organizationId,
@@ -229,6 +233,7 @@ export class CreateRentalFromReservationHandler {
             status: created.status,
             customerId: created.customerId,
             vehicleId: created.vehicleId,
+            reusedDocuments,
             ...(isLate ? { lateArrivalReason: command.lateArrivalReason } : {}),
           },
         },
