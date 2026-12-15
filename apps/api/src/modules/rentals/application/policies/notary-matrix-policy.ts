@@ -1,4 +1,4 @@
-import { NotaryResult } from '../../domain/notary-result';
+import { IdentityMode, NotaryResult } from '../../domain/notary-result';
 
 export const PROHIBITED_NOTARY_EXEMPTION_MODELS = [
   'HILUX',
@@ -11,11 +11,19 @@ export interface EvaluateNotaryInput {
   vehicleModel: string;
   /** Alquileres previos CERRADOS del cliente con la empresa (calculado en servidor). "Cliente antiguo" = MAS de 2. */
   previousRentalsCount: number;
-  /** Casilla que registra el personal (RENIEC/MTC fuera del MVP, DEC-MVP-RENIEC-MTC-EXCL). */
+  /** Verificación biométrica/facial favorable (RENIEC o notaría). */
   biometricVerified: boolean;
-  /** Marca de Flota (solo Gerencia): vehiculo "de menor costo relativo" elegible para la tercera via. */
+  /** Marca de Flota (solo Gerencia): vehículo "de menor costo relativo" elegible para la tercera vía. */
   thirdPathEligible: boolean;
   scoreRiskLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
+  /** Bloque F3 (15-dic-2026): modalidad elegida en el paso 3 (NOTARY | RENIEC). */
+  identityMode?: IdentityMode;
+  /** Bloque F3 (15-dic-2026): si la notaría atiende en la fecha/hora solicitada (America/Lima). Por defecto true. */
+  notaryOpen?: boolean;
+  /** Motivo legible cuando la notaría está cerrada (refrigerio, domingo, feriado, fuera de horario). */
+  notaryClosedReason?: string | null;
+  /** Próxima ventana disponible formateada en hora de Lima cuando la notaría está cerrada. */
+  nextAvailableSlotLabel?: string | null;
 }
 
 export interface NotaryEvaluationOutput {
@@ -24,95 +32,129 @@ export interface NotaryEvaluationOutput {
   reason: string;
   requiresApproval: boolean;
   approverRole?: string;
-  /** Tercera via: se firma el documento de responsabilidad y NO se duplica la garantia (BR-ALQ-004). */
+  /** Tercera vía o doble garantía sin notaría: exige documento de responsabilidad firmado (DAT-ALQ-008). */
   requiresResponsibilityDocument?: boolean;
+  /** Motivo estructurado cuando aplica la salida fuera de horario de notaría. */
+  scheduleReasonCode?: 'HORARIO_NOTARIA_NO_COINCIDE' | null;
 }
 
-/** v2 (22-oct-2026): agrega la marca de vehiculo elegible y hace alcanzables THIRD_PATH_ELIGIBLE y MANUAL_REVIEW. */
-export const NOTARY_POLICY_VERSION = 2;
+/**
+ * v3 (15-dic-2026 · Bloque F): garantía doble ÚNICAMENTE cuando el horario del cliente no coincide con el horario
+ * de la notaría (vehículo no prohibido, bajo autorización exclusiva de Gerencia + RENIEC + documento de responsabilidad).
+ * «Cliente nuevo» y «vehículo no de menor costo» dentro de horario ya NO activan DOUBLE_DEPOSIT: pasan a NOTARY_STANDARD.
+ */
+export const NOTARY_POLICY_VERSION = 3;
 
 /** BR-ALQ-004: cliente antiguo = MAS de 2 alquileres previos con la empresa. */
 export const OLD_CUSTOMER_MIN_PREVIOUS_RENTALS = 3;
 
+export function isProhibitedNotaryExemptionModel(vehicleModel: string): boolean {
+  const normalizedModel = (vehicleModel || '').trim().toUpperCase();
+  return PROHIBITED_NOTARY_EXEMPTION_MODELS.some((m) => normalizedModel.includes(m));
+}
+
 /**
- * BR-ALQ-003 y BR-ALQ-004 - Matriz de Decision Notarial (BDD-ALQ-001 10.1, SC-ALQ-002.01..04).
- * TDD-03-alquiler.md seccion 10.1 / SDD seccion 11.1
+ * BR-ALQ-003, BR-ALQ-004 y Bloque F (15-dic-2026) — Matriz de Decisión Notarial con Horario de Notaría:
  *
- * | Vehiculo prohibido | Cliente antiguo (>2) | Biometrico OK | Vehiculo menor costo | Resultado            |
- * | Si                 | -                    | -             | -                    | MANDATORY            |
- * | No                 | No                   | -             | -                    | DOUBLE_DEPOSIT       |
- * | No                 | Si                   | Si            | Si                   | THIRD_PATH_ELIGIBLE  |
- * | No                 | Si                   | Si            | No                   | DOUBLE_DEPOSIT       |
- * | No                 | Si                   | No            | -                    | MANUAL_REVIEW        |
- *
- * Las filas "Parcial/No" de la matriz se leen asi: un cliente antiguo con el biometrico no verificado no es un caso
- * automatico y se deriva a revision manual (Gerencia). THIRD_PATH_ELIGIBLE y MANUAL_REVIEW requieren aprobacion de
- * Gerencia (approve-notary-exception); DOUBLE_DEPOSIT y MANDATORY avanzan solos.
+ * 1. Vehículo prohibido (Hilux, Colorado, Verna, Yaris):
+ *    -> siempre MANDATORY (garantía estándar, NUNCA doble). Si cae fuera de horario, informa próxima ventana.
+ * 2. Tercera vía (independiente del horario cuando se solicita sin notaría / RENIEC):
+ *    cliente antiguo (>2) + biométrico RENIEC favorable + vehículo de menor costo (riesgo != HIGH)
+ *    -> THIRD_PATH_ELIGIBLE (sin notaría, garantía estándar x1, documento de responsabilidad, aprobación de Gerencia).
+ * 3. Vehículo no prohibido DENTRO del horario de notaría:
+ *    -> NOTARY_STANDARD (notaría con garantía estándar x1). Cliente nuevo ya NO implica doble depósito.
+ *    (Si cliente antiguo en modalidad RENIEC sin biométrico favorable -> MANUAL_REVIEW de Gerencia.)
+ * 4. Vehículo no prohibido FUERA del horario de notaría:
+ *    -> Si cliente antiguo en RENIEC sin biométrico favorable -> MANUAL_REVIEW de Gerencia.
+ *    -> En los demás casos (sin tercera vía): DOUBLE_DEPOSIT (sin notaría bajo consulta, 2x garantía estándar,
+ *       requiresApproval: true -> solo se concreta con autorización de Gerencia + RENIEC + documento de responsabilidad),
+ *       con scheduleReasonCode = 'HORARIO_NOTARIA_NO_COINCIDE' y opción de reprogramar a la próxima ventana.
  */
 export function evaluateNotaryMatrix(input: EvaluateNotaryInput): NotaryEvaluationOutput {
-  const normalizedModel = (input.vehicleModel || '').trim().toUpperCase();
+  const notaryOpen = input.notaryOpen ?? true;
+  const closedDetail = input.notaryClosedReason ? ` (${input.notaryClosedReason})` : '';
+  const nextSlotSuffix = input.nextAvailableSlotLabel
+    ? ` Próxima ventana disponible: ${input.nextAvailableSlotLabel}.`
+    : '';
 
-  // 1. Regla dura: Vehículos de alto riesgo / siniestralidad no admiten excepción bajo ninguna circunstancia
-  const isProhibited = PROHIBITED_NOTARY_EXEMPTION_MODELS.some((m) =>
-    normalizedModel.includes(m),
-  );
-
-  if (isProhibited) {
+  // 1. Regla dura: los 4 vehículos de alto riesgo siempre exigen notaría y nunca admiten doble garantía.
+  if (isProhibitedNotaryExemptionModel(input.vehicleModel)) {
+    if (!notaryOpen) {
+      return {
+        result: 'MANDATORY',
+        policyVersion: NOTARY_POLICY_VERSION,
+        reason: `La notaría no atiende en ese horario${closedDetail}.${nextSlotSuffix} Vehículo modelo ${input.vehicleModel} está en lista de alto riesgo: notaría obligatoria con garantía estándar (nunca doble garantía).`,
+        requiresApproval: false,
+        scheduleReasonCode: 'HORARIO_NOTARIA_NO_COINCIDE',
+      };
+    }
     return {
       result: 'MANDATORY',
       policyVersion: NOTARY_POLICY_VERSION,
-      reason: `Vehículo modelo ${input.vehicleModel} está en lista de alto riesgo; notaría obligatoria sin excepción.`,
+      reason: `Vehículo modelo ${input.vehicleModel} está en lista de alto riesgo; notaría obligatoria con garantía estándar sin excepción.`,
       requiresApproval: false,
+      scheduleReasonCode: null,
     };
   }
 
-  // 2. Cliente nuevo (<= 2 alquileres previos): doble garantia (bajo consulta).
-  if (input.previousRentalsCount < OLD_CUSTOMER_MIN_PREVIOUS_RENTALS) {
-    return {
-      result: 'DOUBLE_DEPOSIT',
-      policyVersion: NOTARY_POLICY_VERSION,
-      reason: 'Cliente con 2 o menos alquileres previos; aplica doble depósito de garantía.',
-      requiresApproval: false,
-    };
-  }
+  const isOldCustomer = input.previousRentalsCount >= OLD_CUSTOMER_MIN_PREVIOUS_RENTALS;
 
-  // 3. Cliente antiguo (> 2 alquileres previos) sin biometrico verificado: revision manual por Gerencia.
-  if (!input.biometricVerified) {
-    return {
-      result: 'MANUAL_REVIEW',
-      policyVersion: NOTARY_POLICY_VERSION,
-      reason: 'Cliente antiguo sin verificación biométrica registrada; la matriz no es determinista y se deriva a revisión manual de Gerencia.',
-      requiresApproval: true,
-      approverRole: 'GERENCIA',
-    };
-  }
-
-  // 4. Cliente antiguo con biometrico favorable.
-  if (input.thirdPathEligible) {
+  // 2. Tercera vía (independiente del horario cuando se solicita sin notaría / RENIEC o en evaluación legacy sin identityMode):
+  // Si el cliente va por notaría dentro de horario (identityMode === 'NOTARY' && notaryOpen), aplica NOTARY_STANDARD.
+  if (isOldCustomer && input.biometricVerified && input.thirdPathEligible && (input.identityMode !== 'NOTARY' || !notaryOpen)) {
     if (input.scoreRiskLevel === 'HIGH') {
       return {
         result: 'MANDATORY',
         policyVersion: NOTARY_POLICY_VERSION,
-        reason: 'Cliente recurrente pero con evaluación de riesgo alta; requiere trámite notarial.',
+        reason: 'Cliente recurrente pero con evaluación de riesgo alta; requiere trámite notarial con garantía estándar.',
         requiresApproval: false,
+        scheduleReasonCode: notaryOpen ? null : 'HORARIO_NOTARIA_NO_COINCIDE',
       };
     }
     return {
       result: 'THIRD_PATH_ELIGIBLE',
       policyVersion: NOTARY_POLICY_VERSION,
       reason:
-        'Cliente antiguo con biometría favorable y vehículo de menor costo; elegible para la tercera vía (documento de responsabilidad, sin garantía duplicada) bajo aprobación de Gerencia.',
+        'Cliente antiguo con biometría RENIEC favorable y vehículo de menor costo: elegible para la tercera vía (sin notaría, documento de responsabilidad, garantía estándar) bajo aprobación de Gerencia.',
       requiresApproval: true,
       approverRole: 'GERENCIA',
       requiresResponsibilityDocument: true,
+      scheduleReasonCode: notaryOpen ? null : 'HORARIO_NOTARIA_NO_COINCIDE',
     };
   }
 
-  // 5. Cliente antiguo con biometrico favorable pero vehiculo que no es de menor costo: no hay tercera via (SC-ALQ-002.04).
+  // 3. Cliente antiguo sin biométrico favorable (ej. excepción de app RENIEC caída): revisión manual de Gerencia.
+  if (isOldCustomer && !input.biometricVerified) {
+    return {
+      result: 'MANUAL_REVIEW',
+      policyVersion: NOTARY_POLICY_VERSION,
+      reason:
+        'Cliente antiguo sin verificación biométrica favorable registrada; se deriva a revisión manual de Gerencia.',
+      requiresApproval: true,
+      approverRole: 'GERENCIA',
+      scheduleReasonCode: notaryOpen ? null : 'HORARIO_NOTARIA_NO_COINCIDE',
+    };
+  }
+
+  // 4. Vehículo no prohibido DENTRO del horario de notaría: notaría con garantía estándar (NUNCA doble por ser cliente nuevo).
+  if (notaryOpen) {
+    return {
+      result: 'NOTARY_STANDARD',
+      policyVersion: NOTARY_POLICY_VERSION,
+      reason: 'Dentro del horario de la notaría: trámite notarial regular con garantía estándar de Flota.',
+      requiresApproval: false,
+      scheduleReasonCode: null,
+    };
+  }
+
+  // 5. Vehículo no prohibido FUERA del horario de la notaría: reprogramar o doble garantía bajo autorización de Gerencia.
   return {
     result: 'DOUBLE_DEPOSIT',
     policyVersion: NOTARY_POLICY_VERSION,
-    reason: 'Cliente antiguo con biometría favorable pero el vehículo no es de menor costo relativo; no aplica la tercera vía, aplica doble depósito.',
-    requiresApproval: false,
+    reason: `La notaría no atiende en ese horario${closedDetail}.${nextSlotSuffix} Puede reprogramar a la siguiente ventana o solicitar alquiler sin notaría con doble garantía (2× estándar), sujeto a autorización de Gerencia, biométrico RENIEC favorable y documento de responsabilidad firmado.`,
+    requiresApproval: true,
+    approverRole: 'GERENCIA',
+    requiresResponsibilityDocument: true,
+    scheduleReasonCode: 'HORARIO_NOTARIA_NO_COINCIDE',
   };
 }

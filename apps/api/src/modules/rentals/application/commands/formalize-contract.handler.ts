@@ -11,6 +11,7 @@ import {
   CompanyDriverRateInvalidError,
   DepositNotApplicableWithCompanyDriverError,
   ExternalAgentVerificationRequiredError,
+  DoubleDepositApprovalRequiredError,
   FormalizeRequiresNotaryEvaluationError,
   GuaranteeBelowRequiredError,
   GuaranteePaymentProofRequiredError,
@@ -91,15 +92,39 @@ export class FormalizeContractHandler {
       throw new NotFoundException('Alquiler no encontrado.');
     }
     if (existing.status === 'NOTARY_EVALUATION') {
+      if (
+        existing.notaryEvaluation?.result === 'DOUBLE_DEPOSIT' &&
+        !existing.notaryEvaluation.approvedBy
+      ) {
+        throw new DoubleDepositApprovalRequiredError();
+      }
       throw new FormalizeRequiresNotaryEvaluationError();
     }
     if (existing.status !== 'CONTRACTING') {
       throw new RentalStateConflictError('formalizar contrato en', existing.status);
     }
 
+    // Bloque F3 (15-dic-2026): DOUBLE_DEPOSIT (política v3+) exige autorización de Gerencia y biométrico RENIEC favorable.
+    const notaryEval = existing.notaryEvaluation;
+    const isV3DoubleDeposit =
+      notaryEval?.result === 'DOUBLE_DEPOSIT' && (notaryEval.policyVersion ?? 0) >= 3;
+    if (isV3DoubleDeposit) {
+      if (!notaryEval.approvedBy) {
+        throw new DoubleDepositApprovalRequiredError();
+      }
+      if (notaryEval.identityMode !== 'RENIEC' || notaryEval.reniecVerified !== true) {
+        throw new DoubleDepositApprovalRequiredError(
+          'El alquiler sin notaría con doble garantía requiere verificación biométrica RENIEC favorable registrada y autorización de Gerencia.',
+        );
+      }
+    }
+
     // Garantia exigida (tarifa de Flota x multiplicador notarial) y monto/moneda efectivos.
     const notaryResult = existing.notaryEvaluation?.result ?? null;
-    const required = requiredGuarantee(existing.vehicleDepositMinimum, notaryResult);
+    const required = requiredGuarantee(existing.vehicleDepositMinimum, notaryResult, {
+      approvedBy: existing.notaryEvaluation?.approvedBy ?? null,
+      policyVersion: existing.notaryEvaluation?.policyVersion ?? null,
+    });
     let depositAmount = command.depositAmount;
     if (depositRequired) {
       if (depositAmount === undefined) {
@@ -150,15 +175,23 @@ export class FormalizeContractHandler {
         throw new RentalStateConflictError('formalizar contrato en', current.status);
       }
 
-      // Tercera via (BR-ALQ-004 / DAT-ALQ-008): se firma el documento de responsabilidad en vez de ir a notaria.
-      if (
+      // Tercera via (BR-ALQ-004 / DAT-ALQ-008) y doble garantia sin notaria v3+ (Bloque F3):
+      // exigen documento de responsabilidad firmado antes de formalizar.
+      const requiresResponsibilityDoc =
         depositRequired &&
-        current.notaryEvaluation?.result === 'THIRD_PATH_ELIGIBLE' &&
+        (current.notaryEvaluation?.result === 'THIRD_PATH_ELIGIBLE' ||
+          (current.notaryEvaluation?.result === 'DOUBLE_DEPOSIT' &&
+            (current.notaryEvaluation.policyVersion ?? 0) >= 3));
+      if (
+        requiresResponsibilityDoc &&
         (await this.rentals.countRentalDocumentsByType(command.id, 'RESPONSIBILITY_DOCUMENT', tx)) === 0
       ) {
         throw new UnprocessableEntityException({
           code: 'RESPONSIBILITY_DOCUMENT_REQUIRED',
-          detail: 'La tercera vía exige el documento de responsabilidad firmado: suba un documento RESPONSIBILITY_DOCUMENT antes de formalizar.',
+          detail:
+            current.notaryEvaluation?.result === 'DOUBLE_DEPOSIT'
+              ? 'El alquiler sin notaría con doble garantía exige el documento de responsabilidad firmado (RESPONSIBILITY_DOCUMENT) antes de formalizar.'
+              : 'La tercera vía exige el documento de responsabilidad firmado: suba un documento RESPONSIBILITY_DOCUMENT antes de formalizar.',
         });
       }
 

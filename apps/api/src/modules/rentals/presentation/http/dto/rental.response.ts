@@ -27,7 +27,7 @@ export interface NotaryEvaluationResponse {
   biometricVerifiedBy: string | null;
   /** Alquileres previos (CERRADOS) del cliente usados en la decision (cliente antiguo = mas de 2). */
   previousRentalsCount: number | null;
-  /** true = falta aprobacion de Gerencia (THIRD_PATH_ELIGIBLE / MANUAL_REVIEW sin approvedBy). */
+  /** true = falta aprobacion de Gerencia (THIRD_PATH_ELIGIBLE / MANUAL_REVIEW / DOUBLE_DEPOSIT v3+ sin approvedBy). */
   pendingApproval: boolean;
   /** T2 (1-dic-2026): modalidad de verificacion de identidad (NOTARY | RENIEC) y registro RENIEC. */
   identityMode: IdentityMode | null;
@@ -39,6 +39,11 @@ export interface NotaryEvaluationResponse {
   reniecVerifierName: string | null;
   reniecResult: ReniecResult | null;
   backgroundCheckReviewed: boolean | null;
+  /** Bloque F (15-dic-2026): fecha/hora evaluada, motivo horario, horario aplicado y próxima ventana. */
+  requestedAttendanceAt?: string | null;
+  scheduleReasonCode?: string | null;
+  notaryScheduleSnapshot?: string | null;
+  nextAvailableSlotAt?: string | null;
 }
 
 export const RENTAL_CONTRACT_LIFECYCLE_STATUSES = ['DRAFT', 'ISSUED', 'VOIDED'] as const;

@@ -1,4 +1,4 @@
-import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { IDENTITY_MODES, IdentityMode, RENIEC_RESULTS, ReniecResult } from '../../../domain/notary-result';
 
 /**
@@ -43,4 +43,9 @@ export class EvaluateNotaryDto {
   @IsOptional()
   @IsBoolean()
   backgroundCheckReviewed?: boolean;
+
+  /** Bloque F3 (15-dic-2026): fecha/hora ISO-8601 en que el cliente asistiría a la notaría (por defecto ahora). */
+  @IsOptional()
+  @IsISO8601()
+  attendanceAt?: string;
 }

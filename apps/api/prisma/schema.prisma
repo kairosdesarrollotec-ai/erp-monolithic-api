@@ -1124,6 +1124,7 @@ enum AlcoholTestResult {
 /// TDD-03-alquiler seccion 7.2 / BR-ALQ-003/004 - resultado de evaluacion notarial.
 enum NotaryResult {
   MANDATORY
+  NOTARY_STANDARD
   DOUBLE_DEPOSIT
   THIRD_PATH_ELIGIBLE
   MANUAL_REVIEW
@@ -1276,6 +1277,11 @@ model NotaryEvaluation {
   reniecVerifierName        String?   @map("reniec_verifier_name") @db.VarChar(150)
   reniecResult              String?   @map("reniec_result") @db.VarChar(30)
   backgroundCheckReviewed   Boolean?  @map("background_check_reviewed")
+  /// Bloque F (15-dic-2026): fecha/hora evaluada contra horario de notaria, motivo y proxima ventana.
+  requestedAttendanceAt     DateTime? @map("requested_attendance_at") @db.Timestamptz(6)
+  scheduleReasonCode        String?   @map("schedule_reason_code") @db.VarChar(50)
+  notaryScheduleSnapshot    String?   @map("notary_schedule_snapshot") @db.VarChar(300)
+  nextAvailableSlotAt       DateTime? @map("next_available_slot_at") @db.Timestamptz(6)
 
   rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
 
@@ -3094,4 +3100,43 @@ model DestinationAuthorizedVehicle {
   @@id([destinationId, vehicleId])
   @@index([vehicleId])
   @@map("destination_authorized_vehicles")
+}
+
+/// Bloque F2 (15-dic-2026): ventanas configurables de atención de notaría por día de semana.
+/// Convención de bordes: [startTime, endTime) en la zona horaria indicada (por defecto America/Lima).
+model NotarySchedule {
+  id         String   @id @default(uuid())
+  scopeKey   String   @default("DEFAULT") @map("scope_key") @db.VarChar(100)
+  notaryName String   @default("Notaría Carmen Vilchez") @map("notary_name") @db.VarChar(150)
+  /// 0 = domingo, 1 = lunes, ..., 6 = sábado
+  dayOfWeek  Int      @map("day_of_week") @db.SmallInt
+  /// Hora de inicio inclusiva (HH:mm)
+  startTime  String   @map("start_time") @db.VarChar(5)
+  /// Hora de fin exclusiva (HH:mm)
+  endTime    String   @map("end_time") @db.VarChar(5)
+  timezone   String   @default("America/Lima") @db.VarChar(50)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([scopeKey, dayOfWeek, startTime, endTime])
+  @@index([scopeKey, active, dayOfWeek])
+  @@map("notary_schedules")
+}
+
+/// Bloque F2 (15-dic-2026): calendario de feriados oficiales (D.L. 713 y modificatorias).
+model Holiday {
+  id          String   @id @default(uuid())
+  date        DateTime @db.Date
+  description String   @db.VarChar(200)
+  scope       String   @default("NATIONAL") @db.VarChar(30)
+  source      String?  @db.VarChar(200)
+  needsReview Boolean  @default(false) @map("needs_review")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([date, scope])
+  @@index([active, date])
+  @@map("holidays")
 }

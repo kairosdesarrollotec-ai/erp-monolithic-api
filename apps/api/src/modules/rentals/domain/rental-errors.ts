@@ -590,7 +590,20 @@ export class NotaryExceptionNotApplicableError extends DomainUnprocessableError 
   readonly code = 'NOTARY_EXCEPTION_NOT_APPLICABLE';
 
   constructor(result: string) {
-    super(`La evaluacion notarial dio ${result}: solo THIRD_PATH_ELIGIBLE o MANUAL_REVIEW admiten aprobacion de excepcion por Gerencia.`);
+    super(
+      `La evaluacion notarial dio ${result}: solo DOUBLE_DEPOSIT, THIRD_PATH_ELIGIBLE o MANUAL_REVIEW admiten aprobacion de excepcion por Gerencia.`,
+    );
+  }
+}
+
+/** Bloque F3 (15-dic-2026): alquiler sin notaría con garantía doble exige autorización previa de Gerencia + RENIEC favorable. */
+export class DoubleDepositApprovalRequiredError extends DomainUnprocessableError {
+  readonly code = 'DOUBLE_DEPOSIT_APPROVAL_REQUIRED';
+
+  constructor(
+    detail = 'El alquiler sin notaría con doble garantía requiere autorización de Gerencia (Fiorella o José) y verificación biométrica RENIEC favorable antes de formalizar.',
+  ) {
+    super(detail);
   }
 }
 

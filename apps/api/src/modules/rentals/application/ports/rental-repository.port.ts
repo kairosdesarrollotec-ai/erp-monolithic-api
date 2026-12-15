@@ -49,6 +49,11 @@ export interface NotaryEvaluationRecord {
   reniecVerifierName?: string | null;
   reniecResult?: ReniecResult | null;
   backgroundCheckReviewed?: boolean | null;
+  /** Bloque F (15-dic-2026): horario de notaría evaluado, motivo y próxima ventana. */
+  requestedAttendanceAt?: Date | null;
+  scheduleReasonCode?: string | null;
+  notaryScheduleSnapshot?: string | null;
+  nextAvailableSlotAt?: Date | null;
 }
 
 export interface RentalContractRecord {
@@ -292,6 +297,10 @@ export interface SaveNotaryEvaluationInput {
   reniecVerifierName?: string | null;
   reniecResult?: ReniecResult | null;
   backgroundCheckReviewed?: boolean | null;
+  requestedAttendanceAt?: Date | null;
+  scheduleReasonCode?: string | null;
+  notaryScheduleSnapshot?: string | null;
+  nextAvailableSlotAt?: Date | null;
 }
 
 export interface ApproveNotaryExceptionInput {

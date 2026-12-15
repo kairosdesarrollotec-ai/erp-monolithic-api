@@ -104,6 +104,7 @@ import { GetRentalAirportServiceHandler } from '../../application/queries/get-re
 import { GetRentalAirportServiceQuery } from '../../application/queries/get-rental-airport-service.query';
 import { RequestAirportServiceDto } from '../../../reservations/presentation/http/dto/request-airport-service.dto';
 import { AirportServiceResponse } from '../../../reservations/presentation/http/dto/reservation.response';
+import { NotaryScheduleService, PublicNotaryScheduleResponse } from '../../application/services/notary-schedule.service';
 
 @Controller('rentals')
 @UseGuards(FirebaseAuthGuard)
@@ -137,7 +138,42 @@ export class RentalsController {
     private readonly workContextAuth: WorkContextAuthorizationService,
     private readonly timelineHandler: GetEntityTimelineHandler,
     @Optional() private readonly actorNameResolver?: UserActorNameResolverService,
+    @Optional() private readonly notaryScheduleService?: NotaryScheduleService,
   ) {}
+
+  /** Bloque F2/F4: horario de notaría vigente y evaluación en tiempo real para la fecha/hora consultada. */
+  @Get('notary-schedule')
+  async getNotarySchedule(
+    @Query('at') at?: string,
+  ): Promise<PublicNotaryScheduleResponse> {
+    const parsedAt = at ? new Date(at) : new Date();
+    const effectiveAt = Number.isNaN(parsedAt.getTime()) ? new Date() : parsedAt;
+    if (this.notaryScheduleService) {
+      return this.notaryScheduleService.getPublicSchedule(effectiveAt);
+    }
+    const { NotarySchedule } = await import('../../domain/notary-schedule');
+    const schedule = NotarySchedule.createDefault();
+    const ev = schedule.evaluate(effectiveAt);
+    return {
+      notaryName: schedule.notaryName,
+      timezone: schedule.timezone,
+      summary: ev.scheduleSummary,
+      windows: schedule.windows.map((w) => ({
+        dayOfWeek: w.dayOfWeek,
+        startTime: w.startTime,
+        endTime: w.endTime,
+      })),
+      evaluation: {
+        evaluatedAt: ev.evaluatedAt.toISOString(),
+        isOpen: ev.isOpen,
+        reasonCode: ev.reasonCode,
+        closedReason: ev.closedReason,
+        holidayDescription: ev.holidayDescription,
+        nextAvailableSlot: ev.nextAvailableSlot ? ev.nextAvailableSlot.toISOString() : null,
+        nextAvailableSlotLabel: ev.nextAvailableSlotLabel,
+      },
+    };
+  }
 
   @Post()
   @UseInterceptors(IdempotencyInterceptor)
@@ -421,6 +457,7 @@ export class RentalsController {
         dto.reniecVerifierName,
         dto.reniecResult,
         dto.backgroundCheckReviewed,
+        dto.attendanceAt ? new Date(dto.attendanceAt) : undefined,
       ),
     );
     return {

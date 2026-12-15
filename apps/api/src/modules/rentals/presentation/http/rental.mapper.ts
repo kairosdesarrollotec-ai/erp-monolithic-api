@@ -62,7 +62,10 @@ export function toRentalResponse(
       requerido: doc.requerido,
       field: doc.field,
     })),
-    requiredGuarantee: requiredGuarantee(record.vehicleDepositMinimum, record.notaryEvaluation?.result ?? null),
+    requiredGuarantee: requiredGuarantee(record.vehicleDepositMinimum, record.notaryEvaluation?.result ?? null, {
+      approvedBy: record.notaryEvaluation?.approvedBy ?? null,
+      policyVersion: record.notaryEvaluation?.policyVersion ?? null,
+    }),
     cancellation: record.cancellation
       ? {
           reason: record.cancellation.reason,
@@ -113,7 +116,9 @@ export function toRentalResponse(
           biometricVerifiedBy: record.notaryEvaluation.biometricVerifiedBy ?? null,
           previousRentalsCount: record.notaryEvaluation.previousRentalsCount ?? null,
           pendingApproval:
-            (record.notaryEvaluation.result === 'THIRD_PATH_ELIGIBLE' || record.notaryEvaluation.result === 'MANUAL_REVIEW') &&
+            (record.notaryEvaluation.result === 'THIRD_PATH_ELIGIBLE' ||
+              record.notaryEvaluation.result === 'MANUAL_REVIEW' ||
+              (record.notaryEvaluation.result === 'DOUBLE_DEPOSIT' && record.notaryEvaluation.policyVersion >= 3)) &&
             !record.notaryEvaluation.approvedBy,
           identityMode: record.notaryEvaluation.identityMode ?? null,
           reniecVerified: record.notaryEvaluation.reniecVerified ?? null,
@@ -126,6 +131,14 @@ export function toRentalResponse(
           reniecVerifierName: record.notaryEvaluation.reniecVerifierName ?? null,
           reniecResult: record.notaryEvaluation.reniecResult ?? null,
           backgroundCheckReviewed: record.notaryEvaluation.backgroundCheckReviewed ?? null,
+          requestedAttendanceAt: record.notaryEvaluation.requestedAttendanceAt
+            ? record.notaryEvaluation.requestedAttendanceAt.toISOString()
+            : null,
+          scheduleReasonCode: record.notaryEvaluation.scheduleReasonCode ?? null,
+          notaryScheduleSnapshot: record.notaryEvaluation.notaryScheduleSnapshot ?? null,
+          nextAvailableSlotAt: record.notaryEvaluation.nextAvailableSlotAt
+            ? record.notaryEvaluation.nextAvailableSlotAt.toISOString()
+            : null,
         }
       : null,
     contract: record.contract
