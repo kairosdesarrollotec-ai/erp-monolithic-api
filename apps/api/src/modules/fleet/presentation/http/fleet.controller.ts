@@ -53,6 +53,7 @@ import { SubsanateOperationalObservationHandler } from '../../application/comman
 import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
 import { FleetAccessService } from '../../application/services/fleet-access.service';
 import { ReservationDepositPolicyPort } from '../../../parameters/application/ports/reservation-deposit-policy.port';
+import { VEHICLE_CATEGORY_CATALOG } from '../../domain/vehicle-categories';
 
 @Controller('fleet')
 @UseGuards(FirebaseAuthGuard)
@@ -95,6 +96,11 @@ export class FleetController {
       contentType: dto.contentType,
       contentLength: dto.contentLength,
     });
+  }
+
+  @Get('categories')
+  listVehicleCategories() {
+    return { items: VEHICLE_CATEGORY_CATALOG };
   }
 
   @Post('vehicles')

@@ -12,6 +12,7 @@ import {
 } from '../../domain/fleet-errors';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { FleetVehicle, sanitizeStorageUrl } from '../../domain/vehicle';
+import { normalizeVehicleCategory } from '../../domain/vehicle-categories';
 
 @Injectable()
 export class CreateVehicleHandler {
@@ -65,7 +66,7 @@ export class CreateVehicleHandler {
       model: command.model.trim(),
       year: command.year,
       color: command.color?.trim() || null,
-      category: command.category?.trim() || 'SEDAN',
+      category: normalizeVehicleCategory(command.category) || 'SEDAN',
       status: command.status ?? 'AVAILABLE',
       dailyRate: command.dailyRate,
       depositMinimum: command.depositMinimum ?? null,

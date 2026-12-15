@@ -4,6 +4,7 @@ import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.po
 import { FleetAccessService } from '../services/fleet-access.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { FleetVehicle, sanitizeStorageUrl } from '../../domain/vehicle';
+import { normalizeVehicleCategory } from '../../domain/vehicle-categories';
 import {
   FuelMaxLinesConflictError,
   FuelMaxLinesRequiredError,
@@ -102,7 +103,7 @@ export class UpdateVehicleHandler {
       model: command.model != null ? command.model.trim() : existing.model,
       year: command.year,
       color: command.color?.trim() || null,
-      category: command.category?.trim() || existing.category,
+      category: normalizeVehicleCategory(command.category) || existing.category,
       dailyRate: command.dailyRate,
       depositMinimum: command.depositMinimum,
       passengerCapacity: command.passengerCapacity,
