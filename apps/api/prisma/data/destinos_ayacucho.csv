@@ -1,0 +1,118 @@
+province,district,distance_km,route_type_raw,recommended_vehicles
+Huamanga,Ayacucho,0,Pista,TODOS
+Huamanga,Acocro,73,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huamanga,Acos Vinchos,29,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huamanga,Andrés A. Cáceres Dorregaray,2,Pista,TODOS
+Huamanga,Carmen Alto,9,Pista,TODOS
+Huamanga,Chiara,41,Pista,TODOS
+Huamanga,Jesús Nazareno,2,Pista,TODOS
+Huamanga,Ocros,99,Trocha,"TOYOTA HILUX, COLORADO BUH-937"
+Huamanga,Centro Poblado Chumbes,110,Trocha,"TOYOTA HILUX, COLORADO BUH-937"
+Huamanga,San Cristóbal de Manzanayocc,110,Trocha,"TOYOTA HILUX, COLORADO BUH-937"
+Huamanga,Pacaycasa,20,Pista,TODOS
+Huamanga,Quinua,35,Trocha,TODOS
+Huamanga,San José de Ticllas,24,Trocha,TODOS
+Huamanga,San Juan Bautista,1,Pista,TODOS
+Huamanga,Santiago de Pischa,29,Pista,TODOS
+Huamanga,Socos,25,Trocha,TODOS
+Huamanga,Vinchos,32,Trocha,TODOS
+Huamanga,Cañones de Qorihuillca,142,"Trocha , Pista",TODOS
+Huamanga,Rico Cachi - Valle sagrado de San pedro de Cachi,60,"Trocha , Pista",TODOS
+Cangallo,Cangallo,90,Trocha,TODOS
+Cangallo,Chuschi,105,Trocha,TODOS
+Cangallo,Los Morochucos,56,Pista,TODOS
+Cangallo,María Parado de Bellido,0,Pista,TODOS
+Cangallo,Paras,156,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Cangallo,Totos,117,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huanca Sancos,Sancos,378,Pista,TODOS
+Huanca Sancos,Carapo,136,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huanca Sancos,Sacsamarca,155,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huanca Sancos,Santiago de Lucanamarca,,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huanta,Huanta,47,Pista,TODOS
+Huanta,Ayahuanco,210,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huanta,Huamanguilla,39,Pista,TODOS
+Huanta,Iguain,50,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huanta,Llochegua,227,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huanta,Santillana,35,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huanta,Sivia,205,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Huanta,Uchuraccay,90,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+La Mar,San Miguel,94,Pista,TODOS
+La Mar,Ayna,156,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+La Mar,Chilcas,86,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+La Mar,Chungui,213,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+La Mar,Luis Carranza,95,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+La Mar,Santa Rosa,211,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+La Mar,Samugari,234,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+La Mar,Anchihuay,224,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+La Mar,Tambo,80,Pista,TODOS
+La Mar,Unión Progreso,220,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Puquio,286,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Aucara,239,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Cabana,253,Pista,TODOS
+Lucanas,Carmen Salcedo,253,Pista,TODOS
+Lucanas,Chaviña,276,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Chipao,280,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Huac-Huas,305,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Laramate,278,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Leoncio Prado,,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Llauta,240,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Lucanas,350,Pista,TODOS
+Lucanas,Ocaña,296,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Otoca,392,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Saisa,403,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,San Cristóbal,,Pista,TODOS
+Lucanas,San Juan,301,Pista,TODOS
+Lucanas,San Pedro,312,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,San Pedro de Palco,336,Pista,TODOS
+Lucanas,Sancos,378,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Santa Ana de Huaycahuacho,269,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Lucanas,Santa Lucía,241,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Parinacochas,Coracora,378,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Parinacochas,Chumpi,399,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Parinacochas,Coronel Castañeda,,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Parinacochas,Pacapausa,509,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Parinacochas,Pullo,436,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Parinacochas,Puyusca,450,Pista,TODOS
+Parinacochas,San Francisco de Ravacayco,517,Pista,TODOS
+Parinacochas,Upahuacho,502,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,Pausa,491,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,Colta,588,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,Corculla,629,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,Lampa,635,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,Marcabamba,629,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,Oyolo,608,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,Pararca,699,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,San Javier de Alpabamba,636,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,San José de Ushua,613,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Páucar del Sara Sara,Sara Sara,699,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,Querobamba,214,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,Belén,167,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,Chalcos,179,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,Chilcayoc,190,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,Huacaña,255,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,Morcolla,232,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,Paico,280,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,San Pedro de Larcay,,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,San Salvador de Quije,238,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,Santiago de Paucaray,270,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Sucre,Soras,263,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Huancapi,114,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Alcamenca,109,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Apongo,210,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Asquipata,299,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Canaria,167,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Cayara,135,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Colca,780,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Huamanquiquia,121,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Huancaraylla,,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Huaya,118,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Sarhua,111,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Víctor Fajardo,Vilcanchos,188,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Vilcas Huamán,Vilcas Huamán,106,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Vilcas Huamán,Accomarca,134,Pista,TODOS
+Vilcas Huamán,Carhuanca,145,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Vilcas Huamán,Concepción,286,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Vilcas Huamán,Huambalpa,121,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Vilcas Huamán,Independencia,156,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Vilcas Huamán,Saurama,150,Trocha,"HILUX DOY-704, COLORADO BUH-937"
+Vilcas Huamán,Vischongo,88,Pista,TODOS

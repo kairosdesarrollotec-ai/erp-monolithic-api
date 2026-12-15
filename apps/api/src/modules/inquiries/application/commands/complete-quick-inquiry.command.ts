@@ -10,6 +10,7 @@ export interface CompleteQuickInquiryProspectInput {
 
 export interface CompleteQuickInquirySnapshotInput {
   destination: string;
+  destinationId?: string;
   estimatedDays: number;
   touristUse?: boolean;
   travelStartDate?: Date;

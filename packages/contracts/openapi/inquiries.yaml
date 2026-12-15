@@ -464,6 +464,7 @@ components:
                 nationality: { $ref: '#/components/schemas/InquiryNationality' }
                 countryEntryDate: { type: string, format: date, description: 'SC-CON-001.03 - solo si nationality = EXTRANJERO' }
             destination: { type: string, minLength: 1, maxLength: 200, description: DAT-CON-003 }
+            destinationId: { type: string, format: uuid, description: '#38: referencia opcional al catálogo de destinos de Ayacucho.' }
             isDirtRoad: { type: boolean, default: false, description: 'DEC-CON-TROCHA-001. Indica si la ruta incluye trocha.' }
             estimatedDays: { type: integer, minimum: 1, description: 'DAT-CON-003 - tiempo estimado' }
             travelStartDate: { type: string, format: date, description: 'CON-02 periodo (opcional)' }
@@ -496,6 +497,7 @@ components:
                 nationality: { $ref: '#/components/schemas/InquiryNationality' }
                 countryEntryDate: { type: string, format: date }
             destination: { type: string, minLength: 1, maxLength: 200 }
+            destinationId: { type: string, format: uuid, description: '#38: referencia opcional al catálogo de destinos de Ayacucho.' }
             estimatedDays: { type: integer, minimum: 1 }
             touristUse: { type: boolean }
             travelStartDate: { type: string, format: date }
@@ -514,6 +516,10 @@ components:
               minLength: 1
               maxLength: 200
               description: No admite null ni cadena vacía (si se omite conserva el valor actual).
+            destinationId:
+              type: [string, 'null']
+              format: uuid
+              description: '#38: referencia opcional al catálogo de destinos (null limpia a texto libre).'
             estimatedDays:
               type: integer
               minimum: 1
@@ -590,6 +596,7 @@ components:
         touristUse: { type: boolean }
         customerId: { type: [string, 'null'], format: uuid }
         destination: { type: [string, 'null'] }
+        destinationId: { type: [string, 'null'], format: uuid }
         isDirtRoad: { type: boolean, description: 'DEC-CON-TROCHA-001' }
         estimatedDays: { type: [integer, 'null'] }
         travelStartDate: { type: [string, 'null'], format: date }

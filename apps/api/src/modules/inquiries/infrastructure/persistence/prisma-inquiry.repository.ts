@@ -55,6 +55,7 @@ function toSummary(row: InquiryRow): InquirySummaryRecord {
     channel: row.channel,
     touristUse: row.touristUse,
     destination: row.destination,
+    destinationId: row.destinationId ?? null,
     estimatedDays: row.estimatedDays,
     travelStartDate: row.travelStartDate,
     partySize: row.partySize,
@@ -130,7 +131,29 @@ function scopeWhere(id: string, scope: InquiryScope): Prisma.InquiryWhereInput {
 export class PrismaInquiryRepository implements InquiryRepositoryPort {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async resolveDirtRoadFromDestination(
+    client: Pick<PrismaService, 'destination'>,
+    destinationId: string | null | undefined,
+    explicitIsDirtRoad: boolean | undefined,
+  ): Promise<boolean> {
+    if (destinationId && client.destination && typeof client.destination.findUnique === 'function') {
+      const dest = await client.destination.findUnique({
+        where: { id: destinationId },
+        select: { routeType: true, allowAllVehicles: true },
+      });
+      if (dest && dest.routeType !== 'PISTA' && !dest.allowAllVehicles) {
+        return true;
+      }
+    }
+    return explicitIsDirtRoad ?? false;
+  }
+
   async create(input: CreateInquiryInput): Promise<InquiryRecord> {
+    const effectiveDirtRoad = await this.resolveDirtRoadFromDestination(
+      this.prisma,
+      input.destinationId,
+      input.isDirtRoad,
+    );
     const created = await this.prisma.inquiry.create({
       data: {
         organizationId: input.organizationId,
@@ -140,10 +163,11 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         channel: input.channel,
         touristUse: input.touristUse,
         destination: input.destination,
+        destinationId: input.destinationId ?? null,
         estimatedDays: input.estimatedDays,
         travelStartDate: input.travelStartDate,
         partySize: input.partySize,
-        isDirtRoad: input.isDirtRoad ?? false,
+        isDirtRoad: effectiveDirtRoad,
         dataOrigin: 'CON02',
         createdBy: input.createdBy,
         createdByName: input.createdByName ?? null,
@@ -191,6 +215,11 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         where: scopeWhere(input.id, input),
         select: { id: true, channel: true },
       });
+      const effectiveDirtRoad = await this.resolveDirtRoadFromDestination(
+        tx,
+        input.destinationId,
+        input.isDirtRoad,
+      );
       const result = await tx.inquiry.updateMany({
         where: {
           ...scopeWhere(input.id, input),
@@ -201,11 +230,12 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
           status: 'REGISTRADA',
           customerId: input.customerId,
           destination: input.destination,
+          destinationId: input.destinationId ?? null,
           estimatedDays: input.estimatedDays,
           touristUse: input.touristUse ?? true,
           travelStartDate: input.travelStartDate ?? null,
           partySize: input.partySize ?? null,
-          isDirtRoad: input.isDirtRoad ?? false,
+          isDirtRoad: effectiveDirtRoad,
           quickCompletedAt: input.quickCompletedAt,
           version: { increment: 1 },
         },
@@ -251,10 +281,26 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
       }
       if (input.touristUse !== undefined) data.touristUse = input.touristUse;
       if (input.destination !== undefined) data.destination = input.destination;
+      if (input.destinationId !== undefined) data.destinationId = input.destinationId;
       if (input.estimatedDays !== undefined) data.estimatedDays = input.estimatedDays;
       if (input.travelStartDate !== undefined) data.travelStartDate = input.travelStartDate;
       if (input.partySize !== undefined) data.partySize = input.partySize;
-      if (input.isDirtRoad !== undefined) data.isDirtRoad = input.isDirtRoad;
+      if (input.destinationId) {
+        const dest =
+          tx.destination && typeof tx.destination.findUnique === 'function'
+            ? await tx.destination.findUnique({
+                where: { id: input.destinationId },
+                select: { routeType: true, allowAllVehicles: true },
+              })
+            : null;
+        if (dest && dest.routeType !== 'PISTA' && !dest.allowAllVehicles) {
+          data.isDirtRoad = true;
+        } else if (input.isDirtRoad !== undefined) {
+          data.isDirtRoad = input.isDirtRoad;
+        }
+      } else if (input.isDirtRoad !== undefined) {
+        data.isDirtRoad = input.isDirtRoad;
+      }
       if (input.contactName !== undefined) data.contactName = input.contactName;
       if (input.contactPhone !== undefined) data.contactPhone = input.contactPhone;
       if (input.inquiryDetails !== undefined) data.inquiryDetails = input.inquiryDetails;
@@ -462,12 +508,29 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
     return toRecord(updated);
   }
 
+  /**
+   * A2 (H10): al crear una reserva en BORRADOR (DRAFT), la consulta NO puede quedar CONVERTIDA aún.
+   * Permanece en COTIZADA (con bloqueo optimista por versión e interacción registrada) y pasa a CONVERTIDA
+   * recién cuando la reserva se confirma (`PrismaReservationRepository.confirm`).
+   */
   async convertToReservation(
     input: ConvertToReservationInput,
     fromStatuses: InquiryStatus[],
     tx: Prisma.TransactionClient,
   ): Promise<InquiryRecord> {
-    return this.markConverted(input, fromStatuses, tx);
+    const result = await tx.inquiry.updateMany({
+      where: { ...scopeWhere(input.id, input), version: input.expectedVersion, status: { in: fromStatuses } },
+      data: { version: { increment: 1 } },
+    });
+    if (result.count === 0) {
+      throw new InquiryVersionConflictError();
+    }
+    await appendInteraction(tx, input.id, input.interaction);
+    const updated = await tx.inquiry.findFirstOrThrow({
+      where: scopeWhere(input.id, input),
+      include: DETAIL_INCLUDE,
+    });
+    return toRecord(updated);
   }
 
   async convertToRental(

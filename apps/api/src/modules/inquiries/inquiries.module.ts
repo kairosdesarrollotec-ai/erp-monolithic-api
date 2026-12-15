@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { InquiriesController } from './presentation/http/inquiries.controller';
+import { DestinationsController } from './presentation/http/destinations.controller';
+import { ListDestinationsHandler } from './application/queries/list-destinations.handler';
 import { RegisterInquiryHandler } from './application/commands/register-inquiry.handler';
 import { UpdateInquiryHandler } from './application/commands/update-inquiry.handler';
 import { CreateQuickInquiryHandler } from './application/commands/create-quick-inquiry.handler';
@@ -48,8 +50,9 @@ import { FleetModule } from '../fleet/fleet.module';
  */
 @Module({
   imports: [UsersModule, AuditModule, ReservationsModule, OutboxModule, ParametersModule, AuthorizationModule, RentalsModule, FleetModule],
-  controllers: [InquiriesController],
+  controllers: [InquiriesController, DestinationsController],
   providers: [
+    ListDestinationsHandler,
     RegisterInquiryHandler,
     UpdateInquiryHandler,
     CreateQuickInquiryHandler,

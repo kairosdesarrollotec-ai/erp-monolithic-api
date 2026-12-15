@@ -2,6 +2,7 @@ import { InquiryChannel } from '../../domain/inquiry-channel';
 
 export interface UpdateInquirySnapshot {
   destination?: string;
+  destinationId?: string | null;
   estimatedDays?: number;
   travelStartDate?: Date | null;
   partySize?: number | null;

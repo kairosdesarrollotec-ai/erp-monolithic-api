@@ -149,6 +149,7 @@ export class CompleteQuickInquiryHandler {
       branchId: context.branchId,
       customerId,
       destination: command.snapshot.destination.trim(),
+      ...(command.snapshot.destinationId !== undefined ? { destinationId: command.snapshot.destinationId } : {}),
       estimatedDays: command.snapshot.estimatedDays,
       touristUse: command.snapshot.touristUse ?? true,
       travelStartDate: command.snapshot.travelStartDate,

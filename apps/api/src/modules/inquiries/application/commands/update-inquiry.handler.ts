@@ -116,6 +116,7 @@ export class UpdateInquiryHandler {
       channel: command.channel,
       customerId,
       destination: command.snapshot?.destination?.trim(),
+      ...(command.snapshot?.destinationId !== undefined ? { destinationId: command.snapshot.destinationId } : {}),
       estimatedDays: command.snapshot?.estimatedDays,
       travelStartDate: command.snapshot?.travelStartDate,
       partySize: command.snapshot?.partySize,

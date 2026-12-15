@@ -146,6 +146,7 @@ export class InquiriesController {
         parseVersionIfMatch(ifMatch),
         {
           destination: dto.destination,
+          destinationId: dto.destinationId,
           estimatedDays: dto.estimatedDays,
           touristUse: dto.touristUse,
           travelStartDate: toUtcDate(dto.travelStartDate),
@@ -179,6 +180,7 @@ export class InquiriesController {
         dto.touristUse,
         {
           destination: dto.destination,
+          destinationId: dto.destinationId,
           estimatedDays: dto.estimatedDays,
           travelStartDate: toUtcDate(dto.travelStartDate),
           partySize: dto.partySize,
@@ -314,6 +316,7 @@ export class InquiriesController {
         ifMatch ? parseVersionIfMatch(ifMatch) : undefined,
         {
           destination: dto.destination,
+          destinationId: dto.destinationId,
           estimatedDays: dto.estimatedDays,
           touristUse: dto.touristUse,
           travelStartDate: toNullableUtcDate(dto.travelStartDate),
