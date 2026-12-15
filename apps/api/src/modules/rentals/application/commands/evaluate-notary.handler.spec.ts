@@ -168,22 +168,36 @@ describe('EvaluateNotaryHandler', () => {
       const handler = buildHandler(deps);
 
       const result = await handler.execute(
-        new EvaluateNotaryCommand('rent-300', 'uid-1', 'comp-1', 'branch-1', 3, true, false, undefined, 'NOTARY'),
+        new EvaluateNotaryCommand(
+          'rent-300',
+          'uid-1',
+          'comp-1',
+          'branch-1',
+          3,
+          true,
+          false,
+          undefined,
+          'NOTARY',
+          undefined,
+          undefined,
+          undefined,
+          new Date('2026-12-14T15:00:00.000Z'), // Lunes 10:00 Lima (dentro del horario de notaría)
+        ),
       );
 
       expect(result.rental.status).toBe('CONTRACTING');
       expect(result.evaluation).toMatchObject({
-        result: 'DOUBLE_DEPOSIT',
+        result: 'NOTARY_STANDARD',
         identityMode: 'NOTARY',
         biometricVerified: true,
         requiresApproval: false,
-        depositMultiplier: 2,
-        requiredGuarantee: { baseAmount: '500.00', multiplier: 2, amount: '1000.00' },
+        depositMultiplier: 1,
+        requiredGuarantee: { baseAmount: '500.00', multiplier: 1, amount: '500.00' },
       });
       expect(deps.rentals.saveNotaryEvaluation).toHaveBeenCalledWith(
         expect.objectContaining({
           rentalId: 'rent-300',
-          result: 'DOUBLE_DEPOSIT',
+          result: 'NOTARY_STANDARD',
           identityMode: 'NOTARY',
           biometricVerified: true,
           biometricVerifiedBy: 'uid-1',

@@ -79,9 +79,10 @@ describe('RegisterDocumentsHandler', () => {
       .execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1))
       .catch((e) => e);
     expect(error).toBeInstanceOf(DocumentsNotUploadedError);
-    expect(error.message).toContain('licencia de conducir');
-    expect(error.message).toContain('recibo de agua o luz');
-    expect(error.extra).toEqual({ missingDocuments: ['LICENSE', 'PROOF_OF_ADDRESS'] });
+    expect(error.message).toMatch(/licencia de conducir \(anverso\)/i);
+    expect(error.message).toMatch(/licencia de conducir \(reverso\)/i);
+    expect(error.message).toMatch(/recibo de servicio/i);
+    expect(error.extra).toEqual({ missingDocuments: ['LICENSE_FRONT', 'LICENSE_BACK', 'UTILITY_BILL'] });
     expect(reservations.registerDocuments).not.toHaveBeenCalled();
   });
 
@@ -105,7 +106,7 @@ describe('RegisterDocumentsHandler', () => {
     const handler = new RegisterDocumentsHandler(reservations, documents, workContext, matrixAuth, transactions, audit);
     await expect(
       handler.execute(new RegisterDocumentsCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
-    ).rejects.toThrow('constancia de hospedaje');
+    ).rejects.toThrow(/constancia de hospedaje/i);
   });
 
   it('N15: persona jurídica (RUC) exige ficha RUC, DNI del conductor, licencia y adenda; con DNI/licencia/recibo no alcanza', async () => {

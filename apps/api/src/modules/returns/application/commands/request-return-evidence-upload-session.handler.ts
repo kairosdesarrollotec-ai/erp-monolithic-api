@@ -21,6 +21,7 @@ import {
   isChecklistExcludedZone,
   normalizeEvidenceZone,
 } from '../../../../common/domain/checklist-evidence';
+import { formatFileTooLargeMessage } from '../../../../common/domain/upload-rules';
 import { RequestReturnEvidenceUploadSessionCommand } from './request-return-evidence-upload-session.command';
 
 /** TR-08 / BR-DEV-009 - URL firmada de GCS para subir foto/video del checklist de retorno. */
@@ -49,7 +50,7 @@ export class RequestReturnEvidenceUploadSessionHandler {
     const maxBytes = command.type === 'PHOTO' ? MAX_RETURN_PHOTO_BYTES : MAX_RETURN_EVIDENCE_BYTES;
     if (command.contentLength > maxBytes) {
       throw new InvalidReturnEvidenceError(
-        `El archivo supera el tamaño máximo permitido de ${Math.round(maxBytes / (1024 * 1024))} MB (recibido: ${command.contentLength} bytes).`,
+        formatFileTooLargeMessage(command.contentLength, maxBytes),
         { reasonCode: 'EVIDENCE_FILE_TOO_LARGE', maxBytes, receivedBytes: command.contentLength, retryable: false },
       );
     }

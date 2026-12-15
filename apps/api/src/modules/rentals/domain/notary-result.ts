@@ -4,6 +4,7 @@
  */
 export type NotaryResult =
   | 'MANDATORY'
+  | 'NOTARY_STANDARD'
   | 'DOUBLE_DEPOSIT'
   | 'THIRD_PATH_ELIGIBLE'
   | 'MANUAL_REVIEW';

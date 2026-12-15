@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
+import { missingCustomerDocumentSlots } from '../../../../common/domain/customer-document-catalog';
 import {
   ReservationRepositoryPort,
   ReservationRecord,
@@ -410,11 +411,22 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
     expectedVersion: number,
     tx: Prisma.TransactionClient,
   ): Promise<ReservationRecord> {
-    const reservation = await tx.reservation.findFirst({ where: scopeWhere(id, scope) });
+    const reservation = await tx.reservation.findFirst({
+      where: scopeWhere(id, scope),
+      include: { customer: true, documents: true },
+    });
     if (!reservation || reservation.version !== expectedVersion) {
       throw new ReservationVersionConflictError();
     }
-    if (!reservation.paymentValidatedAt || !reservation.documentsCompletedAt) {
+    const docsCompletedInPlace =
+      reservation.documentsCompletedAt != null ||
+      (Array.isArray(reservation.documents) &&
+        missingCustomerDocumentSlots(
+          reservation.customer?.nationality,
+          reservation.documents.map((d) => d.documentType),
+          reservation.customer?.documentType,
+        ).length === 0);
+    if (!reservation.paymentValidatedAt || !docsCompletedInPlace) {
       // El handler ya valida esto antes de llegar aqui; esta es la
       // re-verificacion de seguridad dentro de la transaccion.
       throw new ReservationVersionConflictError();
@@ -507,12 +519,40 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
     // aqui corra dentro de un tx Serializable, ver comentario de
     // ConfirmReservationHandler), `count` da 0 y se lanza el conflicto
     // de version en vez de sobreescribir en silencio.
+    const confirmedAt = new Date();
     const result = await tx.reservation.updateMany({
       where: { ...scopeWhere(id, scope), version: expectedVersion },
-      data: { status: 'CONFIRMED', confirmedAt: new Date(), version: { increment: 1 } },
+      data: {
+        status: 'CONFIRMED',
+        confirmedAt,
+        ...(reservation.documentsCompletedAt == null ? { documentsCompletedAt: confirmedAt } : {}),
+        version: { increment: 1 },
+      },
     });
     if (result.count !== 1) {
       throw new ReservationVersionConflictError();
+    }
+
+    // A2 (H10): la consulta vinculada pasa a CONVERTIDA recién cuando la reserva se confirma (no mientras sigue en Borrador).
+    if (reservation.inquiryId && tx.inquiry && typeof tx.inquiry.updateMany === 'function') {
+      const convertedInquiry = await tx.inquiry.updateMany({
+        where: { id: reservation.inquiryId, status: { in: ['COTIZADA', 'REGISTRADA'] } },
+        data: { status: 'CONVERTIDA', version: { increment: 1 } },
+      });
+      if (convertedInquiry.count > 0 && tx.interaction && typeof tx.interaction.create === 'function') {
+        const inquiryRow = await tx.inquiry.findUnique({
+          where: { id: reservation.inquiryId },
+          select: { channel: true },
+        });
+        await tx.interaction.create({
+          data: {
+            inquiryId: reservation.inquiryId,
+            channel: inquiryRow?.channel ?? 'WHATSAPP',
+            outcome: 'CONVERTIDA_A_RESERVA',
+            note: `Reserva confirmada (${reservation.id})`,
+          },
+        });
+      }
     }
 
     const updated: ReservationWithRelations = await tx.reservation.findFirstOrThrow({

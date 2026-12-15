@@ -318,8 +318,10 @@ export class RecordVehicleOperationalFormatHandler {
       // 2026-12-04: el máximo de líneas por vehículo es obligatorio para registrar RNC (no asumir 16).
       const vehicleFuelMaxLines = (vehicle as { fuelMaxLines?: number | null }).fuelMaxLines ?? null;
       if (vehicleFuelMaxLines === null || vehicleFuelMaxLines === undefined) {
+        const vehicleLabel = [vehicle.brand, vehicle.model, vehicle.plate].filter(Boolean).join(' ').trim() || vehicle.id;
         throw new FuelMaxLinesRequiredError(
-          'Este vehículo no tiene configurado el máximo de líneas de combustible. Completa el dato en Flota antes de registrar el RNC.',
+          `El vehículo ${vehicleLabel} no tiene configurado el «Máximo de líneas del medidor de combustible». Complétalo en Flota → Editar vehículo antes de registrar el RNC.`,
+          { vehicleId: vehicle.id, plate: vehicle.plate, missingField: 'fuelMaxLines' },
         );
       }
 

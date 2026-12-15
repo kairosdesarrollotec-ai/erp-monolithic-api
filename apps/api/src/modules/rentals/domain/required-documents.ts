@@ -35,6 +35,10 @@ export interface RequiredDocument {
   tipo: RequiredDocumentTipo;
   /** H-X1 (10-dic-2026): false para documentos opcionales (p. ej. Carné de extranjería en clientes extranjeros). */
   requerido: boolean;
+  /** A1 (15-dic-2026): lados requeridos para documentos de 2 caras (DNI, Licencia). */
+  sides?: readonly ('FRONT' | 'BACK')[];
+  /** A1 (15-dic-2026): códigos de subida directa en el catálogo unificado. */
+  uploadTypes?: readonly string[];
   /** Campo de `documentDetails` (validate-documents) con el que se confirma. null para DATA. */
   field:
     | 'identityDocumentValid'
@@ -51,24 +55,77 @@ export interface RequiredDocument {
 export type CustomerNationality = 'PERUANO' | 'EXTRANJERO';
 
 const PERUVIAN: readonly RequiredDocument[] = [
-  { code: 'DNI', label: 'DNI', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'identityDocumentValid' },
-  { code: 'LICENCIA_CONDUCIR', label: 'Licencia de conducir vigente', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'driverLicenseValid' },
-  { code: 'RECIBO_AGUA_LUZ', label: 'Recibo de servicio: agua, luz o gas', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'addressOrStayProofValid' },
+  {
+    code: 'DNI',
+    label: 'DNI (anverso y reverso)',
+    kind: 'DOCUMENT',
+    tipo: 'archivo',
+    requerido: true,
+    sides: ['FRONT', 'BACK'],
+    uploadTypes: ['DNI_FRONT', 'DNI_BACK'],
+    field: 'identityDocumentValid',
+  },
+  {
+    code: 'LICENCIA_CONDUCIR',
+    label: 'Licencia de conducir (anverso y reverso)',
+    kind: 'DOCUMENT',
+    tipo: 'archivo',
+    requerido: true,
+    sides: ['FRONT', 'BACK'],
+    uploadTypes: ['LICENSE_FRONT', 'LICENSE_BACK'],
+    field: 'driverLicenseValid',
+  },
+  {
+    code: 'RECIBO_AGUA_LUZ',
+    label: 'Recibo de servicio: agua, luz o gas',
+    kind: 'DOCUMENT',
+    tipo: 'archivo',
+    requerido: true,
+    uploadTypes: ['UTILITY_BILL'],
+    field: 'addressOrStayProofValid',
+  },
 ];
 
 const FOREIGN: readonly RequiredDocument[] = [
-  { code: 'PASAPORTE', label: 'Pasaporte', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'passportValid' },
-  { code: 'LICENCIA_CONDUCIR', label: 'Licencia de conducir (anverso y reverso)', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'driverLicenseValid' },
-  { code: 'CONSTANCIA_HOSPEDAJE', label: 'Constancia de hospedaje', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'addressOrStayProofValid' },
+  { code: 'PASAPORTE', label: 'Pasaporte', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, uploadTypes: ['PASSPORT'], field: 'passportValid' },
+  {
+    code: 'LICENCIA_CONDUCIR',
+    label: 'Licencia de conducir (anverso y reverso)',
+    kind: 'DOCUMENT',
+    tipo: 'archivo',
+    requerido: true,
+    sides: ['FRONT', 'BACK'],
+    uploadTypes: ['LICENSE_FRONT', 'LICENSE_BACK'],
+    field: 'driverLicenseValid',
+  },
+  { code: 'CONSTANCIA_HOSPEDAJE', label: 'Constancia de hospedaje', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, uploadTypes: ['LODGING_PROOF'], field: 'addressOrStayProofValid' },
   { code: 'FECHA_INGRESO', label: 'Fecha de ingreso al país', kind: 'DATA', tipo: 'dato', requerido: true, field: null },
-  { code: 'CARNE_EXTRANJERIA', label: 'Carné de extranjería (CE)', kind: 'DOCUMENT', tipo: 'archivo', requerido: false, field: 'foreignerCardValid' },
+  { code: 'CARNE_EXTRANJERIA', label: 'Carné de extranjería (CE)', kind: 'DOCUMENT', tipo: 'archivo', requerido: false, uploadTypes: ['FOREIGNER_CARD'], field: 'foreignerCardValid' },
 ];
 
 const LEGAL_ENTITY: readonly RequiredDocument[] = [
-  { code: 'FICHA_RUC', label: 'Ficha RUC o vigencia de poder', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'rucSheetValid' },
-  { code: 'DNI_CONDUCTOR', label: 'DNI del conductor', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'driverIdentityValid' },
-  { code: 'LICENCIA_CONDUCIR', label: 'Licencia del conductor', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'driverLicenseValid' },
-  { code: 'ADENDA', label: 'Adenda de persona jurídica', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, field: 'addendumValid' },
+  { code: 'FICHA_RUC', label: 'Ficha RUC o vigencia de poder', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, uploadTypes: ['RUC_SHEET'], field: 'rucSheetValid' },
+  {
+    code: 'DNI_CONDUCTOR',
+    label: 'DNI del conductor (anverso y reverso)',
+    kind: 'DOCUMENT',
+    tipo: 'archivo',
+    requerido: true,
+    sides: ['FRONT', 'BACK'],
+    uploadTypes: ['DRIVER_DNI_FRONT', 'DRIVER_DNI_BACK'],
+    field: 'driverIdentityValid',
+  },
+  {
+    code: 'LICENCIA_CONDUCIR',
+    label: 'Licencia del conductor (anverso y reverso)',
+    kind: 'DOCUMENT',
+    tipo: 'archivo',
+    requerido: true,
+    sides: ['FRONT', 'BACK'],
+    uploadTypes: ['LICENSE_FRONT', 'LICENSE_BACK'],
+    field: 'driverLicenseValid',
+  },
+  { code: 'ADENDA', label: 'Adenda de persona jurídica', kind: 'DOCUMENT', tipo: 'archivo', requerido: true, uploadTypes: ['ADDENDUM'], field: 'addendumValid' },
 ];
 
 /**

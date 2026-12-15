@@ -38,6 +38,11 @@ export class UpdateInquiryDto {
   @MaxLength(200)
   destination?: string;
 
+  /** #38: referencia opcional al catálogo de destinos (null explícito limpia a texto libre). */
+  @IsOptional()
+  @IsUUID()
+  destinationId?: string | null;
+
   /** Campo validado cuando se incluye: no admite null ni valores <= 0. */
   @ValidateIf((o: UpdateInquiryDto) => o.estimatedDays !== undefined)
   @IsInt()

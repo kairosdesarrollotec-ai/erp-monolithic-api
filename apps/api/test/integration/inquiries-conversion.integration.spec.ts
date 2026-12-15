@@ -187,8 +187,9 @@ describe('Consulta -> Reserva (Postgres real)', () => {
     expect(rejected).toHaveLength(1);
     expect([409, 412, 422]).toContain(rejected[0].reason.httpStatus);
     await expect(prisma.reservation.count({ where: { inquiryId } })).resolves.toBe(1);
+    // A2 (H10): con la reserva en borrador la consulta sigue COTIZADA; pasa a CONVERTIDA al confirmar la reserva.
     await expect(prisma.inquiry.findUniqueOrThrow({ where: { id: inquiryId } })).resolves.toEqual(
-      expect.objectContaining({ status: 'CONVERTIDA', version: 3 }),
+      expect.objectContaining({ status: 'COTIZADA', version: 3 }),
     );
   });
 

@@ -2,8 +2,9 @@ import { Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs
 import { RentalDocumentStoragePort, RentalDocumentContentType, RentalDocumentType } from '../ports/rental-document-storage.port';
 import { RentalRepositoryPort } from '../ports/rental-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { formatFileTooLargeMessage, UPLOAD_RULES } from '../../../../common/domain/upload-rules';
 
-const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024; // 20 MB
+const MAX_DOCUMENT_BYTES = UPLOAD_RULES.CUSTOMER_DOCUMENT.maxBytes;
 
 export interface RequestRentalDocumentUploadSessionCommand {
   firebaseUid: string;
@@ -33,9 +34,7 @@ export class RequestRentalDocumentUploadSessionHandler {
     });
 
     if (command.contentLength > MAX_DOCUMENT_BYTES) {
-      throw new PayloadTooLargeException(
-        `El archivo supera el tamaño máximo permitido de 20 MB (recibido: ${command.contentLength} bytes).`,
-      );
+      throw new PayloadTooLargeException(formatFileTooLargeMessage(command.contentLength, MAX_DOCUMENT_BYTES));
     }
 
     const scope = {

@@ -29,6 +29,7 @@ import { RetentionModule } from './modules/retention/retention.module';
 import { EvidenceModule } from './modules/evidence/evidence.module';
 import { SyncConflictsModule } from './modules/sync-conflicts/sync-conflicts.module';
 import { IdempotencyModule } from './common/http/idempotency.module';
+import { UploadRulesModule } from './common/http/upload-rules.module';
 import { DevStorageModule } from './common/storage/dev-storage.module';
 
 @Module({
@@ -41,6 +42,7 @@ import { DevStorageModule } from './common/storage/dev-storage.module';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
     PrismaModule,
     IdempotencyModule,
+    UploadRulesModule,
     DevStorageModule,
     HealthModule,
     AuditModule,

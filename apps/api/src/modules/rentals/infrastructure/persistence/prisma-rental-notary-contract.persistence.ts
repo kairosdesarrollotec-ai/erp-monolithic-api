@@ -37,6 +37,10 @@ export class PrismaRentalNotaryContractPersistence {
         reniecVerifierName: input.reniecVerifierName ?? null,
         reniecResult: input.reniecResult ?? null,
         backgroundCheckReviewed: input.backgroundCheckReviewed ?? null,
+        requestedAttendanceAt: input.requestedAttendanceAt ?? null,
+        scheduleReasonCode: input.scheduleReasonCode ?? null,
+        notaryScheduleSnapshot: input.notaryScheduleSnapshot ?? null,
+        nextAvailableSlotAt: input.nextAvailableSlotAt ?? null,
       },
       update: {
         policyVersion: input.policyVersion,
@@ -57,6 +61,10 @@ export class PrismaRentalNotaryContractPersistence {
         reniecVerifierName: input.reniecVerifierName ?? null,
         reniecResult: input.reniecResult ?? null,
         backgroundCheckReviewed: input.backgroundCheckReviewed ?? null,
+        requestedAttendanceAt: input.requestedAttendanceAt ?? null,
+        scheduleReasonCode: input.scheduleReasonCode ?? null,
+        notaryScheduleSnapshot: input.notaryScheduleSnapshot ?? null,
+        nextAvailableSlotAt: input.nextAvailableSlotAt ?? null,
       },
     });
   }

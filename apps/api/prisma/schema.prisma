@@ -604,6 +604,7 @@ model Vehicle {
   formatReminders    VehicleFormatReminder[]
   expenses           Expense[]
   reservationHolds   ReservationVehicleHold[]
+  authorizedDestinations DestinationAuthorizedVehicle[]
 
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId])
@@ -689,6 +690,8 @@ model Inquiry {
   /// (nombre, documento, nacionalidad) se persiste en Customer. Inquiry
   /// conserva solo el contexto del viaje.
   destination            String?
+  /// #38 (15-dic-2026): Referencia opcional al catálogo de destinos de Ayacucho (conserva texto libre en `destination`).
+  destinationId          String?             @map("destination_id")
   /// DEC-CON-TROCHA-001 (23-oct-2026): Indica si el destino o ruta incluye trocha.
   isDirtRoad             Boolean             @default(false) @map("is_dirt_road")
   estimatedDays          Int?                @map("estimated_days")
@@ -719,8 +722,9 @@ model Inquiry {
   /// compuesta con una columna obligatoria). El aislamiento por empresa
   /// del cliente se exige en la aplicacion (RegisterInquiryHandler) - ver
   /// hallazgo ALTO "aislamiento de cliente y vehiculo".
-  customer         Customer?     @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  interactions     Interaction[]
+  customer           Customer?     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  destinationCatalog Destination?  @relation(fields: [destinationId], references: [id], onDelete: SetNull)
+  interactions       Interaction[]
   quotations       Quotation[]
   reservations     Reservation[]
   rentals          Rental[]
@@ -728,6 +732,7 @@ model Inquiry {
   @@unique([id, operatingCompanyId])
   @@index([operatingCompanyId])
   @@index([operatingCompanyId, createdBy])
+  @@index([destinationId])
   /// Hallazgo MEDIO de revalidacion PR#7 ("keyset real createdAt/id"):
   /// respalda el filtro de scope + orden (created_at DESC, id DESC) de la
   /// bandeja paginada.
@@ -1119,6 +1124,7 @@ enum AlcoholTestResult {
 /// TDD-03-alquiler seccion 7.2 / BR-ALQ-003/004 - resultado de evaluacion notarial.
 enum NotaryResult {
   MANDATORY
+  NOTARY_STANDARD
   DOUBLE_DEPOSIT
   THIRD_PATH_ELIGIBLE
   MANUAL_REVIEW
@@ -1271,6 +1277,11 @@ model NotaryEvaluation {
   reniecVerifierName        String?   @map("reniec_verifier_name") @db.VarChar(150)
   reniecResult              String?   @map("reniec_result") @db.VarChar(30)
   backgroundCheckReviewed   Boolean?  @map("background_check_reviewed")
+  /// Bloque F (15-dic-2026): fecha/hora evaluada contra horario de notaria, motivo y proxima ventana.
+  requestedAttendanceAt     DateTime? @map("requested_attendance_at") @db.Timestamptz(6)
+  scheduleReasonCode        String?   @map("schedule_reason_code") @db.VarChar(50)
+  notaryScheduleSnapshot    String?   @map("notary_schedule_snapshot") @db.VarChar(300)
+  nextAvailableSlotAt       DateTime? @map("next_available_slot_at") @db.Timestamptz(6)
 
   rental Rental @relation(fields: [rentalId], references: [id], onDelete: Cascade)
 
@@ -3047,3 +3058,85 @@ model ReturnPendingCharge {
 }
 
 
+
+/// #38 (15-dic-2026): Tipo de ruta para el catálogo de destinos de Ayacucho (VR-GA-TD-VS.2).
+enum DestinationRouteType {
+  PISTA
+  TROCHA
+  MIXTA
+}
+
+/// #38 (15-dic-2026): Catálogo maestro de destinos (provincia/distrito, distancia, tipo de ruta y vehículos autorizados).
+model Destination {
+  id               String               @id @default(uuid())
+  province         String               @db.VarChar(80)
+  district         String               @db.VarChar(120)
+  distanceKm       Int?                 @map("distance_km")
+  routeType        DestinationRouteType @map("route_type")
+  allowAllVehicles Boolean              @default(true) @map("allow_all_vehicles")
+  active           Boolean              @default(true)
+  needsReview      Boolean              @default(false) @map("needs_review")
+  reviewNote       String?              @map("review_note") @db.VarChar(255)
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @default(now()) @updatedAt @map("updated_at")
+
+  authorizedVehicles DestinationAuthorizedVehicle[]
+  inquiries          Inquiry[]
+
+  @@unique([province, district], name: "destinations_province_district_unique")
+  @@index([active, province, district])
+  @@map("destinations")
+}
+
+/// #38 (15-dic-2026): Vehículos autorizados por destino cuando `allowAllVehicles = false`.
+model DestinationAuthorizedVehicle {
+  destinationId String   @map("destination_id")
+  vehicleId     String   @map("vehicle_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  destination Destination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  vehicle     Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@id([destinationId, vehicleId])
+  @@index([vehicleId])
+  @@map("destination_authorized_vehicles")
+}
+
+/// Bloque F2 (15-dic-2026): ventanas configurables de atención de notaría por día de semana.
+/// Convención de bordes: [startTime, endTime) en la zona horaria indicada (por defecto America/Lima).
+model NotarySchedule {
+  id         String   @id @default(uuid())
+  scopeKey   String   @default("DEFAULT") @map("scope_key") @db.VarChar(100)
+  notaryName String   @default("Notaría Carmen Vilchez") @map("notary_name") @db.VarChar(150)
+  /// 0 = domingo, 1 = lunes, ..., 6 = sábado
+  dayOfWeek  Int      @map("day_of_week") @db.SmallInt
+  /// Hora de inicio inclusiva (HH:mm)
+  startTime  String   @map("start_time") @db.VarChar(5)
+  /// Hora de fin exclusiva (HH:mm)
+  endTime    String   @map("end_time") @db.VarChar(5)
+  timezone   String   @default("America/Lima") @db.VarChar(50)
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([scopeKey, dayOfWeek, startTime, endTime])
+  @@index([scopeKey, active, dayOfWeek])
+  @@map("notary_schedules")
+}
+
+/// Bloque F2 (15-dic-2026): calendario de feriados oficiales (D.L. 713 y modificatorias).
+model Holiday {
+  id          String   @id @default(uuid())
+  date        DateTime @db.Date
+  description String   @db.VarChar(200)
+  scope       String   @default("NATIONAL") @db.VarChar(30)
+  source      String?  @db.VarChar(200)
+  needsReview Boolean  @default(false) @map("needs_review")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([date, scope])
+  @@index([active, date])
+  @@map("holidays")
+}

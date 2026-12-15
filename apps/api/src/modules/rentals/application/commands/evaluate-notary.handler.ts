@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { RentalRepositoryPort, RentalRecord } from '../ports/rental-repository.port';
 import { RentalEvidenceRepositoryPort } from '../ports/rental-evidence-repository.port';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
@@ -25,6 +25,8 @@ import {
   PROHIBITED_NOTARY_EXEMPTION_MODELS,
 } from '../policies/notary-matrix-policy';
 import { depositMultiplierFor, requiredGuarantee, RequiredGuarantee } from '../../domain/guarantee-requirement';
+import { NotarySchedule } from '../../domain/notary-schedule';
+import { NotaryScheduleService } from '../services/notary-schedule.service';
 import { EvaluateNotaryCommand } from './evaluate-notary.command';
 
 export interface EvaluateNotaryResult {
@@ -35,10 +37,18 @@ export interface EvaluateNotaryResult {
     biometricVerified: boolean;
     identityMode: IdentityMode;
     vehicleThirdPathEligible: boolean;
-    /** 2 si DOUBLE_DEPOSIT; 1 en el resto (la tercera via NO duplica garantia). */
+    /** 2 si DOUBLE_DEPOSIT autorizado (o legacy v<3); 1 en el resto. */
     depositMultiplier: 1 | 2;
     /** Garantia exigida segun la tarifa de Flota y el resultado (null si el vehiculo no tiene garantia definida). */
     requiredGuarantee: RequiredGuarantee | null;
+    /** Bloque F3: fecha/hora evaluada, estado del horario notarial y próxima ventana disponible. */
+    requestedAttendanceAt: string;
+    notaryOpen: boolean;
+    notaryClosedReason: string | null;
+    notaryScheduleSnapshot: string;
+    nextAvailableSlotAt: string | null;
+    nextAvailableSlotLabel: string | null;
+    scheduleReasonCode: 'HORARIO_NOTARIA_NO_COINCIDE' | null;
   };
 }
 
@@ -62,6 +72,7 @@ export class EvaluateNotaryHandler {
     private readonly auditRepository: AuditEventRepositoryPort,
     private readonly outboxRepository: OutboxEventRepositoryPort,
     private readonly evidenceRepository: RentalEvidenceRepositoryPort,
+    @Optional() private readonly notaryScheduleService?: NotaryScheduleService,
   ) {}
 
   async execute(command: EvaluateNotaryCommand): Promise<EvaluateNotaryResult> {
@@ -160,20 +171,43 @@ export class EvaluateNotaryHandler {
       identityMode === 'NOTARY' ? true : command.reniecVerified === true;
     const thirdPathEligible = vehicle.thirdPathEligible === true;
 
+    const attendanceAt = command.attendanceAt ?? new Date();
+    const scheduleEval = this.notaryScheduleService
+      ? await this.notaryScheduleService.evaluate(attendanceAt)
+      : NotarySchedule.createDefault().evaluate(attendanceAt);
+
     const policy = evaluateNotaryMatrix({
       vehicleModel: vehicle.model,
       previousRentalsCount,
       biometricVerified: effectiveBiometricForMatrix,
       thirdPathEligible,
+      identityMode,
+      notaryOpen: scheduleEval.isOpen,
+      notaryClosedReason: scheduleEval.closedReason,
+      nextAvailableSlotLabel: scheduleEval.nextAvailableSlotLabel,
     });
+    const scheduleReasonCode = policy.scheduleReasonCode ?? (scheduleEval.isOpen ? null : 'HORARIO_NOTARIA_NO_COINCIDE');
     const evaluation: EvaluateNotaryResult['evaluation'] = {
       ...policy,
       previousRentalsCount,
       biometricVerified,
       identityMode,
       vehicleThirdPathEligible: thirdPathEligible,
-      depositMultiplier: depositMultiplierFor(policy.result),
-      requiredGuarantee: requiredGuarantee(vehicle.depositMinimum, policy.result),
+      depositMultiplier: depositMultiplierFor(policy.result, {
+        approvedBy: null,
+        policyVersion: policy.policyVersion,
+      }),
+      requiredGuarantee: requiredGuarantee(vehicle.depositMinimum, policy.result, {
+        approvedBy: null,
+        policyVersion: policy.policyVersion,
+      }),
+      requestedAttendanceAt: attendanceAt.toISOString(),
+      notaryOpen: scheduleEval.isOpen,
+      notaryClosedReason: scheduleEval.closedReason,
+      notaryScheduleSnapshot: scheduleEval.scheduleSummary,
+      nextAvailableSlotAt: scheduleEval.nextAvailableSlot ? scheduleEval.nextAvailableSlot.toISOString() : null,
+      nextAvailableSlotLabel: scheduleEval.nextAvailableSlotLabel,
+      scheduleReasonCode,
     };
 
     const isReniecMode = identityMode === 'RENIEC';
@@ -206,6 +240,10 @@ export class EvaluateNotaryHandler {
           reniecVerifierName,
           reniecResult,
           backgroundCheckReviewed,
+          requestedAttendanceAt: attendanceAt,
+          scheduleReasonCode,
+          notaryScheduleSnapshot: scheduleEval.scheduleSummary,
+          nextAvailableSlotAt: scheduleEval.nextAvailableSlot,
         },
         tx,
       );
@@ -220,6 +258,11 @@ export class EvaluateNotaryHandler {
         vehicleThirdPathEligible: thirdPathEligible,
         depositMultiplier: evaluation.depositMultiplier,
         requiresApproval: policy.requiresApproval,
+        requestedAttendanceAt: attendanceAt.toISOString(),
+        notaryOpen: scheduleEval.isOpen,
+        scheduleReasonCode: scheduleReasonCode ?? undefined,
+        notaryScheduleSnapshot: scheduleEval.scheduleSummary,
+        nextAvailableSlotAt: scheduleEval.nextAvailableSlot ? scheduleEval.nextAvailableSlot.toISOString() : undefined,
         reniecVerified: persistedReniecVerified,
         reniecVerifiedBy: persistedReniecVerifiedBy,
         reniecExceptionReason: persistedReniecExceptionReason ?? undefined,

@@ -1061,7 +1061,7 @@ components:
         category:
           type: string
           nullable: true
-          description: Categoría del vehículo (ej. SEDAN, SUV, PICKUP). Por defecto "SEDAN" si se omite.
+          description: Categoría del vehículo (SEDAN, SUV, PICKUP, HATCHBACK, VAN, MINIVAN, COMPACTO). Por defecto "SEDAN" si se omite.
         status:
           $ref: '#/components/schemas/VehicleStatus'
           description: Estado inicial del vehículo. Por defecto AVAILABLE si se omite.

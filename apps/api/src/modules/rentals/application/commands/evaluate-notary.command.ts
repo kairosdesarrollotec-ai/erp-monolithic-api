@@ -20,5 +20,7 @@ export class EvaluateNotaryCommand {
     public readonly reniecResult?: ReniecResult,
     /** T2 (1-dic-2026): indica si se revisaron antecedentes (p. ej. si fallo la app de RENIEC). */
     public readonly backgroundCheckReviewed?: boolean,
+    /** Bloque F3 (15-dic-2026): fecha/hora en que el cliente asistiría a la notaría (por defecto ahora / entrega planificada). */
+    public readonly attendanceAt?: Date,
   ) {}
 }

@@ -33,6 +33,7 @@ export interface InteractionRecord {
  */
 export interface InquirySnapshot {
   destination: string | null;
+  destinationId?: string | null;
   estimatedDays: number | null;
   travelStartDate: Date | null;
   partySize: number | null;
@@ -82,6 +83,7 @@ export interface CreateInquiryInput {
   channel: InquiryChannel;
   touristUse: boolean;
   destination: string;
+  destinationId?: string | null;
   estimatedDays: number;
   travelStartDate?: Date;
   partySize?: number;
@@ -108,6 +110,7 @@ export interface CompleteQuickInquiryInput extends InquiryScope {
   expectedVersion: number;
   customerId: string;
   destination: string;
+  destinationId?: string | null;
   estimatedDays: number;
   touristUse?: boolean;
   travelStartDate?: Date | null;
@@ -123,6 +126,7 @@ export interface UpdateInquiryInput extends InquiryScope {
   customerId?: string;
   touristUse?: boolean;
   destination?: string;
+  destinationId?: string | null;
   estimatedDays?: number;
   travelStartDate?: Date | null;
   partySize?: number | null;

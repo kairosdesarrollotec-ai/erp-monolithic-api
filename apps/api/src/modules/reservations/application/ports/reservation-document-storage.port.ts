@@ -1,3 +1,5 @@
+import { CUSTOMER_DOCUMENT_UPLOAD_TYPES, type CustomerDocumentUploadType } from '../../../../common/domain/customer-document-catalog';
+
 export type ReservationDocumentContentType =
   | 'image/jpeg'
   | 'image/webp'
@@ -7,20 +9,19 @@ export type ReservationDocumentContentType =
   | 'video/webm';
 
 export type ReservationDocumentType =
+  | CustomerDocumentUploadType
   | 'PAYMENT_VOUCHER'
-  | 'ID_DOCUMENT'
-  | 'LICENSE'
-  | 'PROOF_OF_ADDRESS'
-  | 'DRIVER_LICENSE'
-  | 'UTILITY_BILL'
-  | 'LODGING_PROOF'
-  | 'PASSPORT'
-  | 'FOREIGNER_CARD'
-  | 'RUC_SHEET'
-  | 'ADDENDUM'
   | 'VIDEO_360'
   | 'SIGNED_ACCEPTANCE'
   | 'OTHER';
+
+export const RESERVATION_DOCUMENT_TYPES: readonly ReservationDocumentType[] = [
+  'PAYMENT_VOUCHER',
+  ...CUSTOMER_DOCUMENT_UPLOAD_TYPES,
+  'VIDEO_360',
+  'SIGNED_ACCEPTANCE',
+  'OTHER',
+];
 
 export abstract class ReservationDocumentStoragePort {
   abstract generateSignedUploadUrl(params: {

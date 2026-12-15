@@ -14,6 +14,10 @@ export interface ReservationRecord {
   inquiryId: string | null;
   customerId: string;
   customerName: string;
+  customerNationality?: string | null;
+  customerDocumentType?: string | null;
+  /** Tipos de documentos ya registrados en `reservation_documents` (A1/A2). */
+  uploadedDocumentTypes?: string[];
   vehicleId: string;
   vehiclePlate: string;
   vehicleLabel: string;

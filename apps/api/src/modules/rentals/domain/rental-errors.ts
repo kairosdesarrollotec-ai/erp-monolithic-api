@@ -7,6 +7,7 @@ import {
   DomainUnprocessableError,
 } from '../../../common/domain/domain-errors';
 import { RentalStatus } from './rental-status';
+import { formatVideoTooShortMessage } from '../../../common/domain/upload-rules';
 
 export class RentalVersionConflictError extends DomainPreconditionError {
   readonly code = 'RENTAL_VERSION_CONFLICT';
@@ -589,7 +590,20 @@ export class NotaryExceptionNotApplicableError extends DomainUnprocessableError 
   readonly code = 'NOTARY_EXCEPTION_NOT_APPLICABLE';
 
   constructor(result: string) {
-    super(`La evaluacion notarial dio ${result}: solo THIRD_PATH_ELIGIBLE o MANUAL_REVIEW admiten aprobacion de excepcion por Gerencia.`);
+    super(
+      `La evaluacion notarial dio ${result}: solo DOUBLE_DEPOSIT, THIRD_PATH_ELIGIBLE o MANUAL_REVIEW admiten aprobacion de excepcion por Gerencia.`,
+    );
+  }
+}
+
+/** Bloque F3 (15-dic-2026): alquiler sin notaría con garantía doble exige autorización previa de Gerencia + RENIEC favorable. */
+export class DoubleDepositApprovalRequiredError extends DomainUnprocessableError {
+  readonly code = 'DOUBLE_DEPOSIT_APPROVAL_REQUIRED';
+
+  constructor(
+    detail = 'El alquiler sin notaría con doble garantía requiere autorización de Gerencia (Fiorella o José) y verificación biométrica RENIEC favorable antes de formalizar.',
+  ) {
+    super(detail);
   }
 }
 
@@ -661,10 +675,7 @@ export class EvidenceVideoTooShortError extends DomainUnprocessableError {
   readonly code = 'EVIDENCE_VIDEO_TOO_SHORT';
 
   constructor(durationSeconds: number, minSeconds: number) {
-    super(
-      `El video del checklist debe durar al menos ${minSeconds} segundos (5 minutos); se recibió ${durationSeconds} s.`,
-      { durationSeconds, minSeconds },
-    );
+    super(formatVideoTooShortMessage(durationSeconds, minSeconds), { durationSeconds, minSeconds });
   }
 }
 

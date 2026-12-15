@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isCustomerDocumentType } from '../../../../common/domain/customer-document-catalog';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import {
   RentalRepositoryPort,
@@ -310,6 +311,39 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
       },
     });
     return result.count;
+  }
+
+  async copyReservationCustomerDocumentsToRental(
+    reservationId: string,
+    rentalId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<number> {
+    if (!tx.reservationDocument || typeof tx.reservationDocument.findMany !== 'function') {
+      return 0;
+    }
+    const resDocs = await tx.reservationDocument.findMany({
+      where: { reservationId },
+      orderBy: { createdAt: 'asc' },
+    });
+    const customerDocs = resDocs.filter((doc) => isCustomerDocumentType(doc.documentType));
+    if (customerDocs.length === 0) return 0;
+
+    const existingRentalDocs = await tx.rentalDocument.findMany({
+      where: { rentalId },
+      select: { documentType: true, objectUrl: true },
+    });
+    const existingKeys = new Set(existingRentalDocs.map((d) => `${d.documentType}::${d.objectUrl}`));
+    const toCreate = customerDocs.filter((d) => !existingKeys.has(`${d.documentType}::${d.objectUrl}`));
+    if (toCreate.length === 0) return 0;
+
+    const inserted = await tx.rentalDocument.createMany({
+      data: toCreate.map((doc) => ({
+        rentalId,
+        documentType: doc.documentType,
+        objectUrl: doc.objectUrl,
+      })),
+    });
+    return inserted.count;
   }
 
   async findByReservationId(
