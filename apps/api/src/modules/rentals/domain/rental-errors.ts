@@ -7,6 +7,7 @@ import {
   DomainUnprocessableError,
 } from '../../../common/domain/domain-errors';
 import { RentalStatus } from './rental-status';
+import { formatVideoTooShortMessage } from '../../../common/domain/upload-rules';
 
 export class RentalVersionConflictError extends DomainPreconditionError {
   readonly code = 'RENTAL_VERSION_CONFLICT';
@@ -661,10 +662,7 @@ export class EvidenceVideoTooShortError extends DomainUnprocessableError {
   readonly code = 'EVIDENCE_VIDEO_TOO_SHORT';
 
   constructor(durationSeconds: number, minSeconds: number) {
-    super(
-      `El video del checklist debe durar al menos ${minSeconds} segundos (5 minutos); se recibió ${durationSeconds} s.`,
-      { durationSeconds, minSeconds },
-    );
+    super(formatVideoTooShortMessage(durationSeconds, minSeconds), { durationSeconds, minSeconds });
   }
 }
 
