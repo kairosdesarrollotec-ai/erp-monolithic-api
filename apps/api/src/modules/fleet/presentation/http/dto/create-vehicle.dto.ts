@@ -11,6 +11,7 @@ import {
   IsUUID,
   Matches,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { VehicleStatus } from '../../../domain/vehicle';
@@ -90,6 +91,64 @@ export class CreateVehicleDto {
   @IsUrl({ protocols: ['https'], require_tld: true })
   @Matches(/^https:\/\/storage\.googleapis\.com\//, { message: 'video360Url must be a Google Cloud Storage HTTPS URL' })
   video360Url?: string;
+
+  /** Datos que pide la plantilla del contrato (#64/#79). Solo Gerencia los modifica (FLEET.MANAGE_THIRD_PATH). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  chassisSerial?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  engineNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  bodyType?: string;
+
+  /** Codigo interno del vehiculo (V3 de VR-GA-CT-PN-V3-VS.13). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  internalCode?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  initialOdometerKm?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  washPrice?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  extensionRate1To3Hours?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  extensionRate4To5Hours?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  kmPerDay?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  kmPenaltyPerKm?: number;
 
   @IsOptional()
   @Type(() => Number)

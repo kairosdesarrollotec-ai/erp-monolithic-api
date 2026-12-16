@@ -27,6 +27,16 @@ function toDomain(row: {
   passengerCapacity: number | null;
   seatCount?: number | null;
   video360Url?: string | null;
+  chassisSerial?: string | null;
+  engineNumber?: string | null;
+  bodyType?: string | null;
+  internalCode?: string | null;
+  initialOdometerKm?: number | null;
+  kmPerDay?: number | null;
+  washPrice?: Prisma.Decimal | null;
+  extensionRate1To3Hours?: Prisma.Decimal | null;
+  extensionRate4To5Hours?: Prisma.Decimal | null;
+  kmPenaltyPerKm?: Prisma.Decimal | null;
   fuelPrice: Prisma.Decimal | null;
   photoUrl: string | null;
   thirdPathEligible: boolean;
@@ -54,6 +64,16 @@ function toDomain(row: {
     passengerCapacity: row.passengerCapacity,
     seatCount: row.seatCount ?? null,
     video360Url: row.video360Url ?? null,
+    chassisSerial: row.chassisSerial ?? null,
+    engineNumber: row.engineNumber ?? null,
+    bodyType: row.bodyType ?? null,
+    internalCode: row.internalCode ?? null,
+    initialOdometerKm: row.initialOdometerKm ?? null,
+    kmPerDay: row.kmPerDay ?? null,
+    washPrice: row.washPrice != null ? Number(row.washPrice) : null,
+    extensionRate1To3Hours: row.extensionRate1To3Hours != null ? Number(row.extensionRate1To3Hours) : null,
+    extensionRate4To5Hours: row.extensionRate4To5Hours != null ? Number(row.extensionRate4To5Hours) : null,
+    kmPenaltyPerKm: row.kmPenaltyPerKm != null ? Number(row.kmPenaltyPerKm) : null,
     fuelPrice: row.fuelPrice !== null ? Number(row.fuelPrice) : null,
     photoUrl: row.photoUrl,
     thirdPathEligible: row.thirdPathEligible,
@@ -98,6 +118,16 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
         passengerCapacity: input.passengerCapacity,
         seatCount: input.seatCount ?? undefined,
         video360Url: input.video360Url ?? undefined,
+        chassisSerial: input.chassisSerial,
+        engineNumber: input.engineNumber,
+        bodyType: input.bodyType,
+        internalCode: input.internalCode,
+        initialOdometerKm: input.initialOdometerKm,
+        kmPerDay: input.kmPerDay,
+        washPrice: input.washPrice != null ? new Prisma.Decimal(input.washPrice) : input.washPrice === null ? null : undefined,
+        extensionRate1To3Hours: input.extensionRate1To3Hours != null ? new Prisma.Decimal(input.extensionRate1To3Hours) : input.extensionRate1To3Hours === null ? null : undefined,
+        extensionRate4To5Hours: input.extensionRate4To5Hours != null ? new Prisma.Decimal(input.extensionRate4To5Hours) : input.extensionRate4To5Hours === null ? null : undefined,
+        kmPenaltyPerKm: input.kmPenaltyPerKm != null ? new Prisma.Decimal(input.kmPenaltyPerKm) : input.kmPenaltyPerKm === null ? null : undefined,
         fuelPrice:
           input.fuelPrice !== undefined && input.fuelPrice !== null ? new Prisma.Decimal(input.fuelPrice) : undefined,
         photoUrl: input.photoUrl ?? undefined,
@@ -241,6 +271,16 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
         passengerCapacity: input.passengerCapacity ?? undefined,
         seatCount: input.seatCount ?? undefined,
         video360Url: input.video360Url ?? undefined,
+        chassisSerial: input.chassisSerial,
+        engineNumber: input.engineNumber,
+        bodyType: input.bodyType,
+        internalCode: input.internalCode,
+        initialOdometerKm: input.initialOdometerKm,
+        kmPerDay: input.kmPerDay,
+        washPrice: input.washPrice != null ? new Prisma.Decimal(input.washPrice) : input.washPrice === null ? null : undefined,
+        extensionRate1To3Hours: input.extensionRate1To3Hours != null ? new Prisma.Decimal(input.extensionRate1To3Hours) : input.extensionRate1To3Hours === null ? null : undefined,
+        extensionRate4To5Hours: input.extensionRate4To5Hours != null ? new Prisma.Decimal(input.extensionRate4To5Hours) : input.extensionRate4To5Hours === null ? null : undefined,
+        kmPenaltyPerKm: input.kmPenaltyPerKm != null ? new Prisma.Decimal(input.kmPenaltyPerKm) : input.kmPenaltyPerKm === null ? null : undefined,
         fuelPrice:
           input.fuelPrice !== undefined && input.fuelPrice !== null
             ? new Prisma.Decimal(input.fuelPrice)

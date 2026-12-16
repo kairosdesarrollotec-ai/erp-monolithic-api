@@ -1,3 +1,4 @@
+import type { VehicleTemplateData } from '../../domain/vehicle-template-data';
 import { VehicleStatus } from '../../domain/vehicle';
 
 export class CreateVehicleCommand {
@@ -27,5 +28,7 @@ export class CreateVehicleCommand {
     public readonly fuelMaxLines?: number | null,
     public readonly seatCount?: number,
     public readonly video360Url?: string,
+    /** Datos de plantilla del contrato (#64/#79). */
+    public readonly templateData?: VehicleTemplateData,
   ) {}
 }
