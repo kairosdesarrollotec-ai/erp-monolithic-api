@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { ReservationRecord } from '../../application/ports/reservation-repository.port';
-import type { PaymentMethod } from '../../domain/reservation-payment-method';
+import type { PaymentMethod, PaymentSplitRecord } from '../../domain/reservation-payment-method';
 import type { ReservationHoldChannel } from '../../domain/reservation-hold';
 import { buildVehicleDataWarnings } from '../../../../common/domain/vehicle-data-warnings';
 
@@ -56,6 +56,9 @@ export function toReservationRecord(row: ReservationWithRelations): ReservationR
     documentsCompletedAt: row.documentsCompletedAt,
     video360Uploaded: docs.some((d) => d.documentType === 'VIDEO_360'),
     signedAcceptanceUploaded: docs.some((d) => d.documentType === 'SIGNED_ACCEPTANCE'),
+    reservationContractUploaded: docs.some((d) => d.documentType === 'RESERVATION_CONTRACT'),
+    reservationPoliciesSigned: docs.some((d) => d.documentType === 'RESERVATION_POLICIES_SIGNED'),
+    videoSentConfirmationUploaded: docs.some((d) => d.documentType === 'VIDEO_SENT_CONFIRMATION'),
     confirmedAt: row.confirmedAt,
     payment:
       row.paymentMethod && row.paymentAmount != null
@@ -66,6 +69,7 @@ export function toReservationRecord(row: ReservationWithRelations): ReservationR
             payerName: row.payerName ?? '',
             voucherDocumentId: row.paymentVoucherDocumentId,
             registeredBy: row.paymentRegisteredBy,
+            split: ((row as any).paymentSplit as PaymentSplitRecord | null) ?? null,
           }
         : null,
     createdAt: row.createdAt,

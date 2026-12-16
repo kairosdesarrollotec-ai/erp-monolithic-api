@@ -7,7 +7,9 @@ import {
   FuelPenaltyPerLineRequiredError,
   isValidFuelMaxLines,
   isValidPassengerCapacity,
+  isValidSeatCount,
   VehiclePassengerCapacityRequiredError,
+  VehicleSeatCountInvalidError,
   VehiclePlateAlreadyExistsError,
 } from '../../domain/fleet-errors';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
@@ -32,6 +34,11 @@ export class CreateVehicleHandler {
     // DEC-FLT-CAP-001: la capacidad de pasajeros se pide siempre al registrar (G-05).
     if (!isValidPassengerCapacity(command.passengerCapacity)) {
       throw new VehiclePassengerCapacityRequiredError();
+    }
+
+    // 16-dic-2026: numero de asientos opcional; si se informa, no puede ser menor que la capacidad de pasajeros.
+    if (command.seatCount != null && (!isValidSeatCount(command.seatCount) || command.seatCount < (command.passengerCapacity as number))) {
+      throw new VehicleSeatCountInvalidError();
     }
 
     // DEC-FLT-FUEL-001: el precio por línea de combustible es obligatorio y debe ser mayor a 0 (07-nov-2026).
@@ -62,15 +69,18 @@ export class CreateVehicleHandler {
       operatingCompanyId: context.companyId,
       branchId: command.assignedBranchId?.trim() || command.branchId,
       plate: sanitizedPlate,
-      brand: command.brand.trim(),
-      model: command.model.trim(),
+      // 16-dic-2026 (reunion Fiorella): textos de catalogo en MAYUSCULAS.
+      brand: command.brand.trim().toUpperCase(),
+      model: command.model.trim().toUpperCase(),
       year: command.year,
-      color: command.color?.trim() || null,
+      color: command.color?.trim().toUpperCase() || null,
       category: normalizeVehicleCategory(command.category) || 'SEDAN',
       status: command.status ?? 'AVAILABLE',
       dailyRate: command.dailyRate,
       depositMinimum: command.depositMinimum ?? null,
       passengerCapacity: command.passengerCapacity,
+      seatCount: command.seatCount,
+      video360Url: sanitizeStorageUrl(command.video360Url),
       fuelPrice: command.fuelPrice ?? null,
       photoUrl: sanitizeStorageUrl(command.photoUrl),
       suitableForTrocha: command.suitableForTrocha ?? false,

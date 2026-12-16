@@ -6,6 +6,7 @@ import { AlcoholTestResult } from '../../domain/alcohol-test-result';
 import { IdentityMode, NotaryResult, ReniecResult } from '../../domain/notary-result';
 import { RentalPartyRole } from '../../domain/rental-party-role';
 import { ExtensionStatus } from '../../domain/extension-status';
+import type { PaymentSplitRecord } from '../../../reservations/domain/reservation-payment-method';
 import type { ReservationCreditResolution, ReservationCreditSource } from '../../domain/reservation-credit';
 
 export interface RentalScope {
@@ -114,6 +115,7 @@ export interface RentalDepositPaymentRecord {
   destinationBankAccountId?: string | null;
   destinationBankName?: string | null;
   destinationAccountNumber?: string | null;
+  split?: PaymentSplitRecord | null;
 }
 
 export interface RentalPaymentRecord {
@@ -130,6 +132,7 @@ export interface RentalPaymentRecord {
   destinationAccountNumber: string | null;
   voucherDocumentId: string | null;
   breakdownLines?: RentalChargeBreakdownLine[] | null;
+  split?: PaymentSplitRecord | null;
   status: string;
   registeredBy: string;
   registeredAt: Date;
@@ -378,6 +381,8 @@ export interface FormalizeContractPaymentInput {
   destinationBankAccountId?: string;
   destinationBankName?: string;
   destinationAccountNumber?: string;
+  /** Pago dividido: segunda parte en otro medio (amount es el TOTAL). */
+  split?: PaymentSplitRecord | null;
 }
 
 export interface FormalizeContractRentPaymentInput {
@@ -393,6 +398,8 @@ export interface FormalizeContractRentPaymentInput {
   voucherDocumentId?: string;
   breakdownLines?: RentalChargeBreakdownLine[];
   registeredBy: string;
+  /** Pago dividido: segunda parte en otro medio (amount es el TOTAL). */
+  split?: PaymentSplitRecord | null;
 }
 
 export interface CancelRentalInput {

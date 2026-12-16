@@ -3,7 +3,7 @@ import { VehicleDataWarning } from '../../../../common/domain/vehicle-data-warni
 import type { VehicleConflict } from '../../../../common/persistence/vehicle-overlap';
 import { ReservationStatus } from '../../domain/reservation-status';
 import { ChannelMode, CustomerLocation } from '../../domain/channel-mode';
-import { PaymentMethod } from '../../domain/reservation-payment-method';
+import { PaymentMethod, PaymentSplitRecord } from '../../domain/reservation-payment-method';
 import type { ReservationHoldChannel } from '../../domain/reservation-hold';
 
 export interface ReservationRecord {
@@ -37,6 +37,11 @@ export interface ReservationRecord {
   /** Requisitos remotos (BR-RES-005, BR-RES-006, SC-RES-003). */
   video360Uploaded?: boolean;
   signedAcceptanceUploaded?: boolean;
+  /** 16-dic-2026: contrato de reserva firmado y politicas de reserva firmadas (todas las reservas, presenciales y remotas). */
+  reservationContractUploaded?: boolean;
+  reservationPoliciesSigned?: boolean;
+  /** 16-dic-2026 (remota): captura de confirmacion de que el cliente vio el video del vehiculo (reemplaza el video 360 subido en la reserva). */
+  videoSentConfirmationUploaded?: boolean;
   confirmedAt: Date | null;
   /** Decision 8 (22-oct-2026): comprobante del pago registrado (null mientras no se registre). */
   payment?: ReservationPaymentRecord | null;
@@ -63,6 +68,8 @@ export interface ReservationPaymentRecord {
   payerName: string;
   voucherDocumentId: string | null;
   registeredBy: string | null;
+  /** Pago dividido: segunda parte en otro medio (amount = TOTAL; la primera parte es amount - split.amount). */
+  split?: PaymentSplitRecord | null;
 }
 
 export interface RegisterReservationPaymentInput {
@@ -72,6 +79,7 @@ export interface RegisterReservationPaymentInput {
   payerName: string;
   voucherDocumentId?: string;
   registeredBy: string;
+  split?: PaymentSplitRecord | null;
 }
 
 export interface CreateReservationInput {
@@ -196,6 +204,15 @@ export abstract class ReservationRepositoryPort {
 
   abstract list(filter: ListReservationsFilter): Promise<ReservationRecord[]>;
 
+
+  /** 16-dic-2026 (validacion de voucher fase 1): true si otra reserva de la empresa ya uso ese medio + numero de operacion. */
+  abstract isOperationNumberUsed(
+    operatingCompanyId: string,
+    method: string,
+    operationNumber: string,
+    excludeReservationId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean>;
 
   abstract registerPayment(
     id: string,

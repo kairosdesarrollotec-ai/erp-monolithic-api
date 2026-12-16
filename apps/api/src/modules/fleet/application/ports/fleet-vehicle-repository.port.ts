@@ -14,6 +14,8 @@ export interface CreateVehicleInput {
   dailyRate?: number | null;
   depositMinimum?: number | null;
   passengerCapacity: number;
+  seatCount?: number | null;
+  video360Url?: string | null;
   fuelPrice?: number | null;
   photoUrl?: string | null;
   suitableForTrocha?: boolean;
@@ -36,6 +38,8 @@ export interface UpdateVehicleInput {
   dailyRate?: number | null;
   depositMinimum?: number | null;
   passengerCapacity?: number | null;
+  seatCount?: number | null;
+  video360Url?: string | null;
   fuelPrice?: number | null;
   photoUrl?: string | null;
   thirdPathEligible?: boolean;

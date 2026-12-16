@@ -32,6 +32,8 @@ function buildRecord(overrides: Partial<ReservationRecord> = {}): ReservationRec
     paymentPolicyVersion: 1,
     paymentValidatedAt: null,
     documentsCompletedAt: null,
+    reservationContractUploaded: true,
+    reservationPoliciesSigned: true,
     confirmedAt: null,
     createdAt: new Date(),
     createdBy: 'uid-1',
@@ -251,13 +253,33 @@ describe('ConfirmReservationHandler', () => {
     expect(reservations.confirm).not.toHaveBeenCalled();
   });
 
+  it('rechaza con REQUIREMENTS_INCOMPLETE si faltan el contrato de reserva firmado o las politicas firmadas', async () => {
+    const existing = buildRecord({
+      paymentValidatedAt: new Date(),
+      documentsCompletedAt: new Date(),
+      reservationContractUploaded: false,
+      reservationPoliciesSigned: false,
+    });
+    const { reservations, workContext, audit, outbox, transactionManager, matrixAuth } = buildDeps(existing);
+    const handler = new ConfirmReservationHandler(reservations, workContext, audit, outbox, transactionManager, matrixAuth);
+
+    await expect(
+      handler.execute(new ConfirmReservationCommand('res-1', 'uid-1', 'company-1', 'branch-1', 1)),
+    ).rejects.toMatchObject({
+      code: 'REQUIREMENTS_INCOMPLETE',
+      httpStatus: 422,
+      extra: { missingRequirements: expect.arrayContaining(['contrato de reserva firmado', 'políticas de reserva leídas y firmadas']) },
+    });
+    expect(reservations.confirm).not.toHaveBeenCalled();
+  });
+
   describe('HU-04 / BDD-RES-001 / SC-RES-007 (Reserva Remota)', () => {
-    it('rechaza con RESERVATION_REQUIREMENTS_NOT_MET si es remota y falta video 360 y aceptacion firmada', async () => {
+    it('rechaza con RESERVATION_REQUIREMENTS_NOT_MET si es remota y falta la captura de video visto y aceptacion firmada', async () => {
       const existing = buildRecord({
         channelMode: 'VIRTUAL',
         paymentValidatedAt: new Date(),
         documentsCompletedAt: new Date(),
-        video360Uploaded: false,
+        videoSentConfirmationUploaded: false,
         signedAcceptanceUploaded: false,
       });
       const { reservations, workContext, audit, outbox, transactionManager, matrixAuth } = buildDeps(existing);
@@ -268,7 +290,7 @@ describe('ConfirmReservationHandler', () => {
       ).rejects.toMatchObject({
         code: 'RESERVATION_REQUIREMENTS_NOT_MET',
         httpStatus: 422,
-        missingRequirements: expect.arrayContaining(['video 360 del vehículo', 'documento de aceptación firmado']),
+        missingRequirements: expect.arrayContaining(['captura de confirmación de que el cliente vio el video del vehículo', 'documento de aceptación firmado']),
       });
       expect(reservations.confirm).not.toHaveBeenCalled();
     });
@@ -278,7 +300,7 @@ describe('ConfirmReservationHandler', () => {
         customerLocation: 'FUERA_DE_AYACUCHO',
         paymentValidatedAt: new Date(),
         documentsCompletedAt: new Date(),
-        video360Uploaded: true,
+        videoSentConfirmationUploaded: true,
         signedAcceptanceUploaded: false,
       });
       const { reservations, workContext, audit, outbox, transactionManager, matrixAuth } = buildDeps(existing);
@@ -292,13 +314,13 @@ describe('ConfirmReservationHandler', () => {
       });
     });
 
-    it('confirma reserva remota cuando tiene video 360 y aceptacion firmada', async () => {
+    it('confirma reserva remota cuando tiene la captura de video visto y aceptacion firmada', async () => {
       const existing = buildRecord({
         channelMode: 'VIRTUAL',
         customerLocation: 'FUERA_DE_AYACUCHO',
         paymentValidatedAt: new Date(),
         documentsCompletedAt: new Date(),
-        video360Uploaded: true,
+        videoSentConfirmationUploaded: true,
         signedAcceptanceUploaded: true,
       });
       const { reservations, workContext, audit, outbox, transactionManager, matrixAuth } = buildDeps(existing);

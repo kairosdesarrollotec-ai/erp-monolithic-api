@@ -270,6 +270,7 @@ export class ReservationsController {
         dto.payerName,
         dto.operationNumber,
         dto.voucherDocumentId,
+        dto.secondary,
       ),
     );
     return toReservationResponse(updated);

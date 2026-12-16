@@ -61,32 +61,36 @@ describe('toReservationResponse', () => {
     expect(virtualResp.customerLocation).toBe('FUERA_DE_AYACUCHO');
   });
 
-  it('HU-04 / BDD-RES-001: mapea requirements remotos (isRemote, video360Uploaded, signedAcceptanceUploaded) y missingRequirements', () => {
+  it('HU-04 / BDD-RES-001: mapea requirements remotos (isRemote, signedAcceptanceUploaded, captura de video visto) y missingRequirements', () => {
     const presencialResp = toReservationResponse(record({ channelMode: 'PRESENCIAL', customerLocation: 'AYACUCHO', canComeToOffice: true }));
     expect(presencialResp.requirements.isRemote).toBe(false);
     expect(presencialResp.missingRequirements).not.toContain('VIDEO_360');
     expect(presencialResp.missingRequirements).not.toContain('SIGNED_ACCEPTANCE');
 
     const remoteResp = toReservationResponse(record({
+      status: 'DRAFT',
       channelMode: 'VIRTUAL',
-      video360Uploaded: false,
+      videoSentConfirmationUploaded: false,
       signedAcceptanceUploaded: false,
     }));
     expect(remoteResp.requirements.isRemote).toBe(true);
     expect(remoteResp.requirements.video360Uploaded).toBe(false);
     expect(remoteResp.requirements.signedAcceptanceUploaded).toBe(false);
-    expect(remoteResp.missingRequirements).toContain('VIDEO_360');
+    expect(remoteResp.missingRequirements).toContain('VIDEO_SENT_CONFIRMATION');
     expect(remoteResp.missingRequirements).toContain('SIGNED_ACCEPTANCE');
 
     const remoteFulfilled = toReservationResponse(record({
+      status: 'DRAFT',
       channelMode: 'VIRTUAL',
-      video360Uploaded: true,
+      videoSentConfirmationUploaded: true,
+      reservationContractUploaded: true,
+      reservationPoliciesSigned: true,
       signedAcceptanceUploaded: true,
     }));
     expect(remoteFulfilled.requirements.isRemote).toBe(true);
-    expect(remoteFulfilled.requirements.video360Uploaded).toBe(true);
+    expect(remoteFulfilled.requirements.videoSentConfirmationUploaded).toBe(true);
     expect(remoteFulfilled.requirements.signedAcceptanceUploaded).toBe(true);
-    expect(remoteFulfilled.missingRequirements).not.toContain('VIDEO_360');
+    expect(remoteFulfilled.missingRequirements).not.toContain('VIDEO_SENT_CONFIRMATION');
     expect(remoteFulfilled.missingRequirements).not.toContain('SIGNED_ACCEPTANCE');
   });
 
@@ -184,7 +188,7 @@ describe('toReservationResponse', () => {
     expect(activePresencial.holdMaxMinutes).toBe(60);
     expect(activePresencial.holdMaxExpiresAt).toBe('2026-12-03T15:00:00.000Z');
     expect(activePresencial.holdExtensionsUsed).toBe(0);
-    expect(activePresencial.requirements.missingDocuments).toEqual(['CUSTOMER_DOCUMENT']);
+    expect(activePresencial.requirements.missingDocuments).toEqual(['CUSTOMER_DOCUMENT', 'RESERVATION_CONTRACT', 'RESERVATION_POLICIES_SIGNED']);
 
     // 2. Pago registrado en borrador: libera hold con holdReleasedReason = PAYMENT_REGISTERED
     const paidDraft = toReservationResponse(
@@ -227,14 +231,16 @@ describe('toReservationResponse', () => {
         channelMode: 'VIRTUAL',
         paymentValidatedAt: null,
         documentsCompletedAt: null,
-        video360Uploaded: false,
+        videoSentConfirmationUploaded: false,
         signedAcceptanceUploaded: false,
       }),
       { now },
     );
     expect(remoteMissingDocs.requirements.missingDocuments).toEqual([
       'CUSTOMER_DOCUMENT',
-      'VIDEO_360',
+      'RESERVATION_CONTRACT',
+      'RESERVATION_POLICIES_SIGNED',
+      'VIDEO_SENT_CONFIRMATION',
       'SIGNED_ACCEPTANCE',
     ]);
   });

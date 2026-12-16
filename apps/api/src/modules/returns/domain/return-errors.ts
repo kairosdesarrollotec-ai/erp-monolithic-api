@@ -319,6 +319,17 @@ export class ReturnNoDepositToSettleError extends DomainUnprocessableError {
 }
 
 /** Fiorella 2026-10-16 (DEV-03): alcoholímetro desfavorable = check "no cumple rango" + foto de la prueba OBLIGATORIA. */
+/** 16-dic-2026 (reunion Fiorella): el alcolimetro de la devolucion tambien exige video, igual que en la entrega. */
+export class AlcoholTestVideoRequiredError extends DomainUnprocessableError {
+  readonly code = 'ALCOHOL_TEST_VIDEO_REQUIRED';
+
+  constructor() {
+    super(
+      'El video de la prueba de alcolímetro es obligatorio en la devolución (video/mp4 o video/webm en zona ALCOHOL_TEST). Súbelo antes de registrar el resultado.',
+    );
+  }
+}
+
 export class AlcoholTestPhotoRequiredError extends DomainUnprocessableError {
   readonly code = 'ALCOHOL_TEST_PHOTO_REQUIRED';
 

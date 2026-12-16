@@ -16,6 +16,10 @@ export interface FleetVehicle {
   depositMinimum?: number | null;
   /** Pasajeros que admite el vehiculo (1..60); tope de acompanantes del alquiler. */
   passengerCapacity?: number | null;
+  /** Numero de asientos segun tarjeta de propiedad (>= passengerCapacity). */
+  seatCount?: number | null;
+  /** URL del video 360 del vehiculo (Flota); lo usa el personal para enviarlo al cliente en reservas remotas. */
+  video360Url?: string | null;
   /** Precio del combustible por unidad (PEN); insumo de la multa por combustible (aun no calculada). */
   fuelPrice?: number | null;
   photoUrl?: string | null;

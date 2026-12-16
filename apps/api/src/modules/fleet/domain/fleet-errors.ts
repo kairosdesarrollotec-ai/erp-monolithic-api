@@ -29,6 +29,20 @@ export function isValidPassengerCapacity(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 60;
 }
 
+/** 16-dic-2026: numero de asientos valido (entero 1..60). */
+export function isValidSeatCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 60;
+}
+
+/** 16-dic-2026: la capacidad de pasajeros no puede superar el numero de asientos de la tarjeta de propiedad. */
+export class VehicleSeatCountInvalidError extends DomainBadRequestError {
+  readonly code = 'VEHICLE_SEAT_COUNT_INVALID';
+
+  constructor(detail = 'El número de asientos debe ser un entero entre 1 y 60 y no puede ser menor que la capacidad de pasajeros.') {
+    super(detail);
+  }
+}
+
 export class VehiclePassengerCapacityRequiredError extends DomainBadRequestError {
   readonly code = 'PASSENGER_CAPACITY_REQUIRED';
 

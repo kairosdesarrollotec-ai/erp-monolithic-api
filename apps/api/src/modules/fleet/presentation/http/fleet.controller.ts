@@ -134,6 +134,8 @@ export class FleetController {
         dto.rateLibre,
         dto.fuelPenaltyPerLine,
         dto.fuelMaxLines,
+        dto.seatCount,
+        dto.video360Url,
       ),
     );
 
@@ -302,6 +304,8 @@ export class FleetController {
         dto.rateLibre,
         dto.fuelPenaltyPerLine,
         dto.fuelMaxLines,
+        dto.seatCount,
+        dto.video360Url,
       ),
     );
 

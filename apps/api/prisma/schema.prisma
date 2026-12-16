@@ -572,6 +572,10 @@ model Vehicle {
   depositMinimum     Decimal? @map("deposit_minimum") @db.Decimal(10, 2)
   /// Cantidad de pasajeros que admite el vehiculo (1..60). Tope de acompanantes de un alquiler (G-05, Fiorella 2026-10-16). NULL = sin tope.
   passengerCapacity  Int?     @map("passenger_capacity")
+  /// 16-dic-2026 (reunion Fiorella): numero de asientos segun tarjeta de propiedad (passenger_capacity <= seat_count).
+  seatCount          Int?     @map("seat_count")
+  /// 16-dic-2026: video 360 del vehiculo (URL de objeto en almacenamiento); lo consulta el personal para enviarlo al cliente.
+  video360Url        String?  @map("video_360_url")
   /// Precio del combustible por unidad para este vehiculo (PEN). Insumo de la multa por combustible, que AUN NO se calcula (F-05).
   fuelPrice          Decimal? @map("fuel_price") @db.Decimal(10, 2)
   photoUrl           String?  @map("photo_url")
@@ -865,6 +869,8 @@ model Reservation {
   payerName                 String?   @map("payer_name") @db.VarChar(120)
   paymentVoucherDocumentId  String?   @map("payment_voucher_document_id") @db.Uuid
   paymentRegisteredBy       String?   @map("payment_registered_by")
+  /// 16-dic-2026 (reunion Fiorella): segunda parte del pago dividido en dos medios ({amount, method, operationNumber, voucherDocumentId}); payment_amount sigue siendo el TOTAL.
+  paymentSplit              Json?     @map("payment_split")
   confirmedAt           DateTime?         @map("confirmed_at")
   /// 2026-12-04: Fecha/hora en que venció el bloqueo temporal (hold) de la reserva en borrador.
   holdExpiredAt         DateTime?         @map("hold_expired_at")
@@ -1454,6 +1460,8 @@ model RentalDeposit {
   externalAgentVerifiedBy  String?   @map("external_agent_verified_by")
   paymentVoucherDocumentId String?   @map("payment_voucher_document_id") @db.Uuid
   paymentRegisteredBy      String?   @map("payment_registered_by")
+  /// 16-dic-2026: segunda parte del pago dividido en dos medios; payment_amount sigue siendo el TOTAL cobrado.
+  paymentSplit             Json?     @map("payment_split")
   destinationBankAccountId String?   @map("destination_bank_account_id") @db.Uuid
   destinationBankName      String?   @map("destination_bank_name") @db.VarChar(60)
   destinationAccountNumber String?   @map("destination_account_number") @db.VarChar(40)
@@ -1513,6 +1521,8 @@ model RentalPayment {
   destinationBankName      String?   @map("destination_bank_name") @db.VarChar(60)
   destinationAccountNumber String?   @map("destination_account_number") @db.VarChar(40)
   voucherDocumentId        String?   @map("voucher_document_id") @db.Uuid
+  /// 16-dic-2026: segunda parte del pago dividido en dos medios; amount sigue siendo el TOTAL.
+  paymentSplit             Json?     @map("payment_split")
   /// H-P1b (10-dic-2026): snapshot de líneas que componen el pago (ALQUILER, SERVICIO_CONDUCTOR, RESERVA_APLICADA).
   breakdownLines           Json?     @map("breakdown_lines")
   status                   String    @default("PAID") @db.VarChar(20)

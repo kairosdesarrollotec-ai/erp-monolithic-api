@@ -135,7 +135,7 @@ export class DepositReviewService {
     // --- Puntos automáticos (BR-DEV-GAR-003) ------------------------------------------------------------------------
     const evidenceRows = ret.evidences ?? (await this.returns.listEvidences(returnId, scope)) ?? [];
     const checklistEvidence = evidenceRows.filter(
-      (e) => !(e.type === 'PHOTO' && e.zone === RETURN_ALCOHOL_TEST_EVIDENCE_ZONE),
+      (e) => e.zone !== RETURN_ALCOHOL_TEST_EVIDENCE_ZONE,
     );
     const photos = checklistEvidence.filter((e) => e.type === 'PHOTO').length;
     const videos = checklistEvidence.filter((e) => e.type === 'VIDEO').length;

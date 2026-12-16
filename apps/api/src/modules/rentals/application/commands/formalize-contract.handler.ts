@@ -23,7 +23,16 @@ import {
 } from '../../domain/rental-errors';
 import { computeDepositBreakdown, computeNoDepositBreakdown, resolveReservationCredit, toCents, fromCents, ReservationCreditResolution } from '../../domain/reservation-credit';
 import { requiredGuarantee } from '../../domain/guarantee-requirement';
-import { missingPaymentProof, PAYMENT_METHODS, PaymentMethod } from '../../../reservations/domain/reservation-payment-method';
+import {
+  missingPaymentProof,
+  PAYMENT_METHODS,
+  PaymentMethod,
+  toPaymentSplitRecord,
+  validateSecondaryPayment,
+  type PaymentSplitRecord,
+  type SecondaryPaymentInput,
+} from '../../../reservations/domain/reservation-payment-method';
+import { InvalidSplitPaymentError } from '../../../reservations/domain/reservation-errors';
 import { contractVariantCode, contractVariantLabel, isCompanyDriverVariantCode } from '../../domain/contract-variant';
 import { computeRentalCosts, VehicleRates } from '../../domain/rental-file-rules';
 import { resolveBillingWindow } from '../../domain/billing-window';
@@ -408,6 +417,7 @@ export class FormalizeContractHandler {
                   operationNumber: rentPayment.operationNumber ?? null,
                   payerName: rentPayment.payerName ?? null,
                   voucherDocumentId: rentPayment.voucherDocumentId ?? null,
+                  split: rentPayment.split ?? null,
                   breakdownLines: chargeBreakdown.lines,
                 }
               : null,
@@ -420,6 +430,7 @@ export class FormalizeContractHandler {
                   payerIsExternalAgent: payment.payerIsExternalAgent,
                   externalAgentVerifiedBy: payment.externalAgentVerifiedBy ?? null,
                   voucherDocumentId: payment.voucherDocumentId ?? null,
+                  split: payment.split ?? null,
                 }
               : null,
             newStatus: 'PENDING_DELIVERY',
@@ -518,7 +529,55 @@ export class FormalizeContractHandler {
       externalAgentVerifiedBy: input.payerIsExternalAgent ? command.firebaseUid : undefined,
       voucherDocumentId: input.voucherDocumentId,
       registeredBy: command.firebaseUid,
+      split: await this.resolveSecondaryPayment(
+        amountToCollect,
+        input.secondary,
+        { method: input.method as PaymentMethod, operationNumber: input.operationNumber },
+        input.payerName,
+        command.id,
+        tx,
+      ),
     };
+  }
+
+  /**
+   * Pago dividido (16-dic-2026): valida la segunda parte (otro medio) contra el total y su comprobante.
+   */
+  private async resolveSecondaryPayment(
+    totalAmount: string,
+    secondary: SecondaryPaymentInput | undefined,
+    primary: { method: PaymentMethod; operationNumber?: string },
+    payerName: string | undefined,
+    rentalId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<PaymentSplitRecord | null> {
+    if (!secondary) return null;
+    if (!PAYMENT_METHODS.includes(secondary.method)) {
+      throw new BadRequestException({
+        code: 'INVALID_PAYMENT_METHOD',
+        detail: `Medio de pago no válido para el segundo pago. Use ${PAYMENT_METHODS.join(', ')}.`,
+      });
+    }
+    const issue = validateSecondaryPayment(totalAmount, secondary, primary);
+    if (issue) {
+      throw new InvalidSplitPaymentError(issue);
+    }
+    const missing = missingPaymentProof({
+      method: secondary.method,
+      operationNumber: secondary.operationNumber,
+      payerName: payerName ?? 'pagador',
+      voucherDocumentId: secondary.voucherDocumentId,
+    });
+    if (missing.length > 0) {
+      throw new GuaranteePaymentProofRequiredError(missing.map((m) => `segundo medio: ${m}`));
+    }
+    if (secondary.voucherDocumentId) {
+      const voucher = await this.rentals.findRentalDocumentById(secondary.voucherDocumentId, rentalId, tx);
+      if (!voucher || voucher.documentType !== 'PAYMENT_VOUCHER') {
+        throw new GuaranteeVoucherNotFoundError();
+      }
+    }
+    return toPaymentSplitRecord(secondary);
   }
 
   /**
@@ -562,6 +621,14 @@ export class FormalizeContractHandler {
       payerDocumentNumber: input.payerDocumentNumber,
       voucherDocumentId: input.voucherDocumentId,
       registeredBy: command.firebaseUid,
+      split: await this.resolveSecondaryPayment(
+        input.amount,
+        input.secondary,
+        { method: input.method as PaymentMethod, operationNumber: input.operationNumber },
+        input.payerName,
+        command.id,
+        tx,
+      ),
     };
   }
 }

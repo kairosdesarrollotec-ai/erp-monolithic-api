@@ -25,5 +25,7 @@ export class CreateVehicleCommand {
     public readonly rateLibre?: number,
     public readonly fuelPenaltyPerLine?: number,
     public readonly fuelMaxLines?: number | null,
+    public readonly seatCount?: number,
+    public readonly video360Url?: string,
   ) {}
 }

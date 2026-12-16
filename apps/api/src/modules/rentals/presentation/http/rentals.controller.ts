@@ -637,6 +637,7 @@ export class RentalsController {
               payerIsExternalAgent: guaranteeInput.payerIsExternalAgent,
               externalAgentVerified: guaranteeInput.externalAgentVerified === true,
               voucherDocumentId: guaranteeInput.voucherDocumentId,
+              secondary: guaranteeInput.secondary,
             }
           : undefined,
         dto.fingerprintTaken === true,
@@ -649,6 +650,7 @@ export class RentalsController {
               payerName: rentInput.payerName,
               payerDocumentNumber: rentInput.payerDocumentNumber,
               voucherDocumentId: rentInput.voucherDocumentId,
+              secondary: rentInput.secondary,
             }
           : undefined,
         undefined,
