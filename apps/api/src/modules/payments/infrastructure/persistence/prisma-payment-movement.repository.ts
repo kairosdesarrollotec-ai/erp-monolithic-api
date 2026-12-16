@@ -12,6 +12,20 @@ import {
   type RentalChargeBreakdownLine,
 } from '../../../rentals/domain/rental-charge-breakdown';
 import { formatPendingChargeConcept } from '../../domain/pending-charge-rules';
+import { formatPaymentSplitSummary } from '../../domain/payment-split-summary';
+
+/** Texto del pago dividido para la columna Detalle (`breakdownSummary`); si ya hay un desglose, se agrega al final. */
+function splitSummaryField(
+  total: number,
+  currency: string,
+  method: string | null,
+  split: unknown,
+  existingSummary?: string,
+): { breakdownSummary?: string } {
+  const summary = formatPaymentSplitSummary(total, currency, method, split);
+  if (!summary) return {};
+  return { breakdownSummary: existingSummary ? `${existingSummary}. ${summary}` : summary };
+}
 
 const PARTY = {
   customer: { select: { fullName: true } },
@@ -119,6 +133,7 @@ export class PrismaPaymentMovementRepository implements PaymentMovementRepositor
         rentalId: null,
         clientName: r.customer?.fullName ?? '',
         vehiclePlate: r.vehicle?.plate ?? null,
+        ...splitSummaryField(Number(r.paymentAmount), r.currency, r.paymentMethod, r.paymentSplit),
       })),
       ...deposits.map((d) => ({
         id: d.id,
@@ -136,6 +151,7 @@ export class PrismaPaymentMovementRepository implements PaymentMovementRepositor
         rentalId: d.rentalId,
         clientName: d.rental?.customer?.fullName ?? '',
         vehiclePlate: d.rental?.vehicle?.plate ?? null,
+        ...splitSummaryField(Number(d.paymentAmount), d.currency, d.paymentMethod, d.paymentSplit),
       })),
       ...rents.map((p) => {
         const lines = Array.isArray(p.breakdownLines)
@@ -163,6 +179,13 @@ export class PrismaPaymentMovementRepository implements PaymentMovementRepositor
                 breakdownSummary: formatBreakdownLinesSummary(lines, Number(p.amount), p.currency),
               }
             : {}),
+          ...splitSummaryField(
+            Number(p.amount),
+            p.currency,
+            p.method,
+            p.paymentSplit,
+            lines && lines.length > 0 ? formatBreakdownLinesSummary(lines, Number(p.amount), p.currency) : undefined,
+          ),
         };
       }),
       ...paidCharges.map((c) => {
