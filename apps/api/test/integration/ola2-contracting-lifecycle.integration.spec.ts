@@ -65,6 +65,10 @@ import { CloseFinancialHandler } from '../../src/modules/returns/application/com
 import { CloseFinancialCommand } from '../../src/modules/returns/application/commands/close-financial.command';
 import { MANUAL_CHECK_KEYS } from '../../src/modules/returns/domain/deposit-review';
 
+// El horario de notaría se evalúa con la hora de asistencia: se fija un martes 10:00 (Lima), dentro del horario,
+// para que estas pruebas no dependan de la hora en que corra el CI (después de las 19:00 la matriz exige doble garantía).
+const NOTARY_OPEN_AT = new Date('2026-12-15T15:00:00Z');
+
 describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Postgres real)', () => {
   let db: TestDatabase;
   let prisma: PrismaClient;
@@ -271,7 +275,7 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
     });
     const evalHandler = new EvaluateNotaryHandler(rentalRepo, workContext, matrixAuth, txManager, audit, outbox, evidenceRepo);
     const evaluated = await evalHandler.execute(
-      new EvaluateNotaryCommand(created.id, UID, company, branch, alcoholed.version, true, false, undefined, 'NOTARY'),
+      new EvaluateNotaryCommand(created.id, UID, company, branch, alcoholed.version, true, false, undefined, 'NOTARY', undefined, undefined, undefined, NOTARY_OPEN_AT),
     );
 
     return evaluated.rental;
@@ -610,7 +614,7 @@ describe('Ola 2 — Ciclo de Contratación, Numeración, Volver y Evidencias (Po
         new PrismaRentalEvidenceRepository(ps),
       );
       await expect(
-        evalHandler.execute(new EvaluateNotaryCommand(rental.id, UID, company, branch, formalized.version, true, false, undefined, 'NOTARY')),
+        evalHandler.execute(new EvaluateNotaryCommand(rental.id, UID, company, branch, formalized.version, true, false, undefined, 'NOTARY', undefined, undefined, undefined, NOTARY_OPEN_AT)),
       ).rejects.toThrow(RentalStateConflictError);
     });
 

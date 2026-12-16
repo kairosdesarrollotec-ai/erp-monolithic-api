@@ -75,6 +75,10 @@ import { PrismaReservationDepositPolicyRepository } from '../../src/modules/para
 import { ReservationExceedsGuaranteeError } from '../../src/modules/reservations/domain/reservation-errors';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 
+// El horario de notaría se evalúa con la hora de asistencia: se fija un martes 10:00 (Lima), dentro del horario,
+// para que estas pruebas no dependan de la hora en que corra el CI (después de las 19:00 la matriz exige doble garantía).
+const NOTARY_OPEN_AT = new Date('2026-12-15T15:00:00Z');
+
 describe('Hallazgos re-test 10-dic-2026 — Integración Postgres real (H-P1, H-P1b, H-D2, H-D3, H-N21)', () => {
   let db: TestDatabase;
   let prisma: PrismaClient;
@@ -330,6 +334,10 @@ describe('Hallazgos re-test 10-dic-2026 — Integración Postgres real (H-P1, H-
         false,
         undefined,
         'NOTARY',
+        undefined,
+        undefined,
+        undefined,
+        NOTARY_OPEN_AT,
       ),
     );
 

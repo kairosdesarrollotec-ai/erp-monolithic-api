@@ -30,6 +30,10 @@ import { SystemClock } from '../../src/common/application/ports/clock.port';
  * para adjuntos obligatorios del paso 3 (BIOMETRIC_SHEET y RENIEC_RECORD),
  * modalidades NOTARY y RENIEC, borrado en paso 3 y no afectación de conteos del paso 4.
  */
+// El horario de notaría se evalúa con la hora de asistencia: se fija un martes 10:00 (Lima), dentro del horario,
+// para que estas pruebas no dependan de la hora en que corra el CI (después de las 19:00 la matriz exige doble garantía).
+const NOTARY_OPEN_AT = new Date('2026-12-15T15:00:00Z');
+
 describe('Paso 3: Adjuntos obligatorios (BIOMETRIC_SHEET / RENIEC_RECORD) y modalidades (Postgres real)', () => {
   jest.setTimeout(30000);
 
@@ -177,7 +181,7 @@ describe('Paso 3: Adjuntos obligatorios (BIOMETRIC_SHEET / RENIEC_RECORD) y moda
     // 1. Sin hoja biométrica -> 422 BIOMETRIC_SHEET_REQUIRED
     await expect(
       deps.evaluateHandler.execute(
-        new EvaluateNotaryCommand(rental.id, UID_GERENTE, company, branch, rental.version, true, false, undefined, 'NOTARY'),
+        new EvaluateNotaryCommand(rental.id, UID_GERENTE, company, branch, rental.version, true, false, undefined, 'NOTARY', undefined, undefined, undefined, NOTARY_OPEN_AT),
       ),
     ).rejects.toMatchObject({ code: 'BIOMETRIC_SHEET_REQUIRED', httpStatus: 422 });
 
@@ -192,7 +196,7 @@ describe('Paso 3: Adjuntos obligatorios (BIOMETRIC_SHEET / RENIEC_RECORD) y moda
 
     // 3. Evaluar en modalidad NOTARY -> avanza a CONTRACTING y persiste identity_mode = 'NOTARY'
     const result = await deps.evaluateHandler.execute(
-      new EvaluateNotaryCommand(rental.id, UID_GERENTE, company, branch, rental.version, true, false, undefined, 'NOTARY'),
+      new EvaluateNotaryCommand(rental.id, UID_GERENTE, company, branch, rental.version, true, false, undefined, 'NOTARY', undefined, undefined, undefined, NOTARY_OPEN_AT),
     );
     expect(result.rental.status).toBe('CONTRACTING');
     expect(result.evaluation.identityMode).toBe('NOTARY');
@@ -211,7 +215,7 @@ describe('Paso 3: Adjuntos obligatorios (BIOMETRIC_SHEET / RENIEC_RECORD) y moda
     // 1. Sin constancia -> 422 RENIEC_RECORD_REQUIRED
     await expect(
       deps.evaluateHandler.execute(
-        new EvaluateNotaryCommand(rental.id, UID_GERENTE, company, branch, rental.version, false, true, undefined, 'RENIEC'),
+        new EvaluateNotaryCommand(rental.id, UID_GERENTE, company, branch, rental.version, false, true, undefined, 'RENIEC', undefined, undefined, undefined, NOTARY_OPEN_AT),
       ),
     ).rejects.toMatchObject({ code: 'RENIEC_RECORD_REQUIRED', httpStatus: 422 });
 
@@ -239,6 +243,7 @@ describe('Paso 3: Adjuntos obligatorios (BIOMETRIC_SHEET / RENIEC_RECORD) y moda
         'José Pariona',
         'FAVORABLE',
         false,
+        NOTARY_OPEN_AT,
       ),
     );
     expect(result.rental.status).toBe('CONTRACTING');
@@ -288,7 +293,7 @@ describe('Paso 3: Adjuntos obligatorios (BIOMETRIC_SHEET / RENIEC_RECORD) y moda
 
     await expect(
       deps.evaluateHandler.execute(
-        new EvaluateNotaryCommand(rental.id, UID_GERENTE, company, branch, rental.version, false, true, undefined, 'RENIEC'),
+        new EvaluateNotaryCommand(rental.id, UID_GERENTE, company, branch, rental.version, false, true, undefined, 'RENIEC', undefined, undefined, undefined, NOTARY_OPEN_AT),
       ),
     ).rejects.toMatchObject({ code: 'PROHIBITED_VEHICLE_NOTARY_EXEMPTION', httpStatus: 422 });
 
