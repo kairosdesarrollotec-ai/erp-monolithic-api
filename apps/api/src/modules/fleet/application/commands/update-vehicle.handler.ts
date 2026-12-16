@@ -11,7 +11,9 @@ import {
   FuelPenaltyPerLineRequiredError,
   isValidFuelMaxLines,
   isValidPassengerCapacity,
+  isValidSeatCount,
   VehiclePassengerCapacityRequiredError,
+  VehicleSeatCountInvalidError,
 } from '../../domain/fleet-errors';
 
 /**
@@ -75,6 +77,18 @@ export class UpdateVehicleHandler {
       });
     }
 
+    // 16-dic-2026: numero de asientos coherente con la capacidad de pasajeros (resultante tras la edicion).
+    const effectiveSeats = command.seatCount ?? existing.seatCount ?? null;
+    const effectivePassengers = command.passengerCapacity ?? existing.passengerCapacity ?? null;
+    if (command.seatCount !== undefined && !isValidSeatCount(command.seatCount)) {
+      throw new VehicleSeatCountInvalidError();
+    }
+    if (effectiveSeats != null && effectivePassengers != null && effectiveSeats < effectivePassengers) {
+      throw new VehicleSeatCountInvalidError(
+        `El número de asientos (${effectiveSeats}) no puede ser menor que la capacidad de pasajeros (${effectivePassengers}).`,
+      );
+    }
+
     // DEC-ALQ-THIRDPATH-001: solo Gerencia (accion FLEET.MANAGE_THIRD_PATH de la matriz ADM-02) cambia la marca.
     const thirdPathChanges =
       command.thirdPathEligible !== undefined && command.thirdPathEligible !== (existing.thirdPathEligible ?? false);
@@ -99,14 +113,16 @@ export class UpdateVehicleHandler {
 
     const updated = await this.vehicles.update(command.vehicleId, scope, {
       branchId: command.assignedBranchId?.trim() || existing.branchId,
-      brand: command.brand != null ? command.brand.trim() : existing.brand,
-      model: command.model != null ? command.model.trim() : existing.model,
+      brand: (command.brand != null ? command.brand.trim() : existing.brand).toUpperCase(),
+      model: (command.model != null ? command.model.trim() : existing.model).toUpperCase(),
       year: command.year,
-      color: command.color?.trim() || null,
+      color: command.color?.trim().toUpperCase() || null,
       category: normalizeVehicleCategory(command.category) || existing.category,
       dailyRate: command.dailyRate,
       depositMinimum: command.depositMinimum,
       passengerCapacity: command.passengerCapacity,
+      seatCount: command.seatCount,
+      video360Url: sanitizeStorageUrl(command.video360Url),
       fuelPrice: command.fuelPrice,
       photoUrl: sanitizeStorageUrl(command.photoUrl),
       thirdPathEligible: thirdPathChanges ? command.thirdPathEligible : undefined,
@@ -121,7 +137,7 @@ export class UpdateVehicleHandler {
     // B7: auditoria de quien/cuando edito el vehiculo, con el diff antes/despues de los campos que cambiaron.
     const tracked = [
       'branchId', 'brand', 'model', 'year', 'color', 'category',
-      'dailyRate', 'depositMinimum', 'passengerCapacity', 'fuelPrice', 'photoUrl', 'thirdPathEligible',
+      'dailyRate', 'depositMinimum', 'passengerCapacity', 'seatCount', 'video360Url', 'fuelPrice', 'photoUrl', 'thirdPathEligible',
       'suitableForTrocha', 'rateNormal', 'ratePlus', 'rateLibre', 'fuelPenaltyPerLine', 'fuelMaxLines',
     ] as const;
     const changes: Record<string, { from: unknown; to: unknown }> = {};

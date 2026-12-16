@@ -189,6 +189,22 @@ export class InvalidDepositAmountError extends DomainUnprocessableError {
   }
 }
 
+/** 16-dic-2026: la segunda parte del pago dividido es invalida (monto, o mismo comprobante repetido). */
+export class InvalidSplitPaymentError extends DomainUnprocessableError {
+  readonly code = 'INVALID_SPLIT_PAYMENT';
+
+  constructor(reason: 'SECOND_AMOUNT_INVALID' | 'SECOND_NOT_BELOW_TOTAL' | 'SAME_OPERATION_NUMBER') {
+    super(
+      reason === 'SECOND_AMOUNT_INVALID'
+        ? 'El monto del segundo medio de pago debe ser mayor que cero.'
+        : reason === 'SECOND_NOT_BELOW_TOTAL'
+          ? 'El monto del segundo medio de pago debe ser menor que el total; si se paga todo con un solo medio, no use el pago dividido.'
+          : 'Los dos medios de pago no pueden repetir el mismo numero de operacion.',
+      { reason },
+    );
+  }
+}
+
 /** Decision 8 (propuesta): todo pago exige comprobante; en EFECTIVO basta el nº de recibo o el comprobante. */
 export class PaymentProofRequiredError extends DomainUnprocessableError {
   readonly code = 'PAYMENT_PROOF_REQUIRED';
@@ -291,3 +307,12 @@ export class HoldExtensionLimitExceededError extends DomainUnprocessableError {
   }
 }
 
+
+/** 16-dic-2026: el numero de operacion ya fue usado en otra reserva (validacion de voucher fase 1). */
+export class DuplicateOperationNumberError extends DomainConflictError {
+  readonly code = 'OPERATION_NUMBER_ALREADY_USED';
+
+  constructor(operationNumber: string) {
+    super('Ese numero de operacion ya fue registrado en otra reserva.', { operationNumber });
+  }
+}

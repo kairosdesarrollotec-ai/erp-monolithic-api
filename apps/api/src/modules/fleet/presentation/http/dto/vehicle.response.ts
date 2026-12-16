@@ -26,6 +26,11 @@ export interface VehicleResponse {
   dailyRate?: number | null;
   depositMinimum?: number | null;
   passengerCapacity?: number | null;
+  /** Numero de asientos segun tarjeta de propiedad. */
+  seatCount?: number | null;
+  /** URL del video 360 del vehiculo (null si aun no se cargo). */
+  video360Url?: string | null;
+  /** Deprecado (16-dic-2026): redundante con fuelPenaltyPerLine; ya no se pide en Flota. */
   fuelPrice?: number | null;
   photoUrl?: string | null;
   /** DEC-ALQ-THIRDPATH-001: elegible para la tercera via notarial (solo Gerencia lo cambia). */

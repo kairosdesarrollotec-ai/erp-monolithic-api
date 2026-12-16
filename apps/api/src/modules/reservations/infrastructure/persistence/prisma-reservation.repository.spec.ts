@@ -183,7 +183,7 @@ describe('PrismaReservationRepository.create', () => {
     expect(result.customerLocation).toBe('AYACUCHO');
   });
 
-  it('T5: crea bloqueo de 30 min para PRESENCIAL y 2 h para REMOTO; borrador sin vehículo no crea bloqueo', async () => {
+  it('16-dic-2026: ya no se crea bloqueo (hold) del vehículo al crear la reserva (PRESENCIAL, REMOTO ni borrador sin vehículo)', async () => {
     const now = new Date('2026-12-02T15:00:00.000Z');
     const baseRow = {
       id: 'res-hold-1',
@@ -250,8 +250,9 @@ describe('PrismaReservationRepository.create', () => {
       createdBy: 'uid-1',
       now,
     });
-    expect(presencial.holdChannel).toBe('PRESENCIAL');
-    expect(presencial.holdExpiresAt?.toISOString()).toBe('2026-12-02T15:30:00.000Z');
+    expect(presencial.holdChannel).toBeNull();
+    expect(presencial.holdExpiresAt).toBeNull();
+    expect(holdCreate).not.toHaveBeenCalled();
 
     // Remoto (2 h)
     const remoto = await repo.create({
@@ -270,8 +271,9 @@ describe('PrismaReservationRepository.create', () => {
       createdBy: 'uid-1',
       now,
     });
-    expect(remoto.holdChannel).toBe('REMOTO');
-    expect(remoto.holdExpiresAt?.toISOString()).toBe('2026-12-02T17:00:00.000Z');
+    expect(remoto.holdChannel).toBeNull();
+    expect(remoto.holdExpiresAt).toBeNull();
+    expect(holdCreate).not.toHaveBeenCalled();
 
     // Borrador sin vehículo no crea bloqueo
     holdCreate.mockClear();

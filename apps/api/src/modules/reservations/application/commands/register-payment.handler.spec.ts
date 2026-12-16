@@ -39,7 +39,7 @@ describe('RegisterPaymentHandler', () => {
       findCustomerById: jest.fn(), findVehicleById: jest.fn(), isVehicleAvailable: jest.fn().mockResolvedValue(true),
       create: jest.fn(), findById: jest.fn().mockResolvedValue(existing), list: jest.fn(),
       registerPayment: jest.fn().mockResolvedValue({ ...(existing ?? buildRecord()), paymentValidatedAt: new Date(), version: 2 }),
-      registerDocuments: jest.fn(), confirm: jest.fn(), cancel: jest.fn(),
+      isOperationNumberUsed: jest.fn().mockResolvedValue(false), registerDocuments: jest.fn(), confirm: jest.fn(), cancel: jest.fn(),
     } as unknown as jest.Mocked<ReservationRepositoryPort>;
     const documents = {
       record: jest.fn(), list: jest.fn(), countCustomerDocuments: jest.fn(),

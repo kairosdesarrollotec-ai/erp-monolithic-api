@@ -44,6 +44,8 @@ describe('toVehicleResponse', () => {
       suitableForTrocha: false,
       rateNormal: null,
       ratePlus: null,
+      seatCount: null,
+      video360Url: null,
       rateLibre: null,
       fuelPenaltyPerLine: null,
       fuelMaxLines: null,

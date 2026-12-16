@@ -34,6 +34,8 @@ export function toVehicleResponse(vehicle: FleetVehicle | FleetVehicleWithAvaila
     dailyRate: vehicle.dailyRate ?? null,
     depositMinimum: vehicle.depositMinimum ?? null,
     passengerCapacity: vehicle.passengerCapacity ?? null,
+    seatCount: vehicle.seatCount ?? null,
+    video360Url: vehicle.video360Url ?? null,
     fuelPrice: vehicle.fuelPrice ?? null,
     photoUrl: vehicle.photoUrl ?? null,
     thirdPathEligible: vehicle.thirdPathEligible ?? false,

@@ -68,6 +68,13 @@ describe('Reserva: confirmaciones concurrentes sobre el mismo vehiculo (Postgres
         createdBy: 'uid-integration',
       },
     });
+    // Ronda 5 (16-dic-2026): confirmar exige contrato de reserva firmado y politicas firmadas.
+    await prisma.reservationDocument.createMany({
+      data: [
+        { reservationId: reservation.id, documentType: 'RESERVATION_CONTRACT', objectUrl: 'gs://test/contrato-reserva.pdf' },
+        { reservationId: reservation.id, documentType: 'RESERVATION_POLICIES_SIGNED', objectUrl: 'gs://test/politicas-reserva.pdf' },
+      ],
+    });
     return reservation.id;
   }
 

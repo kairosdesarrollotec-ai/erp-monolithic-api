@@ -1,4 +1,4 @@
-import type { PaymentMethod } from '../../domain/reservation-payment-method';
+import type { PaymentMethod, SecondaryPaymentInput } from '../../domain/reservation-payment-method';
 
 export class RegisterPaymentCommand {
   constructor(
@@ -13,5 +13,7 @@ export class RegisterPaymentCommand {
     public readonly payerName: string,
     public readonly operationNumber?: string,
     public readonly voucherDocumentId?: string,
+    /** Pago dividido: segunda parte (otro medio). `amount` sigue siendo el TOTAL. */
+    public readonly secondary?: SecondaryPaymentInput,
   ) {}
 }

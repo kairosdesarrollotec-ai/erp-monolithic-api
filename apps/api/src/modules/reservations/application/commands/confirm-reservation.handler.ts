@@ -160,6 +160,8 @@ export class ConfirmReservationHandler {
   ): void {
     const missing: string[] = [];
     if (!reservation.paymentValidatedAt) missing.push('pago del monto de reserva vigente');
+    if (!reservation.reservationContractUploaded) missing.push('contrato de reserva firmado');
+    if (!reservation.reservationPoliciesSigned) missing.push('políticas de reserva leídas y firmadas');
 
     if (!reservation.documentsCompletedAt) {
       if (reservation.uploadedDocumentTypes !== undefined) {
@@ -190,8 +192,8 @@ export class ConfirmReservationHandler {
     if (!isRemoteReservation(reservation)) return;
 
     const missingRemote: string[] = [];
-    if (!reservation.video360Uploaded) {
-      missingRemote.push('video 360 del vehículo');
+    if (!reservation.videoSentConfirmationUploaded) {
+      missingRemote.push('captura de confirmación de que el cliente vio el video del vehículo');
     }
     if (!reservation.signedAcceptanceUploaded) {
       missingRemote.push('documento de aceptación firmado');

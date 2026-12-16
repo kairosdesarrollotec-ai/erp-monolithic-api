@@ -24,8 +24,6 @@ import {
 } from '../../domain/reservation-errors';
 import {
   computeExtendedHoldExpiry,
-  computeInitialHoldExpiry,
-  resolveHoldChannel,
   type ReservationHoldChannel,
 } from '../../domain/reservation-hold';
 import { TERMINAL_RESERVATION_STATUSES } from '../../domain/reservation-status';
@@ -225,56 +223,29 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
       throw error;
     }
 
-    if (hasVehicleAndDates && client.reservationVehicleHold) {
-      const holdChannel = resolveHoldChannel({
-        channelMode: input.channelMode,
-        canComeToOffice: input.canComeToOffice,
-        customerLocation: input.customerLocation,
-      });
-      const holdExpiresAt = computeInitialHoldExpiry(holdChannel, now);
-      // Evita writes innecesarios en tablas pequenas bajo aislamiento Serializable:
-      // solo limpia caducados si realmente existen filas vencidas solapadas para este vehiculo.
-      if (
-        typeof client.reservationVehicleHold.findMany === 'function' &&
-        typeof client.reservationVehicleHold.deleteMany === 'function'
-      ) {
-        const expired = await client.reservationVehicleHold.findMany({
-          where: {
-            vehicleId: input.vehicleId,
-            startsAt: { lt: input.endAt },
-            endsAt: { gt: input.startAt },
-            expiresAt: { lte: now },
-          },
-          select: {
-            id: true,
-            organizationId: true,
-            reservationId: true,
-            vehicleId: true,
-            channel: true,
-            expiresAt: true,
-          },
-        });
-        if (expired.length > 0) {
-          await finalizeExpiredHolds(client, expired, now);
-        }
-      }
-      const hold = await client.reservationVehicleHold.create({
-        data: {
-          organizationId: input.organizationId,
-          operatingCompanyId: input.operatingCompanyId,
-          reservationId: created.id,
-          vehicleId: input.vehicleId,
-          startsAt: input.startAt,
-          endsAt: input.endAt,
-          channel: holdChannel,
-          expiresAt: holdExpiresAt,
-          createdAt: now,
-        },
-      });
-      return toRecord({ ...created, vehicleHold: hold });
-    }
-
+    // 16-dic-2026 (reunion Fiorella): se elimino el bloqueo temporal (hold) del vehiculo al crear la reserva;
+    // el vehiculo sigue disponible para otros clientes hasta que la reserva se confirme.
     return toRecord(created);
+  }
+
+  async isOperationNumberUsed(
+    operatingCompanyId: string,
+    method: string,
+    operationNumber: string,
+    excludeReservationId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const client = tx ?? this.prisma;
+    const found = await client.reservation.findFirst({
+      where: {
+        operatingCompanyId,
+        id: { not: excludeReservationId },
+        paymentMethod: method,
+        paymentOperationNumber: { equals: operationNumber.trim(), mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    return found !== null;
   }
 
   async findById(
@@ -346,6 +317,7 @@ export class PrismaReservationRepository implements ReservationRepositoryPort {
         payerName: payment.payerName.trim(),
         paymentVoucherDocumentId: payment.voucherDocumentId ?? null,
         paymentRegisteredBy: payment.registeredBy,
+        paymentSplit: payment.split ? (payment.split as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
       },
       tx,
     );

@@ -7,12 +7,18 @@ import { TransactionManagerPort } from '../../../../common/application/ports/tra
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import {
   InvalidDepositAmountError,
+  InvalidSplitPaymentError,
+  DuplicateOperationNumberError,
   PaymentProofRequiredError,
   PaymentVoucherNotFoundError,
   ReservationStateConflictError,
   VehicleNotAvailableError,
 } from '../../domain/reservation-errors';
-import { missingPaymentProof } from '../../domain/reservation-payment-method';
+import {
+  missingPaymentProof,
+  toPaymentSplitRecord,
+  validateSecondaryPayment,
+} from '../../domain/reservation-payment-method';
 import { RegisterPaymentCommand } from './register-payment.command';
 
 /**
@@ -83,6 +89,42 @@ export class RegisterPaymentHandler {
       throw new PaymentProofRequiredError(missing);
     }
 
+    // Validacion de voucher fase 1 (16-dic-2026): el numero de operacion no puede repetirse en otra reserva.
+    const operationNumbers: Array<{ method: string; operationNumber: string }> = [];
+    if (command.operationNumber?.trim()) {
+      operationNumbers.push({ method: command.method, operationNumber: command.operationNumber });
+    }
+    if (command.secondary?.operationNumber?.trim()) {
+      operationNumbers.push({ method: command.secondary.method, operationNumber: command.secondary.operationNumber });
+    }
+    for (const op of operationNumbers) {
+      if (await this.reservations.isOperationNumberUsed(command.companyId, op.method, op.operationNumber, existing.id)) {
+        throw new DuplicateOperationNumberError(op.operationNumber);
+      }
+    }
+
+    // Pago dividido (16-dic-2026): `amount` es el TOTAL; la segunda parte va en otro medio y exige su propio comprobante.
+    let split: ReturnType<typeof toPaymentSplitRecord> | null = null;
+    if (command.secondary) {
+      const issue = validateSecondaryPayment(command.amount, command.secondary, {
+        method: command.method,
+        operationNumber: command.operationNumber,
+      });
+      if (issue) {
+        throw new InvalidSplitPaymentError(issue);
+      }
+      const missingSecond = missingPaymentProof({
+        method: command.secondary.method,
+        operationNumber: command.secondary.operationNumber,
+        payerName: command.payerName,
+        voucherDocumentId: command.secondary.voucherDocumentId,
+      });
+      if (missingSecond.length > 0) {
+        throw new PaymentProofRequiredError(missingSecond.map((m) => `segundo medio: ${m}`));
+      }
+      split = toPaymentSplitRecord(command.secondary);
+    }
+
     return this.transactionManager.run(async (tx) => {
       const available = await this.reservations.isVehicleAvailable(
         existing.vehicleId,
@@ -101,6 +143,13 @@ export class RegisterPaymentHandler {
         }
       }
 
+      if (command.secondary?.voucherDocumentId) {
+        const voucher2 = await this.documents.findById(command.secondary.voucherDocumentId, existing.id, tx);
+        if (!voucher2 || voucher2.documentType !== 'PAYMENT_VOUCHER') {
+          throw new PaymentVoucherNotFoundError();
+        }
+      }
+
       const updated = await this.reservations.registerPayment(
         command.id,
         scope,
@@ -112,6 +161,7 @@ export class RegisterPaymentHandler {
           payerName: command.payerName,
           voucherDocumentId: command.voucherDocumentId,
           registeredBy: command.firebaseUid,
+          split,
         },
         tx,
       );
@@ -131,6 +181,7 @@ export class RegisterPaymentHandler {
             operationNumber: command.operationNumber ?? null,
             payerName: command.payerName.trim(),
             voucherDocumentId: command.voucherDocumentId ?? null,
+            split,
           },
         },
         tx,
