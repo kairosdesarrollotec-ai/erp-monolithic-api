@@ -1,3 +1,4 @@
+import { normalizeVehicleTemplateData, VEHICLE_TEMPLATE_DATA_KEYS } from '../../domain/vehicle-template-data';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { UpdateVehicleCommand } from './update-vehicle.command';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
@@ -99,6 +100,18 @@ export class UpdateVehicleHandler {
       );
     }
 
+    // #64/#79: los datos de la plantilla del contrato solo los cambia Gerencia (mismo permiso que la tercera via).
+    const templateData = normalizeVehicleTemplateData(command.templateData);
+    const templateChanges = VEHICLE_TEMPLATE_DATA_KEYS.some(
+      (key) => templateData[key] !== undefined && templateData[key] !== (existing[key] ?? null),
+    );
+    if (templateChanges) {
+      await this.access.authorize(
+        { firebaseUid: command.firebaseUid, companyId: command.companyId, branchId: command.branchId },
+        'MANAGE_THIRD_PATH',
+      );
+    }
+
     // 2026-12-04: si se modifica fuelMaxLines, ninguna lectura RNC ya registrada puede quedar fuera de rango (409).
     if (
       command.fuelMaxLines !== undefined &&
@@ -123,6 +136,7 @@ export class UpdateVehicleHandler {
       passengerCapacity: command.passengerCapacity,
       seatCount: command.seatCount,
       video360Url: sanitizeStorageUrl(command.video360Url),
+      ...templateData,
       fuelPrice: command.fuelPrice,
       photoUrl: sanitizeStorageUrl(command.photoUrl),
       thirdPathEligible: thirdPathChanges ? command.thirdPathEligible : undefined,
@@ -139,6 +153,7 @@ export class UpdateVehicleHandler {
       'branchId', 'brand', 'model', 'year', 'color', 'category',
       'dailyRate', 'depositMinimum', 'passengerCapacity', 'seatCount', 'video360Url', 'fuelPrice', 'photoUrl', 'thirdPathEligible',
       'suitableForTrocha', 'rateNormal', 'ratePlus', 'rateLibre', 'fuelPenaltyPerLine', 'fuelMaxLines',
+      ...VEHICLE_TEMPLATE_DATA_KEYS,
     ] as const;
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     for (const key of tracked) {

@@ -20,6 +20,19 @@ export interface FleetVehicle {
   seatCount?: number | null;
   /** URL del video 360 del vehiculo (Flota); lo usa el personal para enviarlo al cliente en reservas remotas. */
   video360Url?: string | null;
+  /** Datos que pide la plantilla del contrato (#64/#79); solo Gerencia los edita. */
+  chassisSerial?: string | null;
+  engineNumber?: string | null;
+  bodyType?: string | null;
+  /** Codigo interno del vehiculo (V3 de VR-GA-CT-PN-V3-VS.13). */
+  internalCode?: string | null;
+  /** Kilometraje inicial al registrar el vehiculo. */
+  initialOdometerKm?: number | null;
+  washPrice?: number | null;
+  extensionRate1To3Hours?: number | null;
+  extensionRate4To5Hours?: number | null;
+  kmPerDay?: number | null;
+  kmPenaltyPerKm?: number | null;
   /** Precio del combustible por unidad (PEN); insumo de la multa por combustible (aun no calculada). */
   fuelPrice?: number | null;
   photoUrl?: string | null;

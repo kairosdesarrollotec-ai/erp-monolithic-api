@@ -1,3 +1,4 @@
+import { pickVehicleTemplateData } from '../../domain/vehicle-template-data';
 import {
   Body,
   Controller,
@@ -136,6 +137,7 @@ export class FleetController {
         dto.fuelMaxLines,
         dto.seatCount,
         dto.video360Url,
+        pickVehicleTemplateData(dto),
       ),
     );
 
@@ -306,6 +308,7 @@ export class FleetController {
         dto.fuelMaxLines,
         dto.seatCount,
         dto.video360Url,
+        pickVehicleTemplateData(dto),
       ),
     );
 
