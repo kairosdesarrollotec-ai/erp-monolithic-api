@@ -38,6 +38,8 @@ export function buildVehicleDataWarnings(vehicle: VehicleDataSnapshot): VehicleD
       message: 'El vehiculo no tiene garantia registrada. Completela en Flota (Editar vehiculo).',
     });
   }
+  // 16-dic-2026 (reunion Fiorella): fuelPrice quedo deprecado (redundante con fuelPenaltyPerLine); el aviso se mantiene
+  // por compatibilidad del contrato OpenAPI y el front lo ignora.
   if (vehicle.fuelPrice == null) {
     warnings.push({
       code: 'VEHICLE_FUEL_PRICE_MISSING',

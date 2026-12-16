@@ -29,7 +29,7 @@ import type { MatrixAuthorizationService } from '../../src/modules/authorization
 import type { VehicleOperationalAvailabilityService } from '../../src/modules/fleet/application/services/vehicle-operational-availability.service';
 import { getTestDatabase, TestDatabase } from '../helpers/test-database';
 
-describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)', () => {
+describe('T5 · Reservas en borrador sin bloqueo temporal desde la ronda 5 (Postgres real)', () => {
   let db: TestDatabase;
   let prisma: PrismaClient;
   const org = randomUUID();
@@ -229,7 +229,23 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
     if (db) await db.stop();
   });
 
-  it('concurrencia real: dos borradores simultáneos sobre el mismo vehículo -> solo UNO obtiene el bloqueo; el otro recibe 409 VEHICLE_HELD_BY_DRAFT con heldUntil y holdingReservationId sin datos personales', async () => {
+  async function legacyHold(reservationId: string, vehicleId: string, startAt: Date, endAt: Date, expiresAt: Date) {
+    // Reservas anteriores a la ronda 5 pueden conservar un bloqueo temporal; el codigo aun debe respetarlo y depurarlo.
+    await prisma.reservationVehicleHold.create({
+      data: {
+        organizationId: org,
+        operatingCompanyId: company,
+        reservationId,
+        vehicleId,
+        startsAt: startAt,
+        endsAt: endAt,
+        channel: 'PRESENCIAL',
+        expiresAt,
+      },
+    });
+  }
+
+  it('dos borradores simultáneos sobre el mismo vehículo se crean ambos y ninguno genera bloqueo temporal (16-dic-2026: vehículo disponible para otros hasta confirmar)', async () => {
     for (let round = 0; round < 3; round += 1) {
       const vehicleId = await createVehicle(`CONC${round}`);
       const inq1 = await createQuotedInquiry({ customerId: customerA, vehicleId });
@@ -242,37 +258,17 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
         convertHandler.execute(new ConvertToReservationCommand(inq2, 'uid-front-2', company, branch, 1, 'PRESENCIAL', startAt)),
       ]);
 
-      const fulfilled = results.filter((r): r is PromiseFulfilledResult<any> => r.status === 'fulfilled');
-      const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
-
-      expect(fulfilled).toHaveLength(1);
-      expect(rejected).toHaveLength(1);
-
-      const winner = fulfilled[0].value.reservation;
-      expect(winner.status).toBe('DRAFT');
-      expect(winner.holdChannel).toBe('PRESENCIAL');
-      expect(winner.holdExpiresAt).toBeInstanceOf(Date);
-
-      const err = rejected[0].reason;
-      expect(err).toMatchObject({
-        httpStatus: 409,
-        code: 'VEHICLE_HELD_BY_DRAFT',
-        extra: {
-          heldUntil: winner.holdExpiresAt.toISOString(),
-          holdingReservationId: winner.id,
-        },
-      });
-      // Sin datos personales del cliente que retiene el vehículo
-      const serializedErr = JSON.stringify({ detail: err.detail, extra: err.extra });
-      expect(serializedErr).not.toContain(customerNameSecretA);
-      expect(serializedErr).not.toContain('99887766');
-      expect(serializedErr).not.toContain('Cliente Beta');
-
-      await expect(prisma.reservationVehicleHold.count({ where: { vehicleId } })).resolves.toBe(1);
+      expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+      for (const r of results as PromiseFulfilledResult<any>[]) {
+        expect(r.value.reservation.status).toBe('DRAFT');
+        expect(r.value.reservation.holdChannel).toBeNull();
+        expect(r.value.reservation.holdExpiresAt).toBeNull();
+      }
+      await expect(prisma.reservationVehicleHold.count({ where: { vehicleId } })).resolves.toBe(0);
     }
   }, 60000);
 
-  it('bloqueo vencido sin barrer: otro borrador puede tomar el vehículo y confirmar (purga caducados y consume el propio en la misma tx Serializable)', async () => {
+  it('bloqueo antiguo vencido sin barrer: otro borrador puede tomar el vehículo y confirmar (purga caducados en la misma tx Serializable)', async () => {
     const vehicleId = await createVehicle('EXP');
     const inq1 = await createQuotedInquiry({ customerId: customerA, vehicleId });
     const inq2 = await createQuotedInquiry({ customerId: customerB, vehicleId });
@@ -282,36 +278,22 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
     const first = await convertHandler.execute(
       new ConvertToReservationCommand(inq1, 'uid-front-1', company, branch, 1, 'PRESENCIAL', startAt),
     );
-    // Simular bloqueo caducado SIN ejecutar barrido
-    await prisma.reservationVehicleHold.update({
-      where: { reservationId: first.reservation.id },
-      data: { expiresAt: new Date(Date.now() - 60_000) },
-    });
-
-    // Un segundo borrador puede tomar el vehículo aunque el hold vencido siga en tabla
     const second = await convertHandler.execute(
       new ConvertToReservationCommand(inq2, 'uid-front-2', company, branch, 1, 'PRESENCIAL', startAt),
     );
-    expect(second.reservation.holdExpiresAt).toBeInstanceOf(Date);
+    // Bloqueo de una reserva anterior a la ronda 5, ya caducado y sin barrer.
+    await legacyHold(first.reservation.id, vehicleId, startAt, second.reservation.endAt, new Date(Date.now() - 120_000));
 
-    // Volvemos a insertar otro bloqueo caducado solapado (de una 3ra reserva) para comprobar limpieza en confirm()
-    await prisma.reservationVehicleHold.create({
-      data: {
-        organizationId: org,
-        operatingCompanyId: company,
-        reservationId: first.reservation.id,
-        vehicleId,
-        startsAt: startAt,
-        endsAt: second.reservation.endAt,
-        channel: 'PRESENCIAL',
-        expiresAt: new Date(Date.now() - 120_000),
-      },
-    });
-
-    // Completar requisitos y confirmar second
+    // Completar requisitos (pago, documentos del cliente, contrato y politicas de reserva) y confirmar second
     await prisma.reservation.update({
       where: { id: second.reservation.id },
       data: { paymentValidatedAt: new Date(), documentsCompletedAt: new Date() },
+    });
+    await prisma.reservationDocument.createMany({
+      data: [
+        { reservationId: second.reservation.id, documentType: 'RESERVATION_CONTRACT', objectUrl: 'gs://test/contrato-reserva.pdf' },
+        { reservationId: second.reservation.id, documentType: 'RESERVATION_POLICIES_SIGNED', objectUrl: 'gs://test/politicas-reserva.pdf' },
+      ],
     });
 
     const confirmed = await confirmHandler.execute(
@@ -320,63 +302,32 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
     expect(confirmed.status).toBe('CONFIRMED');
     expect(confirmed.holdExpiresAt).toBeNull();
 
-    // Se limpiaron tanto el caducado como el propio hold, y existe exactamente 1 commitment CONSOLIDATED
+    // Se limpio el bloqueo caducado y existe exactamente 1 commitment CONSOLIDATED
     await expect(prisma.reservationVehicleHold.count({ where: { vehicleId } })).resolves.toBe(0);
     await expect(
       prisma.vehicleCommitment.count({ where: { vehicleId, sourceId: second.reservation.id, status: 'CONSOLIDATED' } }),
     ).resolves.toBe(1);
   }, 60000);
 
-  it('ampliación presencial hasta 60 min (auditada), rechazo > 60 min (422 HOLD_EXTENSION_LIMIT_EXCEEDED) y rechazo en remoto (2 h)', async () => {
-    const t0 = new Date(Date.now() - 5 * 60_000);
-    const vehiclePresencial = await createVehicle('EXTP');
-    const vehicleRemoto = await createVehicle('EXTR');
-    const inqPres = await createQuotedInquiry({ customerId: customerA, vehicleId: vehiclePresencial });
-    const inqRem = await createQuotedInquiry({ customerId: customerB, vehicleId: vehicleRemoto });
+  it('ampliar el bloqueo de una reserva sin bloqueo temporal se rechaza con 409 RESERVATION_STATE_CONFLICT', async () => {
+    const vehicleId = await createVehicle('EXT');
+    const inq = await createQuotedInquiry({ customerId: customerA, vehicleId });
     const startAt = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000);
+    const { convertHandler, extendHandler } = buildDeps();
 
-    const { convertHandler, extendHandler } = buildDeps(() => t0);
-    const pres = await convertHandler.execute(
-      new ConvertToReservationCommand(inqPres, 'uid-front', company, branch, 1, 'PRESENCIAL', startAt),
+    const draft = await convertHandler.execute(
+      new ConvertToReservationCommand(inq, 'uid-front', company, branch, 1, 'PRESENCIAL', startAt),
     );
-    expect(pres.reservation.holdChannel).toBe('PRESENCIAL');
-    expect(pres.reservation.holdExpiresAt?.getTime()).toBe(t0.getTime() + 30 * 60_000);
-
-    // Ampliar +30 min (total 60 min) -> OK
-    const extended = await extendHandler.execute(
-      new ExtendReservationHoldCommand(pres.reservation.id, 'uid-front', company, branch, 'Cliente esperando transferencia en ventanilla', 30),
-    );
-    expect(extended.holdExpiresAt?.getTime()).toBe(t0.getTime() + 60 * 60_000);
-
-    // Verificar evento de auditoría con motivo
-    const auditRow = await prisma.auditEvent.findFirst({
-      where: { entityType: 'reservation', entityId: pres.reservation.id, action: 'RESERVATION_HOLD_EXTENDED' },
-    });
-    expect(auditRow).not.toBeNull();
-    expect((auditRow!.changes as any).reason).toBe('Cliente esperando transferencia en ventanilla');
-
-    // Superar 60 min totales -> 422 HOLD_EXTENSION_LIMIT_EXCEEDED
-    await expect(
-      extendHandler.execute(
-        new ExtendReservationHoldCommand(pres.reservation.id, 'uid-front', company, branch, 'Intento extra fuera de tope', 1),
-      ),
-    ).rejects.toMatchObject({ httpStatus: 422, code: 'HOLD_EXTENSION_LIMIT_EXCEEDED' });
-
-    // Modalidad remota (2 h): no se puede ampliar
-    const rem = await convertHandler.execute(
-      new ConvertToReservationCommand(inqRem, 'uid-front', company, branch, 1, 'VIRTUAL', startAt),
-    );
-    expect(rem.reservation.holdChannel).toBe('REMOTO');
-    expect(rem.reservation.holdExpiresAt?.getTime()).toBe(t0.getTime() + 120 * 60_000);
+    expect(draft.reservation.holdExpiresAt).toBeNull();
 
     await expect(
       extendHandler.execute(
-        new ExtendReservationHoldCommand(rem.reservation.id, 'uid-front', company, branch, 'Intento ampliar remoto', 15),
+        new ExtendReservationHoldCommand(draft.reservation.id, 'uid-front', company, branch, 'Intento de ampliar sin bloqueo', 30),
       ),
-    ).rejects.toMatchObject({ httpStatus: 422, code: 'HOLD_EXTENSION_LIMIT_EXCEEDED' });
+    ).rejects.toMatchObject({ httpStatus: 409, code: 'RESERVATION_STATE_CONFLICT' });
   }, 60000);
 
-  it('cancelar libera de inmediato el bloqueo y permite otro borrador al instante', async () => {
+  it('cancelar elimina cualquier bloqueo antiguo de la reserva y otro borrador puede tomar el vehículo', async () => {
     const vehicleId = await createVehicle('CAN');
     const inq1 = await createQuotedInquiry({ customerId: customerA, vehicleId });
     const inq2 = await createQuotedInquiry({ customerId: customerB, vehicleId });
@@ -386,6 +337,8 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
     const first = await convertHandler.execute(
       new ConvertToReservationCommand(inq1, 'uid-front', company, branch, 1, 'PRESENCIAL', startAt),
     );
+    await expect(prisma.reservationVehicleHold.count({ where: { reservationId: first.reservation.id } })).resolves.toBe(0);
+    await legacyHold(first.reservation.id, vehicleId, startAt, first.reservation.endAt, new Date(Date.now() + 30 * 60_000));
     await expect(prisma.reservationVehicleHold.count({ where: { reservationId: first.reservation.id } })).resolves.toBe(1);
 
     await cancelHandler.execute(
@@ -396,10 +349,10 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
     const second = await convertHandler.execute(
       new ConvertToReservationCommand(inq2, 'uid-front', company, branch, 1, 'PRESENCIAL', startAt),
     );
-    expect(second.reservation.holdExpiresAt).toBeInstanceOf(Date);
+    expect(second.reservation.status).toBe('DRAFT');
   }, 60000);
 
-  it('cambiar vehículo en borrador libera el bloqueo anterior y crea uno nuevo sobre el vehículo alternativo', async () => {
+  it('cambiar vehículo en borrador no crea bloqueo sobre el vehículo nuevo y deja libres ambos vehículos para otros borradores', async () => {
     const veh1 = await createVehicle('CHG1');
     const veh2 = await createVehicle('CHG2');
     const inqA = await createQuotedInquiry({ customerId: customerA, vehicleId: veh1 });
@@ -415,7 +368,8 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
       new ChangeReservationVehicleCommand(draftA.reservation.id, 'uid-front', company, branch, 1, veh2),
     );
     expect(changed.vehicleId).toBe(veh2);
-    expect(changed.holdExpiresAt).toBeInstanceOf(Date);
+    expect(changed.holdExpiresAt).toBeNull();
+    await expect(prisma.reservationVehicleHold.count({ where: { reservationId: draftA.reservation.id } })).resolves.toBe(0);
 
     // veh1 quedó libre de inmediato
     const draftB = await convertHandler.execute(
@@ -423,17 +377,14 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
     );
     expect(draftB.reservation.vehicleId).toBe(veh1);
 
-    // veh2 ahora está bloqueado por draftA
-    await expect(
-      convertHandler.execute(new ConvertToReservationCommand(inqC, 'uid-front', company, branch, 1, 'PRESENCIAL', startAt)),
-    ).rejects.toMatchObject({
-      httpStatus: 409,
-      code: 'VEHICLE_HELD_BY_DRAFT',
-      extra: { holdingReservationId: draftA.reservation.id },
-    });
+    // veh2 tampoco queda bloqueado por el borrador de draftA
+    const draftC = await convertHandler.execute(
+      new ConvertToReservationCommand(inqC, 'uid-front', company, branch, 1, 'PRESENCIAL', startAt),
+    );
+    expect(draftC.reservation.vehicleId).toBe(veh2);
   }, 60000);
 
-  it('operador que abandona borrador telefónico vence a los 30 min; borrador con pago registrado mantiene ocupación indefinida como hoy; barrido periódico solo elimina vencidos', async () => {
+  it('borrador sin pago no ocupa el vehículo; borrador con pago registrado sí; el barrido periódico solo elimina bloqueos antiguos vencidos', async () => {
     const t0 = new Date();
     const vehPhone = await createVehicle('TEL');
     const vehPaid = await createVehicle('PAID');
@@ -444,20 +395,16 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
 
     const { convertHandler, registerPaymentHandler, scheduler } = buildDeps(() => t0);
 
-    // Borrador telefónico presencial -> 30 min
+    // Borrador telefónico: sin bloqueo, el vehículo sigue libre
     const phoneDraft = await convertHandler.execute(
       new ConvertToReservationCommand(inqPhone, 'uid-front', company, branch, 1, 'PRESENCIAL', startAt),
     );
-    expect(phoneDraft.reservation.holdChannel).toBe('PRESENCIAL');
-    expect(phoneDraft.reservation.holdExpiresAt?.getTime()).toBe(t0.getTime() + 30 * 60_000);
+    expect(phoneDraft.reservation.holdChannel).toBeNull();
+    expect(phoneDraft.reservation.holdExpiresAt).toBeNull();
+    const phoneConflict = await findFirstVehicleConflict(prisma, vehPhone, startAt, endAt, { now: new Date(t0.getTime() + 5 * 60_000) });
+    expect(phoneConflict).toBeNull();
 
-    // A los 29 min sigue ocupado (HOLD); a los 31 min ya venció y está libre
-    const at29 = await findFirstVehicleConflict(prisma, vehPhone, startAt, endAt, { now: new Date(t0.getTime() + 29 * 60_000) });
-    expect(at29?.source).toBe('HOLD');
-    const at31 = await findFirstVehicleConflict(prisma, vehPhone, startAt, endAt, { now: new Date(t0.getTime() + 31 * 60_000) });
-    expect(at31).toBeNull();
-
-    // Borrador con pago registrado -> se comporta como hoy (ocupa como RESERVATION aun después de 3 horas)
+    // Borrador con pago registrado -> ocupa como RESERVATION aun después de 3 horas
     const paidDraft = await convertHandler.execute(
       new ConvertToReservationCommand(inqPaid, 'uid-front', company, branch, 1, 'PRESENCIAL', startAt),
     );
@@ -468,11 +415,8 @@ describe('T5 · Bloqueo suave temporal de reservas en borrador (Postgres real)',
     const paidAt3h = await findFirstVehicleConflict(prisma, vehPaid, startAt, endAt, { now: new Date(t0.getTime() + 180 * 60_000) });
     expect(paidAt3h?.source).toBe('RESERVATION');
 
-    // Barrido periódico: caducamos manualmente el hold telefónico y dejamos un hold vigente en otro vehículo
-    await prisma.reservationVehicleHold.update({
-      where: { reservationId: phoneDraft.reservation.id },
-      data: { expiresAt: new Date(Date.now() - 10_000) },
-    });
+    // Barrido periódico: un bloqueo antiguo vencido se elimina y uno vigente se conserva
+    await legacyHold(phoneDraft.reservation.id, vehPhone, startAt, endAt, new Date(Date.now() - 10_000));
     const purged = await scheduler.tick();
     expect(purged).toBeGreaterThanOrEqual(1);
     await expect(prisma.reservationVehicleHold.findUnique({ where: { reservationId: phoneDraft.reservation.id } })).resolves.toBeNull();

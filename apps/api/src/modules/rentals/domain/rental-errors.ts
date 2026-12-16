@@ -1,5 +1,6 @@
 import {
   DomainBadRequestError,
+  DomainError,
   DomainConflictError,
   DomainForbiddenError,
   DomainNotFoundError,
@@ -327,6 +328,22 @@ export class AlcoholTestPhotoRequiredError extends DomainUnprocessableError {
   constructor() {
     super(
       'Un alcolimetro desfavorable o rechazado exige la foto de la prueba como evidencia (zona ALCOHOL_TEST). Subala antes de registrar el resultado.',
+    );
+  }
+}
+
+/**
+ * 16-dic-2026: la base de datos rechazo guardar la evaluacion notarial (por ejemplo una restriccion). Antes llegaba como un
+ * 500 sin mensaje; ahora responde con un codigo y un detalle claros (el motivo tecnico queda en el log del servidor).
+ */
+export class NotaryEvaluationPersistenceError extends DomainError {
+  readonly code = 'NOTARY_EVALUATION_PERSISTENCE_ERROR';
+  readonly httpStatus = 500;
+
+  constructor(prismaCode: string | null) {
+    super(
+      'No se pudo guardar la evaluación notarial. Intenta de nuevo; si el problema continúa, avisa a Soporte con este código.',
+      { prismaCode, retryable: false },
     );
   }
 }

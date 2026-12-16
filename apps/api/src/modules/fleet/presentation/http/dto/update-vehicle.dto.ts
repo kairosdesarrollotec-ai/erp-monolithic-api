@@ -65,6 +65,19 @@ export class UpdateVehicleDto {
   @Max(60, { message: 'passengerCapacity no puede superar 60' })
   passengerCapacity?: number | null;
 
+  /** Numero de asientos segun tarjeta de propiedad (1..60); no puede ser menor que passengerCapacity. */
+  @IsOptional()
+  @IsInt({ message: 'seatCount debe ser un entero' })
+  @Min(1, { message: 'seatCount debe ser al menos 1' })
+  @Max(60, { message: 'seatCount no puede superar 60' })
+  seatCount?: number;
+
+  /** URL HTTPS de Google Cloud Storage del video 360 del vehiculo. */
+  @IsOptional()
+  @IsUrl({ protocols: ['https'], require_tld: true })
+  @Matches(/^https:\/\/storage\.googleapis\.com\//, { message: 'video360Url must be a Google Cloud Storage HTTPS URL' })
+  video360Url?: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsNumber({}, { message: 'fuelPrice (precio del combustible) debe ser un numero' })

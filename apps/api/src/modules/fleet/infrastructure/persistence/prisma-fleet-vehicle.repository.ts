@@ -25,6 +25,8 @@ function toDomain(row: {
   dailyRate: Prisma.Decimal | null;
   depositMinimum: Prisma.Decimal | null;
   passengerCapacity: number | null;
+  seatCount?: number | null;
+  video360Url?: string | null;
   fuelPrice: Prisma.Decimal | null;
   photoUrl: string | null;
   thirdPathEligible: boolean;
@@ -50,6 +52,8 @@ function toDomain(row: {
     dailyRate: row.dailyRate !== null ? Number(row.dailyRate) : null,
     depositMinimum: row.depositMinimum !== null ? Number(row.depositMinimum) : null,
     passengerCapacity: row.passengerCapacity,
+    seatCount: row.seatCount ?? null,
+    video360Url: row.video360Url ?? null,
     fuelPrice: row.fuelPrice !== null ? Number(row.fuelPrice) : null,
     photoUrl: row.photoUrl,
     thirdPathEligible: row.thirdPathEligible,
@@ -92,6 +96,8 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
             ? new Prisma.Decimal(input.depositMinimum)
             : undefined,
         passengerCapacity: input.passengerCapacity,
+        seatCount: input.seatCount ?? undefined,
+        video360Url: input.video360Url ?? undefined,
         fuelPrice:
           input.fuelPrice !== undefined && input.fuelPrice !== null ? new Prisma.Decimal(input.fuelPrice) : undefined,
         photoUrl: input.photoUrl ?? undefined,
@@ -233,6 +239,8 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
             ? new Prisma.Decimal(input.depositMinimum)
             : undefined,
         passengerCapacity: input.passengerCapacity ?? undefined,
+        seatCount: input.seatCount ?? undefined,
+        video360Url: input.video360Url ?? undefined,
         fuelPrice:
           input.fuelPrice !== undefined && input.fuelPrice !== null
             ? new Prisma.Decimal(input.fuelPrice)

@@ -10,7 +10,7 @@ export const REQUIRED_RETURN_VIDEOS = 3;
 export const MAX_RETURN_VIDEOS = 3;
 
 /** Límites del contrato returns.yaml (RequestReturnEvidenceUploadSessionRequest.contentLength). */
-export const MAX_RETURN_EVIDENCE_BYTES = 52_428_800;
+export const MAX_RETURN_EVIDENCE_BYTES = 209_715_200; // 200 MB: mismo limite que el video de entrega (16-dic-2026)
 export const MAX_RETURN_PHOTO_BYTES = 12 * 1024 * 1024;
 
 /** Zona fija de la foto de la prueba de alcolímetro desfavorable (evidencia PHOTO de la devolución). */

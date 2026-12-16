@@ -75,7 +75,7 @@ describe('ReturnPersistenceMapper', () => {
       updatedAt: now,
       updatedBy: 'uid-2',
       version: 4,
-      vehicle: { plate: 'ABC-123', dailyRate: new Prisma.Decimal('120.00') },
+      vehicle: { plate: 'ABC-123', dailyRate: new Prisma.Decimal('120.00'), fuelPenaltyPerLine: null, fuelMaxLines: null },
       customer: { fullName: 'Juan Perez' },
       damages: [damageRow],
       immobilizationCharges: [chargeRow],
@@ -153,7 +153,7 @@ describe('ReturnPersistenceMapper', () => {
     } as Partial<ReturnWithRelations>));
     expect(rec.rentalDeposit).toEqual({ originalAmount: 1500.5, currency: 'PEN' });
     expect(rec.rentalExtensions).toEqual([{ status: 'AUTHORIZED', requestedEndAt, paymentId: 'p1' }]);
-    const none = toReturnRecord(buildRow({ rental: { deposit: null, extensions: [] } } as Partial<ReturnWithRelations>));
+    const none = toReturnRecord(buildRow({ rental: { deposit: null, extensions: [], contract: null } } as unknown as Partial<ReturnWithRelations>));
     expect(none.rentalDeposit).toBeNull();
     expect(none.rentalExtensions).toEqual([]);
   });
@@ -161,7 +161,7 @@ describe('ReturnPersistenceMapper', () => {
   it('toReturnRecord expone dailyRate vigente del vehículo (number) o null si no tiene tarifa', () => {
     expect(toReturnRecord(buildRow()).vehicleDailyRate).toBe(120);
     expect(
-      toReturnRecord(buildRow({ vehicle: { plate: 'ABC-123', dailyRate: null } })).vehicleDailyRate,
+      toReturnRecord(buildRow({ vehicle: { plate: 'ABC-123', dailyRate: null, fuelPenaltyPerLine: null, fuelMaxLines: null } })).vehicleDailyRate,
     ).toBeNull();
   });
 

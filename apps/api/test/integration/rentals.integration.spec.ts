@@ -42,6 +42,10 @@ import { getTestDatabase, TestDatabase } from '../helpers/test-database';
  * DRAFT → VALIDATION → NOTARY_EVALUATION → CONTRACTING → PENDING_DELIVERY → ACTIVE
  * Cubre BR-CON-004, BR-ALQ-003/004/005, BR-DOC-002/003, BR-INS-003/004.
  */
+// El horario de notaría se evalúa con la hora de asistencia: se fija un martes 10:00 (Lima), dentro del horario,
+// para que estas pruebas no dependan de la hora en que corra el CI (después de las 19:00 la matriz exige doble garantía).
+const NOTARY_OPEN_AT = new Date('2026-12-15T15:00:00Z');
+
 describe('Rentals — ciclo de vida completo (Postgres real)', () => {
   let db: TestDatabase;
   let prisma: PrismaClient;
@@ -279,7 +283,7 @@ describe('Rentals — ciclo de vida completo (Postgres real)', () => {
       evidenceRepository,
     );
     const evaluated = await evaluateHandler.execute(
-      new EvaluateNotaryCommand(rentalId, UID, company, branch, alcoholed.version, true, false, undefined, 'NOTARY'),
+      new EvaluateNotaryCommand(rentalId, UID, company, branch, alcoholed.version, true, false, undefined, 'NOTARY', undefined, undefined, undefined, NOTARY_OPEN_AT),
     );
 
     let contractingRental = evaluated.rental;

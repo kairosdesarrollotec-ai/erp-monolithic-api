@@ -1,3 +1,4 @@
+import type { PaymentSplitRecord } from '../../../reservations/domain/reservation-payment-method';
 import { Prisma } from '@prisma/client';
 import {
   RentalRecord,
@@ -170,6 +171,7 @@ export function toRentalDepositRecord(row: {
   destinationBankAccountId?: string | null;
   destinationBankName?: string | null;
   destinationAccountNumber?: string | null;
+  paymentSplit?: unknown;
   createdAt: Date;
 } | null): RentalDepositRecord | null {
   if (!row) return null;
@@ -196,6 +198,7 @@ export function toRentalDepositRecord(row: {
             destinationBankAccountId: row.destinationBankAccountId ?? null,
             destinationBankName: row.destinationBankName ?? null,
             destinationAccountNumber: row.destinationAccountNumber ?? null,
+            split: (row.paymentSplit as PaymentSplitRecord | null | undefined) ?? null,
           }
         : null,
     createdAt: row.createdAt,
@@ -216,6 +219,7 @@ export function toRentalPaymentRecord(row: {
   destinationAccountNumber: string | null;
   voucherDocumentId: string | null;
   breakdownLines?: unknown;
+  paymentSplit?: unknown;
   status: string;
   registeredBy: string;
   registeredAt: Date;
@@ -236,6 +240,7 @@ export function toRentalPaymentRecord(row: {
     breakdownLines: Array.isArray(row.breakdownLines)
       ? (row.breakdownLines as RentalChargeBreakdownLine[])
       : null,
+    split: (row.paymentSplit as PaymentSplitRecord | null | undefined) ?? null,
     status: row.status,
     registeredBy: row.registeredBy,
     registeredAt: row.registeredAt,

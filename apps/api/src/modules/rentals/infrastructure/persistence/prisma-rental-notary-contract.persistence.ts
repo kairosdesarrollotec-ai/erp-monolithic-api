@@ -142,6 +142,7 @@ export class PrismaRentalNotaryContractPersistence {
             externalAgentVerifiedBy: payment.externalAgentVerifiedBy ?? null,
             paymentVoucherDocumentId: payment.voucherDocumentId ?? null,
             paymentRegisteredBy: payment.registeredBy,
+            paymentSplit: payment.split ? (payment.split as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
             destinationBankAccountId: payment.destinationBankAccountId ?? null,
             destinationBankName: payment.destinationBankName?.trim() || null,
             destinationAccountNumber: payment.destinationAccountNumber?.trim() || null,
@@ -241,6 +242,7 @@ export class PrismaRentalNotaryContractPersistence {
             breakdownLines: input.rentPayment.breakdownLines
               ? (input.rentPayment.breakdownLines as unknown as Prisma.InputJsonValue)
               : undefined,
+            paymentSplit: input.rentPayment.split ? (input.rentPayment.split as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
             status: 'PAID',
             registeredBy: input.rentPayment.registeredBy,
           },

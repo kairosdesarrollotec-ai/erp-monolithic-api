@@ -15,6 +15,7 @@ export const VEHICLE_CATEGORY_CODES = [
   'VAN',
   'MINIVAN',
   'COMPACTO',
+  'MULTIPROPOSITO',
 ] as const;
 
 export type VehicleCategoryCode = (typeof VEHICLE_CATEGORY_CODES)[number];
@@ -27,6 +28,7 @@ export const VEHICLE_CATEGORY_CATALOG: readonly VehicleCategoryOption[] = [
   { code: 'VAN', label: 'Van' },
   { code: 'MINIVAN', label: 'Miniván' },
   { code: 'COMPACTO', label: 'Compacto' },
+  { code: 'MULTIPROPOSITO', label: 'Multipropósito' },
 ];
 
 export const VEHICLE_CATEGORY_LABELS: Readonly<Record<VehicleCategoryCode, string>> = {
@@ -37,6 +39,7 @@ export const VEHICLE_CATEGORY_LABELS: Readonly<Record<VehicleCategoryCode, strin
   VAN: 'Van',
   MINIVAN: 'Miniván',
   COMPACTO: 'Compacto',
+  MULTIPROPOSITO: 'Multipropósito',
 };
 
 export function normalizeVehicleCategory(raw?: string | null): string | undefined {

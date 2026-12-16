@@ -1,4 +1,5 @@
 import type { ContractVariant } from '../../domain/contract-variant';
+import type { SecondaryPaymentInput } from '../../../reservations/domain/reservation-payment-method';
 
 /** Decision 8 (22-oct-2026, ALQ P-01 / BR-ALQ-011): comprobante del cobro de la garantia. */
 export interface GuaranteePaymentCommandInput {
@@ -16,6 +17,8 @@ export interface GuaranteePaymentCommandInput {
   destinationBankAccountId?: string;
   destinationBankName?: string;
   destinationAccountNumber?: string;
+  /** Pago dividido (16-dic-2026): segundo medio de pago. */
+  secondary?: SecondaryPaymentInput;
 }
 
 /** TAREA 4 (Ola 2): Pago independiente de alquiler. */
@@ -30,6 +33,8 @@ export interface RentPaymentCommandInput {
   destinationBankName?: string;
   destinationAccountNumber?: string;
   voucherDocumentId?: string;
+  /** Pago dividido (16-dic-2026): segundo medio de pago. */
+  secondary?: SecondaryPaymentInput;
 }
 
 export class FormalizeContractCommand {

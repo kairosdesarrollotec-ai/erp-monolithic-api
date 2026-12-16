@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { findFirstVehicleConflict, type VehicleConflict } from '../../../../common/persistence/vehicle-overlap';
-import { computeInitialHoldExpiry, resolveHoldChannel } from '../../domain/reservation-hold';
 import { ReservationRecord, ReservationScope } from '../../application/ports/reservation-repository.port';
 import {
   AcceptSaleInput,
@@ -178,61 +177,10 @@ export class PrismaReservationSaleResolutionRepository implements ReservationSal
     });
     if (result.count !== 1) throw new ReservationVersionConflictError();
 
-    // T5: cambiar de vehiculo en borrador libera el bloqueo anterior y crea uno nuevo sobre el vehiculo elegido
-    // (si la reserva aun no tiene pago registrado; con pago registrado se comporta como hoy).
+    // Ronda 5 (16-dic-2026): ya no se crea bloqueo temporal; al cambiar de vehiculo solo se libera cualquier
+    // bloqueo previo que la reserva tuviera (reservas anteriores a este cambio).
     if (tx.reservationVehicleHold) {
-      const updatedRow = await tx.reservation.findFirstOrThrow({
-        where: scopeWhere(input.id, input),
-        select: {
-          id: true,
-          organizationId: true,
-          operatingCompanyId: true,
-          vehicleId: true,
-          startAt: true,
-          endAt: true,
-          channelMode: true,
-          canComeToOffice: true,
-          customerLocation: true,
-          paymentValidatedAt: true,
-        },
-      });
       await tx.reservationVehicleHold.deleteMany({ where: { reservationId: input.id } });
-      if (updatedRow.paymentValidatedAt === null && updatedRow.vehicleId && updatedRow.startAt && updatedRow.endAt) {
-        const now = new Date();
-        await tx.reservationVehicleHold.deleteMany({
-          where: {
-            vehicleId: updatedRow.vehicleId,
-            startsAt: { lt: updatedRow.endAt },
-            endsAt: { gt: updatedRow.startAt },
-            expiresAt: { lte: now },
-          },
-        });
-        const holdChannel = resolveHoldChannel({
-          channelMode: updatedRow.channelMode,
-          canComeToOffice: updatedRow.canComeToOffice,
-          customerLocation: updatedRow.customerLocation,
-        });
-        const expiresAt = computeInitialHoldExpiry(holdChannel, now);
-        await tx.reservationVehicleHold.create({
-          data: {
-            organizationId: updatedRow.organizationId,
-            operatingCompanyId: updatedRow.operatingCompanyId,
-            reservationId: updatedRow.id,
-            vehicleId: updatedRow.vehicleId,
-            startsAt: updatedRow.startAt,
-            endsAt: updatedRow.endAt,
-            channel: holdChannel,
-            expiresAt,
-            createdAt: now,
-          },
-        });
-        if (typeof tx.reservation?.updateMany === 'function') {
-          await tx.reservation.updateMany({
-            where: { id: updatedRow.id, holdExpiredAt: { not: null } },
-            data: { holdExpiredAt: null },
-          });
-        }
-      }
     }
 
     return this.reload(input.id, input, tx);

@@ -117,7 +117,9 @@ describe('Fixes 2026-12-15 (API): A1, A2, A3, A4, B, C y D', () => {
         'DNI_BACK',
         'LICENSE_FRONT',
         'LICENSE_BACK',
-        'VIDEO_360',
+        'RESERVATION_CONTRACT',
+        'RESERVATION_POLICIES_SIGNED',
+        'VIDEO_SENT_CONFIRMATION',
         'SIGNED_ACCEPTANCE',
       ]);
       expect(resp.missingRequirementLabels).toEqual([
@@ -125,7 +127,9 @@ describe('Fixes 2026-12-15 (API): A1, A2, A3, A4, B, C y D', () => {
         'DNI (reverso)',
         'Licencia de conducir (anverso)',
         'Licencia de conducir (reverso)',
-        'Video 360° del vehículo',
+        'Contrato de reserva firmado',
+        'Políticas de reserva leídas y firmadas',
+        'Captura de confirmación de que el cliente vio el video del vehículo',
         'Documento de aceptación firmado',
       ]);
     });
@@ -235,7 +239,7 @@ describe('Fixes 2026-12-15 (API): A1, A2, A3, A4, B, C y D', () => {
       expect(rules.RENTAL_EVIDENCE_PHOTO.hint).toBe('(JPG, PNG o WebP · máx. 12 MB)');
       expect(rules.RENTAL_EVIDENCE_VIDEO.hint).toBe('(MP4 o WebM · máx. 200 MB · mínimo 5 min)');
       expect(rules.STEP3_ATTACHMENT.hint).toBe('(PDF, JPG, PNG o WebP · máx. 12 MB)');
-      expect(getUploadRulesCatalog().RETURN_EVIDENCE_VIDEO.maxMb).toBe(50);
+      expect(getUploadRulesCatalog().RETURN_EVIDENCE_VIDEO.maxMb).toBe(200);
     });
 
     it('formatea errores con el valor real y el límite', () => {

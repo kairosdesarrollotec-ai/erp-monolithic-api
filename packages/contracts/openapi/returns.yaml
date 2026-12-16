@@ -1745,8 +1745,8 @@ components:
         contentLength:
           type: integer
           minimum: 1
-          maximum: 52428800
-          description: Tamaño máximo 50 MB para videos de checklist; las fotos están limitadas a 12 MB (400 si se excede)
+          maximum: 209715200
+          description: Tamaño máximo 200 MB para videos de checklist; las fotos están limitadas a 12 MB (400 si se excede)
 
     ReturnEvidenceUploadSessionResponse:
       type: object

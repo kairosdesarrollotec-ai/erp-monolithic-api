@@ -21,6 +21,10 @@ export type UploadRuleCategory =
   | 'RETURN_EVIDENCE_VIDEO'
   | 'RESERVATION_VIDEO_360'
   | 'RESERVATION_SIGNED_ACCEPTANCE'
+  | 'RESERVATION_CONTRACT'
+  | 'RESERVATION_POLICIES_SIGNED'
+  | 'RESERVATION_VIDEO_SENT_CONFIRMATION'
+  | 'VEHICLE_VIDEO_360'
   | 'VEHICLE_PHOTO'
   | 'EXPENSE_VOUCHER'
   | 'TEMPLATE_DOCUMENT'
@@ -176,7 +180,7 @@ const STATIC_RULES: Record<UploadRuleCategory, StaticUploadRule> = {
     mimeTypes: ['video/mp4', 'video/webm'],
     formatLabels: ['MP4', 'WebM'],
     accept: 'video/mp4,video/webm',
-    maxBytes: 50 * MB,
+    maxBytes: 200 * MB,
   },
   RESERVATION_VIDEO_360: {
     category: 'RESERVATION_VIDEO_360',
@@ -193,6 +197,38 @@ const STATIC_RULES: Record<UploadRuleCategory, StaticUploadRule> = {
     formatLabels: ['PDF', 'JPG', 'PNG', 'WebP'],
     accept: 'application/pdf,image/jpeg,image/png,image/webp',
     maxBytes: 20 * MB,
+  },
+  RESERVATION_CONTRACT: {
+    category: 'RESERVATION_CONTRACT',
+    label: 'Contrato de reserva firmado',
+    mimeTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+    formatLabels: ['PDF', 'JPG', 'PNG', 'WebP'],
+    accept: 'application/pdf,image/jpeg,image/png,image/webp',
+    maxBytes: 20 * MB,
+  },
+  RESERVATION_POLICIES_SIGNED: {
+    category: 'RESERVATION_POLICIES_SIGNED',
+    label: 'Políticas de reserva leídas y firmadas',
+    mimeTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+    formatLabels: ['PDF', 'JPG', 'PNG', 'WebP'],
+    accept: 'application/pdf,image/jpeg,image/png,image/webp',
+    maxBytes: 20 * MB,
+  },
+  RESERVATION_VIDEO_SENT_CONFIRMATION: {
+    category: 'RESERVATION_VIDEO_SENT_CONFIRMATION',
+    label: 'Captura de confirmación de que el cliente vio el video del vehículo',
+    mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    formatLabels: ['JPG', 'PNG', 'WebP'],
+    accept: 'image/jpeg,image/png,image/webp',
+    maxBytes: 12 * MB,
+  },
+  VEHICLE_VIDEO_360: {
+    category: 'VEHICLE_VIDEO_360',
+    label: 'Video 360° del vehículo (Flota)',
+    mimeTypes: ['video/mp4', 'video/webm'],
+    formatLabels: ['MP4', 'WebM'],
+    accept: 'video/mp4,video/webm',
+    maxBytes: 100 * MB,
   },
   VEHICLE_PHOTO: {
     category: 'VEHICLE_PHOTO',

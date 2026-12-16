@@ -28,6 +28,13 @@ export interface ReservationPaymentResponse {
   payerName: string;
   voucherDocumentId: string | null;
   registeredBy: string | null;
+  /** Pago dividido: segunda parte en otro medio de pago (amount es el TOTAL; primera parte = amount - split.amount). */
+  split: {
+    amount: string;
+    method: 'TRANSFERENCIA' | 'DEPOSITO' | 'PLIN' | 'YAPE' | 'EFECTIVO' | 'POS';
+    operationNumber: string | null;
+    voucherDocumentId: string | null;
+  } | null;
 }
 
 export interface ReservationReminderResponse {
@@ -78,6 +85,9 @@ export interface ReservationResponse {
     isRemote?: boolean;
     video360Uploaded?: boolean;
     signedAcceptanceUploaded?: boolean;
+    reservationContractUploaded?: boolean;
+    reservationPoliciesSigned?: boolean;
+    videoSentConfirmationUploaded?: boolean;
     /** R5 (Hallazgo 28): lista exacta de documentos faltantes para poder confirmar la reserva según modalidad. */
     missingDocuments?: string[];
   };

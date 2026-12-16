@@ -61,10 +61,10 @@ describe('UpdateVehicleHandler', () => {
       { organizationId: ORG, operatingCompanyId: COMPANY },
       expect.objectContaining({
         branchId: BRANCH,
-        brand: 'Hyundai',
-        model: 'Tucson',
+        brand: 'HYUNDAI',
+        model: 'TUCSON',
         year: 2023,
-        color: 'Negro',
+        color: 'NEGRO',
         category: 'SUV',
         dailyRate: 190,
         depositMinimum: 600,
@@ -74,7 +74,7 @@ describe('UpdateVehicleHandler', () => {
         fuelPenaltyPerLine: 35,
       }),
     );
-    expect(result.brand).toBe('Hyundai');
+    expect(result.brand).toBe('HYUNDAI');
   });
 
   it('B7: audita VEHICLE_UPDATED con actor y diff de campos cambiados', async () => {
@@ -94,7 +94,7 @@ describe('UpdateVehicleHandler', () => {
     expect(audit.recordFleetEvent).toHaveBeenCalledTimes(1);
     const call = audit.recordFleetEvent.mock.calls[0][0];
     expect(call).toMatchObject({ organizationId: ORG, actorUserId: 'uid-1', vehicleId: 'veh-1', action: 'VEHICLE_UPDATED' });
-    expect(call.changes).toHaveProperty('brand', { from: vehicle.brand, to: 'Hyundai' });
+    expect(call.changes).toHaveProperty('brand', { from: vehicle.brand, to: 'HYUNDAI' });
   });
 
   it('C6: audita cambios en rate_normal, rate_plus, rate_libre, fuel_penalty_per_line y suitable_for_trocha con quién, cuándo y diff', async () => {
@@ -204,7 +204,7 @@ describe('UpdateVehicleHandler', () => {
     expect(repository.update).toHaveBeenCalledWith(
       'veh-1',
       { organizationId: ORG, operatingCompanyId: COMPANY },
-      expect.objectContaining({ brand: 'Toyota', model: 'Hilux', year: 2022, fuelPenaltyPerLine: 35 }),
+      expect.objectContaining({ brand: 'TOYOTA', model: 'HILUX', year: 2022, fuelPenaltyPerLine: 35 }),
     );
   });
 

@@ -103,12 +103,27 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
       }
     }
   }
+  // 16-dic-2026 (reunion Fiorella): contrato de reserva y politicas de reserva firmados, para toda reserva.
+  // Solo en borrador: las reservas ya confirmadas antes de este cambio no deben mostrar estos requisitos como faltantes.
+  const isDraft = record.status === 'DRAFT';
+  if (isDraft && !record.reservationContractUploaded) {
+    missingRequirements.push('RESERVATION_CONTRACT');
+    missingDocuments.push('RESERVATION_CONTRACT');
+    missingRequirementLabels.push('Contrato de reserva firmado');
+  }
+  if (isDraft && !record.reservationPoliciesSigned) {
+    missingRequirements.push('RESERVATION_POLICIES_SIGNED');
+    missingDocuments.push('RESERVATION_POLICIES_SIGNED');
+    missingRequirementLabels.push('Políticas de reserva leídas y firmadas');
+  }
   const isRemote = isRemoteReservation(record);
   if (isRemote) {
-    if (!record.video360Uploaded) {
-      missingRequirements.push('VIDEO_360');
-      missingDocuments.push('VIDEO_360');
-      missingRequirementLabels.push('Video 360° del vehículo');
+    // El video 360° vive ahora en la ficha de cada vehiculo (Flota); en la reserva se exige la captura que confirma
+    // que el cliente recibio y vio ese video.
+    if (isDraft && !record.videoSentConfirmationUploaded) {
+      missingRequirements.push('VIDEO_SENT_CONFIRMATION');
+      missingDocuments.push('VIDEO_SENT_CONFIRMATION');
+      missingRequirementLabels.push('Captura de confirmación de que el cliente vio el video del vehículo');
     }
     if (!record.signedAcceptanceUploaded) {
       missingRequirements.push('SIGNED_ACCEPTANCE');
@@ -193,6 +208,9 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
       isRemote,
       video360Uploaded: Boolean(record.video360Uploaded),
       signedAcceptanceUploaded: Boolean(record.signedAcceptanceUploaded),
+      reservationContractUploaded: Boolean(record.reservationContractUploaded),
+      reservationPoliciesSigned: Boolean(record.reservationPoliciesSigned),
+      videoSentConfirmationUploaded: Boolean(record.videoSentConfirmationUploaded),
       missingDocuments,
     },
     missingRequirements,
@@ -205,6 +223,7 @@ export function toReservationResponse(record: ReservationRecord, extras: Reserva
           payerName: record.payment.payerName,
           voucherDocumentId: record.payment.voucherDocumentId,
           registeredBy: record.payment.registeredBy,
+          split: record.payment.split ?? null,
         }
       : null,
     confirmedAt: record.confirmedAt ? record.confirmedAt.toISOString() : null,

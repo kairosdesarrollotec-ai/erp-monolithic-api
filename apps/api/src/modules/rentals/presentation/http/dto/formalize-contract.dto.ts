@@ -2,6 +2,7 @@ import { IsBoolean, IsIn, IsNotEmpty, IsNumberString, IsOptional, IsString, IsUU
 import { Type } from 'class-transformer';
 import { HOLDER_TYPES, HolderType } from '../../../domain/contract-variant';
 import { PAYMENT_METHODS } from '../../../../reservations/domain/reservation-payment-method';
+import { SecondaryPaymentDto } from '../../../../reservations/presentation/http/dto/register-payment.dto';
 
 /**
  * Decision 8 (Russbel 22-oct-2026; ALQ P-01, BR-ALQ-011): comprobante del cobro de la garantia. Obligatorio cuando hay
@@ -26,6 +27,9 @@ export class GuaranteePaymentDto {
 
   /** Id del documento PAYMENT_VOUCHER ya subido al alquiler (POST /rentals/{id}/documents). */
   @IsOptional() @IsUUID() voucherDocumentId?: string;
+
+  /** Pago dividido (16-dic-2026): segundo medio de pago; su monto debe ser menor que el monto a cobrar de la garantia. */
+  @IsOptional() @ValidateNested() @Type(() => SecondaryPaymentDto) secondary?: SecondaryPaymentDto;
 
   /** @deprecated 7-dic-2026: el sistema no registra ni elige cuentas; se acepta por compatibilidad y se ignora. */
   @IsOptional() @IsUUID() destinationBankAccountId?: string;
@@ -53,6 +57,9 @@ export class RentPaymentDto {
   @IsOptional() @IsString() @MaxLength(40) destinationAccountNumber?: string;
 
   @IsOptional() @IsUUID() voucherDocumentId?: string;
+
+  /** Pago dividido (16-dic-2026): segundo medio de pago; su monto debe ser menor que `amount` (total). */
+  @IsOptional() @ValidateNested() @Type(() => SecondaryPaymentDto) secondary?: SecondaryPaymentDto;
 }
 
 export class FormalizeContractDto {

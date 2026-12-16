@@ -277,7 +277,7 @@ describe('2026-12-04: fuelMaxLines por vehículo, RNC único y holdExpiredAt (Po
     expect(file.dates.closedAt).toBe(closedAt.toISOString());
   });
 
-  it('hold vencido de reserva registra RESERVATION_HOLD_EXPIRED en auditoría y expone holdExpiredAt', async () => {
+  it('hold vencido de una reserva anterior a la ronda 5 registra RESERVATION_HOLD_EXPIRED en auditoría y expone holdExpiredAt', async () => {
     const vehicleId = randomUUID();
     await prisma.vehicle.create({
       data: {
@@ -310,7 +310,24 @@ describe('2026-12-04: fuelMaxLines por vehículo, RNC único y holdExpiredAt (Po
       createdBy: UID_GER,
       now: createdAt,
     });
-    expect(created.holdExpiresAt).toEqual(new Date('2026-12-04T09:30:00.000Z'));
+    // Ronda 5 (16-dic-2026): crear una reserva ya no genera bloqueo temporal del vehiculo.
+    expect(created.holdExpiresAt).toBeNull();
+    await expect(prisma.reservationVehicleHold.count({ where: { reservationId: created.id } })).resolves.toBe(0);
+
+    // Reserva anterior al cambio: se siembra el bloqueo que antes creaba create() para comprobar que el barrido aun lo depura.
+    await prisma.reservationVehicleHold.create({
+      data: {
+        organizationId: org,
+        operatingCompanyId: company,
+        reservationId: created.id,
+        vehicleId,
+        startsAt: new Date('2026-12-10T10:00:00.000Z'),
+        endsAt: new Date('2026-12-12T10:00:00.000Z'),
+        channel: 'PRESENCIAL',
+        expiresAt: new Date('2026-12-04T09:30:00.000Z'),
+        createdAt,
+      },
+    });
 
     // Al vencer (09:35Z), el barrido purga, persiste holdExpiredAt y audita RESERVATION_HOLD_EXPIRED
     const purged = await repo.purgeExpiredHolds(new Date('2026-12-04T09:35:00.000Z'));

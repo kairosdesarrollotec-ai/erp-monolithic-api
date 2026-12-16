@@ -4,7 +4,7 @@ import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import { ReturnRecord, ReturnRepositoryPort } from '../ports/return-repository.port';
 import { ReturnAccessService } from '../services/return-access.service';
-import { AlcoholTestPhotoRequiredError, ReturnNotFoundError, ReturnStateConflictError } from '../../domain/return-errors';
+import { AlcoholTestPhotoRequiredError, AlcoholTestVideoRequiredError, ReturnNotFoundError, ReturnStateConflictError } from '../../domain/return-errors';
 import { RETURN_ALCOHOL_TEST_EVIDENCE_ZONE } from '../../domain/return-evidence-requirements';
 import type { WorkerRole } from '../../../users/domain/worker-role';
 import { assertCanTransitionReturn } from '../../domain/return-status';
@@ -58,6 +58,10 @@ export class RegisterReturnAlcoholTestHandler {
       }
       if (passing) {
         assertCanTransitionReturn(current.status, 'INSPECCION');
+      }
+      const alcoholEvidences = await this.returns.listEvidences(command.id, scope);
+      if (!alcoholEvidences.some((e) => e.type === 'VIDEO' && e.zone === RETURN_ALCOHOL_TEST_EVIDENCE_ZONE)) {
+        throw new AlcoholTestVideoRequiredError();
       }
       let alcoholPhotoEvidenceId: string | undefined;
       if (command.result === 'DESFAVORABLE' || command.result === 'RECHAZADO') {
