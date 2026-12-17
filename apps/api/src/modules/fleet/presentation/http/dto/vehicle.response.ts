@@ -30,6 +30,17 @@ export interface VehicleResponse {
   seatCount?: number | null;
   /** URL del video 360 del vehiculo (null si aun no se cargo). */
   video360Url?: string | null;
+  /** Datos que pide la plantilla del contrato (#64/#79). */
+  chassisSerial?: string | null;
+  engineNumber?: string | null;
+  bodyType?: string | null;
+  internalCode?: string | null;
+  initialOdometerKm?: number | null;
+  kmPerDay?: number | null;
+  washPrice?: number | null;
+  extensionRate1To3Hours?: number | null;
+  extensionRate4To5Hours?: number | null;
+  kmPenaltyPerKm?: number | null;
   /** Deprecado (16-dic-2026): redundante con fuelPenaltyPerLine; ya no se pide en Flota. */
   fuelPrice?: number | null;
   photoUrl?: string | null;

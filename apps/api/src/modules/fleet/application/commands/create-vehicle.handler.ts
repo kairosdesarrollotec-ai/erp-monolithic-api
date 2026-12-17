@@ -1,3 +1,4 @@
+import { normalizeVehicleTemplateData } from '../../domain/vehicle-template-data';
 import { Injectable } from '@nestjs/common';
 import { CreateVehicleCommand } from './create-vehicle.command';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
@@ -81,6 +82,7 @@ export class CreateVehicleHandler {
       passengerCapacity: command.passengerCapacity,
       seatCount: command.seatCount,
       video360Url: sanitizeStorageUrl(command.video360Url),
+      ...normalizeVehicleTemplateData(command.templateData),
       fuelPrice: command.fuelPrice ?? null,
       photoUrl: sanitizeStorageUrl(command.photoUrl),
       suitableForTrocha: command.suitableForTrocha ?? false,

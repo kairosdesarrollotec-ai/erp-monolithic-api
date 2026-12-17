@@ -1,3 +1,4 @@
+import { pickVehicleTemplateData } from '../../domain/vehicle-template-data';
 import {
   Body,
   Controller,
@@ -48,6 +49,7 @@ import { ListVehicleOperationalRemindersHandler } from '../../application/querie
 import { ListVehicleRioQueryDto } from './dto/list-vehicle-rio-query.dto';
 import { RecordVehicleOperationalFormatDto } from './dto/record-vehicle-operational-format.dto';
 import { SubsanateOperationalObservationDto } from './dto/subsanate-operational-observation.dto';
+import { resolveOperationalPerformedBy } from './operational-performed-by';
 import { SubsanateOperationalObservationCommand } from '../../application/commands/subsanate-operational-observation.command';
 import { SubsanateOperationalObservationHandler } from '../../application/commands/subsanate-operational-observation.handler';
 import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
@@ -136,6 +138,7 @@ export class FleetController {
         dto.fuelMaxLines,
         dto.seatCount,
         dto.video360Url,
+        pickVehicleTemplateData(dto),
       ),
     );
 
@@ -306,6 +309,7 @@ export class FleetController {
         dto.fuelMaxLines,
         dto.seatCount,
         dto.video360Url,
+        pickVehicleTemplateData(dto),
       ),
     );
 
@@ -332,7 +336,7 @@ export class FleetController {
       fuelLevelLines: dto.fuelLevelLines,
       data: dto.data,
       observations: dto.observations,
-      performedBy: dto.performedBy,
+      performedBy: resolveOperationalPerformedBy(dto.performedBy, dto.processType, req.firebaseUid!),
       performedAt: dto.performedAt ? new Date(dto.performedAt) : undefined,
     });
   }

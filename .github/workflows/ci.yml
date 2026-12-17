@@ -64,7 +64,8 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:16-alpine
+        # Espejo de AWS de la imagen oficial: evita el limite de descargas de Docker Hub en los runners de GitHub.
+        image: public.ecr.aws/docker/library/postgres:16-alpine
         env:
           POSTGRES_USER: kairos
           POSTGRES_PASSWORD: kairos

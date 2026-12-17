@@ -576,6 +576,19 @@ model Vehicle {
   seatCount          Int?     @map("seat_count")
   /// 16-dic-2026: video 360 del vehiculo (URL de objeto en almacenamiento); lo consulta el personal para enviarlo al cliente.
   video360Url        String?  @map("video_360_url")
+  /// 16-dic-2026 (#64/#79): datos que pide la plantilla del contrato; solo Gerencia los edita (con auditoria).
+  chassisSerial      String?  @map("chassis_serial") @db.VarChar(40)
+  engineNumber       String?  @map("engine_number") @db.VarChar(40)
+  bodyType           String?  @map("body_type") @db.VarChar(60)
+  /// Codigo interno del vehiculo (V3 en la codificacion VR-GA-CT-PN-V3-VS.13).
+  internalCode       String?  @map("internal_code") @db.VarChar(20)
+  /// Kilometraje inicial del vehiculo al registrarlo en Flota (el de entrega/devolucion no puede ser menor).
+  initialOdometerKm  Int?     @map("initial_odometer_km")
+  washPrice          Decimal? @map("wash_price") @db.Decimal(10, 2)
+  extensionRate1To3Hours Decimal? @map("extension_rate_1_3h") @db.Decimal(10, 2)
+  extensionRate4To5Hours Decimal? @map("extension_rate_4_5h") @db.Decimal(10, 2)
+  kmPerDay           Int?     @map("km_per_day")
+  kmPenaltyPerKm     Decimal? @map("km_penalty_per_km") @db.Decimal(10, 2)
   /// Precio del combustible por unidad para este vehiculo (PEN). Insumo de la multa por combustible, que AUN NO se calcula (F-05).
   fuelPrice          Decimal? @map("fuel_price") @db.Decimal(10, 2)
   photoUrl           String?  @map("photo_url")
