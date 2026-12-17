@@ -23,6 +23,7 @@ import {
   ReturnOdometerBelowDeliveryError,
 } from '../../domain/fleet-errors';
 import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
+import { computeNextFiviDueDate } from '../../domain/fivi-schedule';
 import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
 import { RecordVehicleOperationalFormatCommand } from './record-vehicle-operational-format.command';
 
@@ -105,6 +106,7 @@ const FIV_ITEM_ZONE_MAP: Record<string, string> = {
 };
 
 export const MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH = 5;
+const FIVI_REPORTED_FAULTS_ZONE = 'FALLAS_REPORTADAS';
 
 const METADATA_DATA_KEYS = new Set([
   'zoneObservations',
@@ -118,6 +120,10 @@ interface NormalizedBadItem {
   itemKey: string;
   zone: string;
   observation: string;
+}
+
+function hasPhotoReference(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
 }
 
 function validateAndNormalizeBadConditionItems(
@@ -198,6 +204,40 @@ function validateAndNormalizeBadConditionItems(
   }
 
   const findings: BadConditionFinding[] = [];
+  if (formatType === 'FORMATO_01_FIVI') {
+    // Ítem 45 (17-dic): en el FIVI son obligatorias solo la foto del odómetro y la del combustible.
+    const hasOdometerPhoto = hasPhotoReference(rawData.odometerPhotoUrl ?? rawData.fotoOdometroUrl);
+    const hasFuelPhoto = hasPhotoReference(rawData.fuelPhotoUrl ?? rawData.fuelLevelPhotoUrl);
+    if (!hasOdometerPhoto || !hasFuelPhoto) {
+      const missingZones: Array<'FUEL_LEVEL' | 'ODOMETER'> = [];
+      if (!hasFuelPhoto) missingZones.push('FUEL_LEVEL');
+      if (!hasOdometerPhoto) missingZones.push('ODOMETER');
+      throw new BadRequestException({
+        code: 'FIVI_PHOTOS_REQUIRED',
+        detail:
+          missingZones.length === 2
+            ? 'El FIVI requiere las fotos obligatorias del odómetro y del nivel de combustible.'
+            : missingZones[0] === 'FUEL_LEVEL'
+              ? 'El FIVI requiere la foto obligatoria del nivel de combustible.'
+              : 'El FIVI requiere la foto obligatoria del odómetro.',
+        missingZones,
+        retryable: false,
+      });
+    }
+    // Ítem 70: «Fallas o detalles a reportar» del FIVI va directo a la descripción de la observación del RIO.
+    const reported = typeof rawData.fallasReportar === 'string' ? rawData.fallasReportar.trim() : '';
+    if (reported.length > 0 && reported.length < MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+      throw new UnprocessableEntityException({
+        code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED',
+        detail: `La falla o detalle a reportar requiere al menos ${MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH} caracteres.`,
+        items: ['fallasReportar'],
+        retryable: false,
+      });
+    }
+    if (reported.length >= MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+      findings.push({ zone: FIVI_REPORTED_FAULTS_ZONE, itemKey: 'fallasReportar', observation: reported });
+    }
+  }
   if (isFiv) {
     const groupedByZone = new Map<string, { items: string[]; obsSet: Set<string> }>();
     for (const item of badItems) {
@@ -566,11 +606,12 @@ export class RecordVehicleOperationalFormatHandler {
               },
             });
 
-            // Al registrar Formato 01 (FIVI, 2 días) o 03 (FITVM, 30 días), crea el siguiente en la misma transacción
-            // con vencimiento al final del día de vencimiento en hora de Lima (23:59:59.999)
+            // Al registrar Formato 01 (FIVI: lunes, miércoles y viernes hasta las 16:00 Lima) o 03 (FITVM, 30 días),
+            // crea el siguiente en la misma transacción. FITVM vence al final del día (23:59:59.999 Lima).
             const cadenceDays = FORMAT_REMINDER_CADENCE_DAYS[command.formatType as VehicleOperationalFormatType];
-            if (cadenceDays) {
-              const nextDueDate = computeReminderDueDateLima(performedAt, cadenceDays);
+            const isFivi = command.formatType === 'FORMATO_01_FIVI';
+            if (isFivi || cadenceDays) {
+              const nextDueDate = isFivi ? computeNextFiviDueDate(performedAt) : computeReminderDueDateLima(performedAt, cadenceDays as number);
               await tx.vehicleFormatReminder.create({
                 data: {
                   organizationId: scope.organizationId,
