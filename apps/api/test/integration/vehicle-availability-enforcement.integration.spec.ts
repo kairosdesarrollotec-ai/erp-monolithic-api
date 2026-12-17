@@ -352,7 +352,10 @@ describe('Vehicle Operational Availability Enforcement (Postgres real)', () => {
       branchId: branch,
       vehicleId: vehicleId2,
       formatType: 'FORMATO_01_FIVI',
-      data: {},
+      data: {
+        odometerPhotoUrl: 'https://storage.test/odo.jpg',
+        fuelPhotoUrl: 'https://storage.test/fuel.jpg',
+      },
       performedBy: 'Mecánico Juan',
     });
 
