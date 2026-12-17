@@ -106,6 +106,7 @@ const FIV_ITEM_ZONE_MAP: Record<string, string> = {
 };
 
 export const MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH = 5;
+const FIVI_REPORTED_FAULTS_ZONE = 'FALLAS_REPORTADAS';
 
 const METADATA_DATA_KEYS = new Set([
   'zoneObservations',
@@ -119,6 +120,10 @@ interface NormalizedBadItem {
   itemKey: string;
   zone: string;
   observation: string;
+}
+
+function hasPhotoReference(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
 }
 
 function validateAndNormalizeBadConditionItems(
@@ -199,6 +204,40 @@ function validateAndNormalizeBadConditionItems(
   }
 
   const findings: BadConditionFinding[] = [];
+  if (formatType === 'FORMATO_01_FIVI') {
+    // Ítem 45 (17-dic): en el FIVI son obligatorias solo la foto del odómetro y la del combustible.
+    const hasOdometerPhoto = hasPhotoReference(rawData.odometerPhotoUrl ?? rawData.fotoOdometroUrl);
+    const hasFuelPhoto = hasPhotoReference(rawData.fuelPhotoUrl ?? rawData.fuelLevelPhotoUrl);
+    if (!hasOdometerPhoto || !hasFuelPhoto) {
+      const missingZones: Array<'FUEL_LEVEL' | 'ODOMETER'> = [];
+      if (!hasFuelPhoto) missingZones.push('FUEL_LEVEL');
+      if (!hasOdometerPhoto) missingZones.push('ODOMETER');
+      throw new BadRequestException({
+        code: 'FIVI_PHOTOS_REQUIRED',
+        detail:
+          missingZones.length === 2
+            ? 'El FIVI requiere las fotos obligatorias del odómetro y del nivel de combustible.'
+            : missingZones[0] === 'FUEL_LEVEL'
+              ? 'El FIVI requiere la foto obligatoria del nivel de combustible.'
+              : 'El FIVI requiere la foto obligatoria del odómetro.',
+        missingZones,
+        retryable: false,
+      });
+    }
+    // Ítem 70: «Fallas o detalles a reportar» del FIVI va directo a la descripción de la observación del RIO.
+    const reported = typeof rawData.fallasReportar === 'string' ? rawData.fallasReportar.trim() : '';
+    if (reported.length > 0 && reported.length < MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+      throw new UnprocessableEntityException({
+        code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED',
+        detail: `La falla o detalle a reportar requiere al menos ${MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH} caracteres.`,
+        items: ['fallasReportar'],
+        retryable: false,
+      });
+    }
+    if (reported.length >= MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+      findings.push({ zone: FIVI_REPORTED_FAULTS_ZONE, itemKey: 'fallasReportar', observation: reported });
+    }
+  }
   if (isFiv) {
     const groupedByZone = new Map<string, { items: string[]; obsSet: Set<string> }>();
     for (const item of badItems) {

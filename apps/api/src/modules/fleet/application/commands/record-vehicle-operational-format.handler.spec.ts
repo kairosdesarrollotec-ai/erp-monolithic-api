@@ -56,7 +56,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       processId: null,
       odometerKm: 35000,
       fuelLevelLines: 8,
-      data: { fiv_carroceria: 'B', fcke_extintor: 'B' },
+      data: { fiv_carroceria: 'B', fcke_extintor: 'B', odometerPhotoUrl: 'https://storage.test/odo.jpg', fuelPhotoUrl: 'https://storage.test/fuel.jpg' },
       observations: 'Todo operativo',
       performedBy: 'Juan Mecánico',
       performedAt: new Date('2026-10-23T10:00:00Z'),
@@ -91,7 +91,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       processType: 'FLEET_ROUTINE',
       odometerKm: 35000,
       fuelLevelLines: 8,
-      data: { fiv_carroceria: 'B', fcke_extintor: 'B' },
+      data: { fiv_carroceria: 'B', fcke_extintor: 'B', odometerPhotoUrl: 'https://storage.test/odo.jpg', fuelPhotoUrl: 'https://storage.test/fuel.jpg' },
       observations: 'Todo operativo',
       performedBy: 'Juan Mecánico',
     });
@@ -569,6 +569,69 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     expect(rioRecords[0].observations).toContain('Abolladura en puerta copiloto');
   });
 
+  describe('Ítem 70: RIO automático desde las fallas reportadas en el FIVI', () => {
+    function build() {
+      const { access } = buildFleetAccessService('CAMPO');
+      const createdRecords: any[] = [];
+      const txMock = {
+        vehicleOperationalRecord: {
+          create: jest.fn().mockImplementation(({ data }) => {
+            const rec = { id: `rec-${createdRecords.length + 1}-${data.formatType}`, ...data, createdAt: new Date() };
+            createdRecords.push(rec);
+            return Promise.resolve(rec);
+          }),
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        vehicleFormatReminder: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), create: jest.fn().mockResolvedValue({ id: 'rem-1' }) },
+      };
+      const prisma = {
+        vehicle: { findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }) },
+        $transaction: jest.fn((callback) => callback(txMock)),
+      } as any;
+      return { handler: new RecordVehicleOperationalFormatHandler(access, prisma, clock), createdRecords };
+    }
+    const base = { firebaseUid: 'uid-1', companyId: COMPANY, branchId: BRANCH, vehicleId: 'veh-1', performedBy: 'Carlos Operador' };
+
+    it('FIVI con «fallasReportar» crea un RIO pendiente con esa descripción', async () => {
+      const { handler, createdRecords } = build();
+      await handler.execute({
+        ...base,
+        formatType: 'FORMATO_01_FIVI',
+        data: { motorEnciende: 'SI', fallasReportar: 'Luz de freno trasera izquierda no enciende', odometerPhotoUrl: 'https://storage.test/odo.jpg', fuelPhotoUrl: 'https://storage.test/fuel.jpg' },
+      });
+      const rio = createdRecords.filter((r) => r.formatType === 'FORMATO_05_RIO');
+      expect(rio).toHaveLength(1);
+      expect(rio[0].sourceFormatType).toBe('FORMATO_01_FIVI');
+      expect(rio[0].sourceZone).toBe('FALLAS_REPORTADAS');
+      expect(rio[0].observationStatus).toBe('PENDIENTE');
+      expect(rio[0].observations).toBe('Luz de freno trasera izquierda no enciende');
+    });
+
+    it('FIVI sin foto de odómetro ni de combustible responde 400 FIVI_PHOTOS_REQUIRED', async () => {
+      const { handler } = build();
+      await expect(
+        handler.execute({ ...base, formatType: 'FORMATO_01_FIVI', data: { motorEnciende: 'SI' } }),
+      ).rejects.toMatchObject({ response: { code: 'FIVI_PHOTOS_REQUIRED', missingZones: ['FUEL_LEVEL', 'ODOMETER'] } });
+    });
+
+    it('FIVI con solo la foto del odómetro indica que falta la del combustible', async () => {
+      const { handler } = build();
+      await expect(
+        handler.execute({
+          ...base,
+          formatType: 'FORMATO_01_FIVI',
+          data: { odometerPhotoUrl: 'https://storage.test/odo.jpg' },
+        }),
+      ).rejects.toMatchObject({ response: { code: 'FIVI_PHOTOS_REQUIRED', missingZones: ['FUEL_LEVEL'] } });
+    });
+
+    it('FIVI sin fallas no crea RIO', async () => {
+      const { handler, createdRecords } = build();
+      await handler.execute({ ...base, formatType: 'FORMATO_01_FIVI', data: { motorEnciende: 'SI', fallasReportar: '', odometerPhotoUrl: 'https://storage.test/odo.jpg', fuelPhotoUrl: 'https://storage.test/fuel.jpg' } });
+      expect(createdRecords.filter((r) => r.formatType === 'FORMATO_05_RIO')).toHaveLength(0);
+    });
+  });
+
   it('API-1 / A5: rechaza con 422 CHECKLIST_ITEM_OBSERVATION_REQUIRED cualquier ítem M sin observación >= 5 chars y propaga observation al RIO', async () => {
     const { access } = buildFleetAccessService('CAMPO');
     const createdRecords: any[] = [];
@@ -665,7 +728,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       vehicleId: 'veh-1',
       formatType: 'FORMATO_01_FIVI',
       performedBy: 'Técnico Campo',
-      data: { checklist: 'OK' },
+      data: { checklist: 'OK', odometerPhotoUrl: 'https://storage.test/odo.jpg', fuelPhotoUrl: 'https://storage.test/fuel.jpg' },
     });
 
     expect(txMock.vehicleFormatReminder.updateMany).toHaveBeenCalledWith({
