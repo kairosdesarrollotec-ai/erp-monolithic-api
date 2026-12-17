@@ -26,6 +26,8 @@ import { GetVehicleOperationalRecordDocumentHandler } from './application/querie
 import { ListVehicleOperationalRemindersHandler } from './application/queries/list-vehicle-operational-reminders.handler';
 import { VehicleFormatReminderScheduler } from './application/services/vehicle-format-reminder.scheduler';
 import { VehicleOperationalAvailabilityService } from './application/services/vehicle-operational-availability.service';
+import { FiviAlertService } from './application/services/fivi-alert.service';
+import { FiviAlertScheduler } from './infrastructure/scheduling/fivi-alert.scheduler';
 
 @Module({
   imports: [UsersModule, AuthorizationModule, AuditModule, OutboxModule, ParametersModule],
@@ -47,6 +49,8 @@ import { VehicleOperationalAvailabilityService } from './application/services/ve
     ListVehicleOperationalRemindersHandler,
     VehicleFormatReminderScheduler,
     VehicleOperationalAvailabilityService,
+    FiviAlertService,
+    FiviAlertScheduler,
     { provide: FleetVehicleRepositoryPort, useClass: PrismaFleetVehicleRepository },
     { provide: VehiclePhotoStoragePort, useClass: GcsVehiclePhotoService },
   ],

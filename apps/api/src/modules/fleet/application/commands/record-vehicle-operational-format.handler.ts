@@ -23,6 +23,7 @@ import {
   ReturnOdometerBelowDeliveryError,
 } from '../../domain/fleet-errors';
 import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
+import { computeNextFiviDueDate } from '../../domain/fivi-schedule';
 import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
 import { RecordVehicleOperationalFormatCommand } from './record-vehicle-operational-format.command';
 
@@ -566,11 +567,12 @@ export class RecordVehicleOperationalFormatHandler {
               },
             });
 
-            // Al registrar Formato 01 (FIVI, 2 días) o 03 (FITVM, 30 días), crea el siguiente en la misma transacción
-            // con vencimiento al final del día de vencimiento en hora de Lima (23:59:59.999)
+            // Al registrar Formato 01 (FIVI: lunes, miércoles y viernes hasta las 16:00 Lima) o 03 (FITVM, 30 días),
+            // crea el siguiente en la misma transacción. FITVM vence al final del día (23:59:59.999 Lima).
             const cadenceDays = FORMAT_REMINDER_CADENCE_DAYS[command.formatType as VehicleOperationalFormatType];
-            if (cadenceDays) {
-              const nextDueDate = computeReminderDueDateLima(performedAt, cadenceDays);
+            const isFivi = command.formatType === 'FORMATO_01_FIVI';
+            if (isFivi || cadenceDays) {
+              const nextDueDate = isFivi ? computeNextFiviDueDate(performedAt) : computeReminderDueDateLima(performedAt, cadenceDays as number);
               await tx.vehicleFormatReminder.create({
                 data: {
                   organizationId: scope.organizationId,

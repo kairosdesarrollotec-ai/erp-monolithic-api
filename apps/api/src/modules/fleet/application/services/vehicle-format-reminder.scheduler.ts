@@ -3,6 +3,7 @@ import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
+import { computeNextFiviDueDate } from '../../domain/fivi-schedule';
 
 export interface ReminderRunSummary {
   created: number;
@@ -63,7 +64,7 @@ export class VehicleFormatReminderScheduler {
     });
 
     for (const v of vehicles) {
-      // FIVI (interdiaria = cada 2 días)
+      // FIVI (lunes, miércoles y viernes hasta las 16:00 Lima)
       const openFivi = await this.prisma.vehicleFormatReminder.findFirst({
         where: {
           vehicleId: v.id,
@@ -79,7 +80,7 @@ export class VehicleFormatReminderScheduler {
         });
 
         const lastDate = lastFivi?.performedAt ?? v.createdAt;
-        const dueDate = computeReminderDueDateLima(lastDate, 2);
+        const dueDate = computeNextFiviDueDate(lastDate);
 
         // Deduplicación: no crear si ya existe un recordatorio para este período exacto
         const existingFiviPeriod = await this.prisma.vehicleFormatReminder.findUnique({

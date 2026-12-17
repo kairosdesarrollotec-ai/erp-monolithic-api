@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { FleetAccessService } from '../services/fleet-access.service';
+import { computeNextFiviDueDate } from '../../domain/fivi-schedule';
 
 export interface ListVehicleOperationalRemindersQuery {
   firebaseUid: string;
@@ -12,7 +13,7 @@ export interface ListVehicleOperationalRemindersQuery {
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 /** Formatos periódicos y cada cuántos días se esperan (FIVI interdiaria, FITVM mensual). */
 const PERIODIC_FORMATS: Array<{ formatType: string; days: number }> = [
-  { formatType: 'FORMATO_01_FIVI', days: 2 },
+  { formatType: 'FORMATO_01_FIVI', days: 0 }, // FIVI no usa cadencia en días: lunes, miércoles y viernes 16:00 Lima
   { formatType: 'FORMATO_03_FITVM', days: 30 },
 ];
 
@@ -115,7 +116,10 @@ export class ListVehicleOperationalRemindersHandler {
       for (const f of PERIODIC_FORMATS) {
         const key = `${v.id}:${f.formatType}`;
         if (recorded.has(key) || open.has(key)) continue;
-        const dueDate = new Date(v.createdAt.getTime() + f.days * MS_PER_DAY);
+        const dueDate =
+          f.formatType === 'FORMATO_01_FIVI'
+            ? computeNextFiviDueDate(v.createdAt)
+            : new Date(v.createdAt.getTime() + f.days * MS_PER_DAY);
         items.push({
           id: `sin-registro:${key}`,
           vehicleId: v.id,

@@ -681,7 +681,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       },
     });
 
-    // 2026-10-23T10:00:00Z -> Lima date is 2026-10-23. +2 days = 2026-10-25 23:59:59.999 Lima -> 2026-10-26T04:59:59.999Z
+    // 2026-10-23T10:00:00Z es viernes en Lima -> el siguiente día de FIVI es el lunes 2026-10-26 a las 16:00 Lima -> 2026-10-26T21:00:00.000Z
     expect(txMock.vehicleFormatReminder.create).toHaveBeenCalledWith({
       data: {
         organizationId: ORG,
@@ -689,7 +689,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
         branchId: BRANCH,
         vehicleId: 'veh-1',
         formatType: 'FORMATO_01_FIVI',
-        dueDate: new Date('2026-10-26T04:59:59.999Z'),
+        dueDate: new Date('2026-10-26T21:00:00.000Z'),
         status: 'PENDING',
       },
     });

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { computeReminderDueDateLima, formatLimaDMY } from '../../../../common/time/lima-time';
+import { computeNextFiviDueDate, fiviBlockingStartsAt } from '../../domain/fivi-schedule';
 
 export interface PendingRioItem {
   id: string;
@@ -109,7 +110,7 @@ export class VehicleOperationalAvailabilityService {
     });
 
     if (openFivi) {
-      if (openFivi.dueDate < now) {
+      if (fiviBlockingStartsAt(openFivi.dueDate) <= now) {
         blockingReasons.push(`No disponible: Formato 01 (FIVI) vencido desde ${formatLimaDMY(openFivi.dueDate)}`);
       }
     } else {
@@ -119,8 +120,8 @@ export class VehicleOperationalAvailabilityService {
         select: { performedAt: true },
       });
       const baseDate = lastFivi?.performedAt ?? vehicle.createdAt;
-      const dueDate = computeReminderDueDateLima(baseDate, 2);
-      if (dueDate < now) {
+      const dueDate = computeNextFiviDueDate(baseDate);
+      if (fiviBlockingStartsAt(dueDate) <= now) {
         if (lastFivi) {
           blockingReasons.push(`No disponible: Formato 01 (FIVI) vencido desde ${formatLimaDMY(dueDate)}`);
         } else {
@@ -368,14 +369,14 @@ export class VehicleOperationalAvailabilityService {
       // FIVI (2 días)
       const fiviDueDate = openFiviByVehicle.get(vehicle.id);
       if (fiviDueDate !== undefined) {
-        if (fiviDueDate < now) {
+        if (fiviBlockingStartsAt(fiviDueDate) <= now) {
           blockingReasons.push(`No disponible: Formato 01 (FIVI) vencido desde ${formatLimaDMY(fiviDueDate)}`);
         }
       } else {
         const lastFivi = lastFiviByVehicle.get(vehicle.id);
         const baseDate = lastFivi ?? vehicle.createdAt;
-        const dueDate = computeReminderDueDateLima(baseDate, 2);
-        if (dueDate < now) {
+        const dueDate = computeNextFiviDueDate(baseDate);
+        if (fiviBlockingStartsAt(dueDate) <= now) {
           if (lastFivi) {
             blockingReasons.push(`No disponible: Formato 01 (FIVI) vencido desde ${formatLimaDMY(dueDate)}`);
           } else {
