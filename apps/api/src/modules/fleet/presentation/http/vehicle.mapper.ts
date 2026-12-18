@@ -60,6 +60,7 @@ export function toVehicleResponse(vehicle: FleetVehicle | FleetVehicleWithAvaila
     operationalAvailable,
     operationalBlockReason,
     blockingIncidentId,
+    ...('fiviStatus' in vehicle ? { fiviDueAt: withAvail.fiviDueAt ?? null, fiviStatus: withAvail.fiviStatus } : {}),
     createdAt: vehicle.createdAt.toISOString(),
     updatedAt: vehicle.updatedAt.toISOString(),
     ...(availability ? { availability: toAvailabilityResponse(availability) } : {}),

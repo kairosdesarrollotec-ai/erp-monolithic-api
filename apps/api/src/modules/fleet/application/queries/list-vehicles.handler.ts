@@ -78,6 +78,11 @@ export class ListVehiclesHandler {
       }
     }
 
+    let fiviMap = new Map<string, { fiviDueAt: string | null; fiviStatus: 'AL_DIA' | 'VENCE_HOY' | 'VENCIDO' | 'SIN_REGISTRO' }>();
+    if (this.operationalAvailability && result.items.length > 0 && typeof this.operationalAvailability.getFiviStatusBatch === 'function') {
+      fiviMap = await this.operationalAvailability.getFiviStatusBatch(result.items.map((v) => v.id));
+    }
+
     const defaultCheck = {
       available: true,
       blockingReasons: [] as string[],
@@ -96,6 +101,7 @@ export class ListVehiclesHandler {
             operationalAvailable: op.available,
             operationalBlockReason: op.available ? null : (op.primaryMessage ?? null),
             blockingIncidentId: op.blockingIncidentId,
+            ...(fiviMap.has(v.id) ? fiviMap.get(v.id) : {}),
           };
         }),
       };
@@ -126,6 +132,7 @@ export class ListVehiclesHandler {
           operationalAvailable: op.available,
           operationalBlockReason: op.available ? null : (op.primaryMessage ?? null),
           blockingIncidentId: op.blockingIncidentId,
+          ...(fiviMap.has(v.id) ? fiviMap.get(v.id) : {}),
           availability: {
             available: isAvailable,
             ...(c ? { conflictFrom: c.from, conflictTo: c.to, conflictSource: c.source } : {}),

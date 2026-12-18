@@ -75,6 +75,9 @@ export type FleetVehicleWithAvailability = FleetVehicle & {
   operationalAvailable?: boolean;
   operationalBlockReason?: string | null;
   blockingIncidentId?: string;
+  /** ISO del vencimiento vigente del FIVI (null si nunca se registró). Solo informativo, no bloquea. */
+  fiviDueAt?: string | null;
+  fiviStatus?: 'AL_DIA' | 'VENCE_HOY' | 'VENCIDO' | 'SIN_REGISTRO';
 };
 
 /**
