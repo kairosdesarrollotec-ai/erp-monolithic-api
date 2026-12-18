@@ -396,11 +396,14 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
     });
 
     it('el DTO acepta MANUAL, AUTOMATIC y null, y rechaza otros valores', async () => {
+      // Solo interesa la validación del campo nuevo (companyId/branchId de este spec no son UUID reales).
       const check = async (value: unknown) =>
-        validate(
-          plainToInstance(UpdateInquiryDto, { companyId: COMPANY, branchId: BRANCH, requestedTransmission: value }),
-          { whitelist: true },
-        );
+        (
+          await validate(
+            plainToInstance(UpdateInquiryDto, { companyId: COMPANY, branchId: BRANCH, requestedTransmission: value }),
+            { whitelist: true },
+          )
+        ).filter((e) => e.property === 'requestedTransmission');
       expect(await check('MANUAL')).toHaveLength(0);
       expect(await check('AUTOMATIC')).toHaveLength(0);
       expect(await check(null)).toHaveLength(0);

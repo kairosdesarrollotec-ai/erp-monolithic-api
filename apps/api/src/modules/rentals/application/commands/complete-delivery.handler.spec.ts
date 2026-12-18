@@ -439,6 +439,7 @@ describe('CompleteDeliveryHandler', () => {
         deps.clock,
         undefined,
         undefined,
+        undefined,
         documentStatus as never,
       );
       await expect(
@@ -466,6 +467,7 @@ describe('CompleteDeliveryHandler', () => {
         deps.evidenceRepository,
         deps.creationGuard,
         deps.clock,
+        undefined,
         undefined,
         undefined,
         documentStatus as never,

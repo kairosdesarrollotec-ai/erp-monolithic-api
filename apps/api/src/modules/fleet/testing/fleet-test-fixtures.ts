@@ -93,7 +93,8 @@ export function buildFleetVehicleRepository(
     update: jest.fn().mockImplementation(async (_id: string, _scope: unknown, input) =>
       buildFleetVehicle({
         ...existing,
-        ...input,
+        // Como Prisma: una clave undefined no pisa el valor existente.
+        ...Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)),
         fuelMaxLines: input.fuelMaxLines !== undefined ? input.fuelMaxLines : existing?.fuelMaxLines ?? null,
       }),
     ),
