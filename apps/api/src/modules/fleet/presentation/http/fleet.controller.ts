@@ -10,6 +10,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -56,6 +57,10 @@ import { RegisteredByAuditService } from '../../../audit/application/services/re
 import { FleetAccessService } from '../../application/services/fleet-access.service';
 import { ReservationDepositPolicyPort } from '../../../parameters/application/ports/reservation-deposit-policy.port';
 import { VEHICLE_CATEGORY_CATALOG } from '../../domain/vehicle-categories';
+import { RequestVehicleDocumentUploadSessionHandler } from '../../application/commands/request-vehicle-document-upload-session.handler';
+import { UpsertVehicleDocumentHandler } from '../../application/commands/upsert-vehicle-document.handler';
+import { ListVehicleDocumentsHandler } from '../../application/queries/list-vehicle-documents.handler';
+import { RequestVehicleDocumentUploadSessionDto, UpsertVehicleDocumentDto } from './dto/vehicle-document.dto';
 
 @Controller('fleet')
 @UseGuards(FirebaseAuthGuard)
@@ -78,6 +83,9 @@ export class FleetController {
     @Optional() private readonly fleetAccess?: FleetAccessService,
     @Optional() private readonly reservationDepositPolicy?: ReservationDepositPolicyPort,
     @Optional() private readonly correctVehiclePlateHandler?: CorrectVehiclePlateHandler,
+    @Optional() private readonly requestVehicleDocumentUploadSessionHandler?: RequestVehicleDocumentUploadSessionHandler,
+    @Optional() private readonly upsertVehicleDocumentHandler?: UpsertVehicleDocumentHandler,
+    @Optional() private readonly listVehicleDocumentsHandler?: ListVehicleDocumentsHandler,
   ) {}
 
   private async withSignedPhotoUrl(response: VehicleResponse): Promise<VehicleResponse> {
@@ -97,6 +105,63 @@ export class FleetController {
       branchId: dto.branchId,
       contentType: dto.contentType,
       contentLength: dto.contentLength,
+    });
+  }
+
+  /** 18-dic-2026 (#64/#8, REQ-VR-28): URL firmada para subir tarjeta de propiedad / SOAT / revisión técnica. */
+  @Post('vehicles/:vehicleId/documents/upload-session')
+  @HttpCode(HttpStatus.CREATED)
+  async requestVehicleDocumentUploadSession(
+    @Req() req: AuthenticatedRequest,
+    @Param('vehicleId', ParseUUIDPipe) vehicleId: string,
+    @Body() dto: RequestVehicleDocumentUploadSessionDto,
+  ): Promise<{ uploadUrl: string; objectUrl: string }> {
+    return this.requestVehicleDocumentUploadSessionHandler!.execute({
+      firebaseUid: req.firebaseUid!,
+      companyId: dto.companyId,
+      branchId: dto.branchId,
+      vehicleId,
+      type: dto.type,
+      contentType: dto.contentType,
+      sizeBytes: dto.sizeBytes,
+    });
+  }
+
+  /** Registra o reemplaza el documento vigente (uno por tipo). Responde el ítem resultante (misma forma que el GET). */
+  @Put('vehicles/:vehicleId/documents/:type')
+  @UseInterceptors(IdempotencyInterceptor)
+  async upsertVehicleDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('vehicleId', ParseUUIDPipe) vehicleId: string,
+    @Param('type') type: string,
+    @Body() dto: UpsertVehicleDocumentDto,
+  ) {
+    const item = await this.upsertVehicleDocumentHandler!.execute({
+      firebaseUid: req.firebaseUid!,
+      companyId: dto.companyId,
+      branchId: dto.branchId,
+      vehicleId,
+      type,
+      objectUrl: dto.objectUrl,
+      contentType: dto.contentType,
+      fileName: dto.fileName,
+      expiresAt: dto.expiresAt,
+      expectedVersion: dto.expectedVersion,
+    });
+    return item.fileUrl ? { ...item, fileUrl: await this.photoStorage.generateSignedReadUrl(item.fileUrl) } : item;
+  }
+
+  @Get('vehicles/:vehicleId/documents')
+  async listVehicleDocuments(
+    @Req() req: AuthenticatedRequest,
+    @Param('vehicleId', ParseUUIDPipe) vehicleId: string,
+    @Query() query: GetVehicleQueryDto,
+  ) {
+    return this.listVehicleDocumentsHandler!.execute({
+      firebaseUid: req.firebaseUid!,
+      companyId: query.companyId,
+      branchId: query.branchId,
+      vehicleId,
     });
   }
 

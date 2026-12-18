@@ -78,6 +78,8 @@ export type FleetVehicleWithAvailability = FleetVehicle & {
   /** ISO del vencimiento vigente del FIVI (null si nunca se registró). Solo informativo, no bloquea. */
   fiviDueAt?: string | null;
   fiviStatus?: 'AL_DIA' | 'VENCE_HOY' | 'VENCIDO' | 'SIN_REGISTRO';
+  /** 18-dic-2026 (#64/#8): resumen de documentos (tarjeta de propiedad, SOAT, revisión técnica). */
+  documentsStatus?: 'AL_DIA' | 'POR_VENCER' | 'VENCIDO' | 'INCOMPLETO';
 };
 
 /**

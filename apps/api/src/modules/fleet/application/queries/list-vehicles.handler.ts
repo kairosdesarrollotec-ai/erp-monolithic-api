@@ -5,6 +5,7 @@ import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.po
 import { FleetAccessService } from '../services/fleet-access.service';
 import { FleetVehicleWithAvailability } from '../../domain/vehicle';
 import { VehicleOperationalAvailabilityService } from '../services/vehicle-operational-availability.service';
+import { VehicleDocumentStatusService } from '../services/vehicle-document-status.service';
 
 /**
  * availableFrom/availableTo: ambos o ninguno, ISO 8601 (date o date-time),
@@ -47,6 +48,8 @@ export class ListVehiclesHandler {
     private readonly vehicles: FleetVehicleRepositoryPort,
     private readonly access: FleetAccessService,
     @Optional() private readonly operationalAvailability?: VehicleOperationalAvailabilityService,
+    /** 18-dic-2026 (#64/#8): resumen `documentsStatus` (AL_DIA | POR_VENCER | VENCIDO | INCOMPLETO) por vehículo. */
+    @Optional() private readonly documentStatus?: VehicleDocumentStatusService,
   ) {}
 
   async execute(query: ListVehiclesQuery): Promise<{ items: FleetVehicleWithAvailability[]; total: number }> {
@@ -82,6 +85,9 @@ export class ListVehiclesHandler {
     if (this.operationalAvailability && result.items.length > 0 && typeof this.operationalAvailability.getFiviStatusBatch === 'function') {
       fiviMap = await this.operationalAvailability.getFiviStatusBatch(result.items.map((v) => v.id));
     }
+    const documentsByVehicle = this.documentStatus
+      ? await this.documentStatus.summaryByVehicle(result.items.map((v) => v.id))
+      : undefined;
 
     const defaultCheck = {
       available: true,
@@ -102,6 +108,7 @@ export class ListVehiclesHandler {
             operationalBlockReason: op.available ? null : (op.primaryMessage ?? null),
             blockingIncidentId: op.blockingIncidentId,
             ...(fiviMap.has(v.id) ? fiviMap.get(v.id) : {}),
+            ...(documentsByVehicle ? { documentsStatus: documentsByVehicle.get(v.id) ?? 'INCOMPLETO' } : {}),
           };
         }),
       };
@@ -133,6 +140,7 @@ export class ListVehiclesHandler {
           operationalBlockReason: op.available ? null : (op.primaryMessage ?? null),
           blockingIncidentId: op.blockingIncidentId,
           ...(fiviMap.has(v.id) ? fiviMap.get(v.id) : {}),
+          ...(documentsByVehicle ? { documentsStatus: documentsByVehicle.get(v.id) ?? 'INCOMPLETO' } : {}),
           availability: {
             available: isAvailable,
             ...(c ? { conflictFrom: c.from, conflictTo: c.to, conflictSource: c.source } : {}),
