@@ -1,5 +1,5 @@
 import { normalizeVehicleTemplateData } from '../../domain/vehicle-template-data';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { CreateVehicleCommand } from './create-vehicle.command';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
 import { FleetAccessService } from '../services/fleet-access.service';
@@ -14,7 +14,7 @@ import {
   VehiclePlateAlreadyExistsError,
 } from '../../domain/fleet-errors';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { FleetVehicle, sanitizeStorageUrl } from '../../domain/vehicle';
+import { FleetVehicle, sanitizeStorageUrl, VEHICLE_TRANSMISSIONS } from '../../domain/vehicle';
 import { normalizeVehicleCategory } from '../../domain/vehicle-categories';
 
 @Injectable()
@@ -40,6 +40,14 @@ export class CreateVehicleHandler {
     // 16-dic-2026: numero de asientos opcional; si se informa, no puede ser menor que la capacidad de pasajeros.
     if (command.seatCount != null && (!isValidSeatCount(command.seatCount) || command.seatCount < (command.passengerCapacity as number))) {
       throw new VehicleSeatCountInvalidError();
+    }
+
+    // 18-dic-2026: la transmision es opcional en el API (el formulario web la exige en vehiculos nuevos).
+    if (command.transmission != null && !VEHICLE_TRANSMISSIONS.includes(command.transmission)) {
+      throw new BadRequestException({
+        code: 'VEHICLE_TRANSMISSION_INVALID',
+        detail: 'La transmisión debe ser MANUAL o AUTOMATIC.',
+      });
     }
 
     // DEC-FLT-FUEL-001: el precio por línea de combustible es obligatorio y debe ser mayor a 0 (07-nov-2026).
@@ -83,6 +91,7 @@ export class CreateVehicleHandler {
       seatCount: command.seatCount,
       video360Url: sanitizeStorageUrl(command.video360Url),
       ...normalizeVehicleTemplateData(command.templateData),
+      transmission: command.transmission,
       fuelPrice: command.fuelPrice ?? null,
       photoUrl: sanitizeStorageUrl(command.photoUrl),
       suitableForTrocha: command.suitableForTrocha ?? false,
@@ -110,6 +119,7 @@ export class CreateVehicleHandler {
         passengerCapacity: created.passengerCapacity ?? null,
         fuelPenaltyPerLine: created.fuelPenaltyPerLine ?? null,
         fuelMaxLines: created.fuelMaxLines ?? null,
+        transmission: created.transmission ?? null,
       },
     });
     return created;

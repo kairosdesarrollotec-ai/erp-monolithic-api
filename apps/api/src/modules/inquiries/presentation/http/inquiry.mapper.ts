@@ -36,6 +36,7 @@ export function toInquirySummaryResponse(
     travelStartDate: toDateOnly(record.travelStartDate),
     partySize: record.partySize,
     isDirtRoad: record.isDirtRoad ?? false,
+    requestedTransmission: record.requestedTransmission ?? null,
     dataOrigin: record.dataOrigin,
     closedReason: record.closedReason,
     contactName: record.contactName ?? null,

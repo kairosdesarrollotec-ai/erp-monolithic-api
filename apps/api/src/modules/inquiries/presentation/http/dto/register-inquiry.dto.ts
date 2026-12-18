@@ -11,6 +11,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import type { VehicleTransmission } from '../../../../fleet/domain/vehicle';
 import { Type } from 'class-transformer';
 import { INQUIRY_CHANNELS, InquiryChannel } from '../../../domain/inquiry-channel';
 
@@ -67,4 +68,8 @@ export class RegisterInquiryDto {
 
   /** DEC-CON-TROCHA-001 */
   @IsOptional() @IsBoolean() isDirtRoad?: boolean;
+
+  /** 18-dic-2026: transmision que pide el cliente; ausente/null = indistinto. */
+  @IsOptional() @IsIn(['MANUAL', 'AUTOMATIC'], { message: 'requestedTransmission debe ser MANUAL o AUTOMATIC.' })
+  requestedTransmission?: VehicleTransmission | null;
 }

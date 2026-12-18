@@ -52,6 +52,7 @@ export class PrismaFleetAvailabilityAdapter extends FleetAvailabilityPort {
         branchId: true,
         dailyRate: true,
         status: true,
+        transmission: true,
         suitableForTrocha: true,
         rateNormal: true,
         ratePlus: true,
@@ -91,6 +92,18 @@ export class PrismaFleetAvailabilityAdapter extends FleetAvailabilityPort {
       };
     }
 
+    // 18-dic-2026 (pedido Fiorella): si la consulta pide transmision, solo califican los vehiculos con esa transmision.
+    // Un vehiculo con transmision nula (aun no informada en Flota) no califica cuando se pide una concreta.
+    if (query.requestedTransmission && vehicle.transmission !== query.requestedTransmission) {
+      const requested = query.requestedTransmission === 'AUTOMATIC' ? 'automática' : 'mecánica';
+      return {
+        eligible: false,
+        reason: vehicle.transmission
+          ? `El vehículo no tiene la transmisión que pide el cliente (${requested}).`
+          : `El vehículo no tiene transmisión registrada en Flota y el cliente pidió transmisión ${requested}.`,
+      };
+    }
+
     // Correccion (oct 2026): el precio de cotizacion es el dailyRate del
     // vehiculo (administrado en FLO-02), no un tarifario separado por
     // empresa - ver el comentario en fleet-availability.port.ts.
@@ -106,7 +119,10 @@ export class PrismaFleetAvailabilityAdapter extends FleetAvailabilityPort {
     const windowStart = query.startsAt ? calendarDateToLimaStart(query.startsAt) : new Date();
     const windowEnd = new Date(windowStart.getTime() + query.estimatedDays * MS_PER_DAY);
 
-    const conflict = await findFirstVehicleConflict(this.prisma, query.vehicleId, windowStart, windowEnd);
+    // Con fecha de viaje (sin hora) la cotizacion es por dia: la hora y el margen de preparacion se validan al reservar.
+    const conflict = await findFirstVehicleConflict(this.prisma, query.vehicleId, windowStart, windowEnd, {
+      quoteByDate: Boolean(query.startsAt),
+    });
 
     if (conflict) {
       const origen =

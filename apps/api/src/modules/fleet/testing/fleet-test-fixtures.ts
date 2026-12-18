@@ -71,6 +71,7 @@ export function buildFleetVehicleRepository(
         passengerCapacity: input.passengerCapacity ?? null,
         fuelPrice: input.fuelPrice ?? null,
         photoUrl: input.photoUrl ?? null,
+        transmission: input.transmission ?? null,
         suitableForTrocha: input.suitableForTrocha ?? false,
         rateNormal: input.rateNormal ?? null,
         ratePlus: input.ratePlus ?? null,
@@ -92,7 +93,8 @@ export function buildFleetVehicleRepository(
     update: jest.fn().mockImplementation(async (_id: string, _scope: unknown, input) =>
       buildFleetVehicle({
         ...existing,
-        ...input,
+        // Como Prisma: una clave undefined no pisa el valor existente.
+        ...Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)),
         fuelMaxLines: input.fuelMaxLines !== undefined ? input.fuelMaxLines : existing?.fuelMaxLines ?? null,
       }),
     ),

@@ -107,6 +107,7 @@ export class RegisterInquiryHandler {
       travelStartDate: command.snapshot.travelStartDate,
       partySize: command.snapshot.partySize,
       isDirtRoad: command.snapshot.isDirtRoad ?? false,
+      requestedTransmission: command.snapshot.requestedTransmission ?? null,
       createdBy: command.firebaseUid,
       createdByName,
     });

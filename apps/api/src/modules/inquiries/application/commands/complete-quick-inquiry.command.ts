@@ -1,3 +1,4 @@
+import type { VehicleTransmission } from '../../../fleet/domain/vehicle';
 import { InquiryNationality } from '../../domain/inquiry-nationality';
 
 export interface CompleteQuickInquiryProspectInput {
@@ -16,6 +17,7 @@ export interface CompleteQuickInquirySnapshotInput {
   travelStartDate?: Date;
   partySize?: number;
   isDirtRoad?: boolean;
+  requestedTransmission?: VehicleTransmission | null;
 }
 
 export class CompleteQuickInquiryCommand {

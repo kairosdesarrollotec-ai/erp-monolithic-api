@@ -1,3 +1,4 @@
+import { VEHICLE_TURNAROUND_BUFFER_MS } from '../../../../common/persistence/vehicle-overlap';
 import { PrismaFleetAvailabilityAdapter } from './prisma-fleet-availability.adapter';
 
 const findFirstVehicleMock = jest.fn();
@@ -174,7 +175,8 @@ describe('PrismaFleetAvailabilityAdapter', () => {
     };
     // travelStartDate (@db.Date, medianoche UTC) -> 00:00 America/Lima = 05:00Z.
     const limaStart = new Date('2027-01-10T05:00:00.000Z');
-    expect(call.where.endsAt.gt).toEqual(limaStart);
+    // Cotizacion por fecha sin hora: los compromisos que terminan durante el dia de viaje no bloquean.
+    expect(call.where.endsAt.gt).toEqual(new Date(limaStart.getTime() + MS_PER_DAY - 1));
     expect(call.where.startsAt.lt).toEqual(new Date(limaStart.getTime() + 3 * MS_PER_DAY));
   });
 
@@ -190,9 +192,10 @@ describe('PrismaFleetAvailabilityAdapter', () => {
     };
     const { startsAt, endsAt } = call.where;
 
-    expect(endsAt.gt.getTime()).toBeGreaterThanOrEqual(before.getTime());
-    expect(endsAt.gt.getTime()).toBeLessThanOrEqual(after.getTime());
-    expect(startsAt.lt.getTime() - endsAt.gt.getTime()).toBe(3 * MS_PER_DAY);
+    // Regla compartida: margen de 2 h a cada lado de la ventana (antes y después del alquiler).
+    expect(endsAt.gt.getTime()).toBeGreaterThanOrEqual(before.getTime() - VEHICLE_TURNAROUND_BUFFER_MS);
+    expect(endsAt.gt.getTime()).toBeLessThanOrEqual(after.getTime() - VEHICLE_TURNAROUND_BUFFER_MS);
+    expect(startsAt.lt.getTime() - endsAt.gt.getTime()).toBe(3 * MS_PER_DAY + 2 * VEHICLE_TURNAROUND_BUFFER_MS);
   });
 
   it('devuelve inelegible cuando el vehículo no está disponible operacionalmente', async () => {
@@ -208,5 +211,47 @@ describe('PrismaFleetAvailabilityAdapter', () => {
 
     expect(result.eligible).toBe(false);
     expect(result.reason).toBe('No disponible: Incidente GRAVE en vía legal (inc-1)');
+  });
+
+  describe('18-dic-2026: transmisión pedida por la consulta', () => {
+    const vehicle = (transmission: string | null) => ({ id: 'vehicle-1', branchId: null, dailyRate: '100.00', transmission });
+
+    it('elegible cuando la transmisión del vehículo coincide con la pedida', async () => {
+      findFirstVehicleMock.mockResolvedValue(vehicle('AUTOMATIC'));
+
+      const result = await adapter.checkEligibility({ ...BASE_QUERY, requestedTransmission: 'AUTOMATIC' });
+
+      expect(result.eligible).toBe(true);
+      expect(findFirstVehicleMock).toHaveBeenCalledWith(
+        expect.objectContaining({ select: expect.objectContaining({ transmission: true }) }),
+      );
+    });
+
+    it('inelegible cuando el vehículo tiene otra transmisión, sin consultar solapes', async () => {
+      findFirstVehicleMock.mockResolvedValue(vehicle('MANUAL'));
+
+      const result = await adapter.checkEligibility({ ...BASE_QUERY, requestedTransmission: 'AUTOMATIC' });
+
+      expect(result.eligible).toBe(false);
+      if (!result.eligible) expect(result.reason).toMatch(/transmisión/i);
+      expect(findManyCommitmentMock).not.toHaveBeenCalled();
+    });
+
+    it('inelegible cuando el vehículo no tiene transmisión registrada y se pidió una concreta', async () => {
+      findFirstVehicleMock.mockResolvedValue(vehicle(null));
+
+      const result = await adapter.checkEligibility({ ...BASE_QUERY, requestedTransmission: 'MANUAL' });
+
+      expect(result.eligible).toBe(false);
+      if (!result.eligible) expect(result.reason).toMatch(/no tiene transmisión registrada/i);
+    });
+
+    it.each([undefined, null])('sin transmisión pedida (%s) no filtra, incluso si el vehículo no tiene transmisión', async (requested) => {
+      findFirstVehicleMock.mockResolvedValue(vehicle(null));
+
+      const result = await adapter.checkEligibility({ ...BASE_QUERY, requestedTransmission: requested });
+
+      expect(result.eligible).toBe(true);
+    });
   });
 });

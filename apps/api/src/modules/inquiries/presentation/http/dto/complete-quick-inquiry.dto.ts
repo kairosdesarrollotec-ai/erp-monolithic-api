@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -10,6 +11,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import type { VehicleTransmission } from '../../../../fleet/domain/vehicle';
 import { Type } from 'class-transformer';
 import { ProspectDto } from './register-inquiry.dto';
 
@@ -43,4 +45,7 @@ export class CompleteQuickInquiryDto {
 
   @IsOptional() @IsBoolean()
   isDirtRoad?: boolean;
+
+  @IsOptional() @IsIn(['MANUAL', 'AUTOMATIC'], { message: 'requestedTransmission debe ser MANUAL o AUTOMATIC.' })
+  requestedTransmission?: VehicleTransmission | null;
 }

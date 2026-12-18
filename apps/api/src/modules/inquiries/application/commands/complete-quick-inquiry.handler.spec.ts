@@ -322,4 +322,19 @@ describe('CompleteQuickInquiryHandler (Fase 2 Ítem F)', () => {
     expect(inquiries.createCustomer).not.toHaveBeenCalled();
     expect(inquiries.completeQuick).not.toHaveBeenCalled();
   });
+
+  it('18-dic-2026: guarda la transmisión pedida al completar la consulta rápida', async () => {
+    const inquiries = {
+      findById: jest.fn().mockResolvedValue({ id: 'inq-quick-1', organizationId: ORG, operatingCompanyId: COMPANY, branchId: BRANCH, status: 'SOLO_PRECIO', version: 1 }),
+      findCustomerById: jest.fn().mockResolvedValue({ id: 'cust-1', organizationId: ORG, operatingCompanyId: COMPANY, status: 'NORMAL' }),
+      completeQuick: jest.fn().mockResolvedValue({ id: 'inq-quick-1', status: 'REGISTRADA', version: 2 }),
+    } as any;
+    const handler = new CompleteQuickInquiryHandler(inquiries, workContext, matrixAuth, clock);
+
+    await handler.execute(
+      new CompleteQuickInquiryCommand(UID, COMPANY, BRANCH, 'inq-quick-1', 1, { destination: 'Huanta', estimatedDays: 3, requestedTransmission: 'MANUAL' }, 'cust-1'),
+    );
+
+    expect(inquiries.completeQuick).toHaveBeenCalledWith(expect.objectContaining({ requestedTransmission: 'MANUAL' }));
+  });
 });

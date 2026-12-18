@@ -48,6 +48,44 @@ describe('ListVehiclesHandler', () => {
     expect(result.total).toBe(1);
   });
 
+  describe('estado informativo del FIVI (fiviDueAt / fiviStatus)', () => {
+    it('agrega fiviDueAt y fiviStatus a cada ítem sin afectar operationalAvailable', async () => {
+      const vehicle = buildFleetVehicle({ id: 'veh-fivi' });
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService();
+      const operationalAvailability = {
+        checkAvailabilityBatch: jest.fn().mockResolvedValue(new Map([['veh-fivi', { available: true, blockingReasons: [], warnings: [] }]])),
+        getFiviStatusBatch: jest.fn().mockResolvedValue(new Map([['veh-fivi', { fiviDueAt: '2026-12-21T21:00:00.000Z', fiviStatus: 'VENCE_HOY' }]])),
+      } as any;
+      const handler = new ListVehiclesHandler(repository, access, operationalAvailability);
+
+      const result = await handler.execute(new ListVehiclesQuery('uid-1', COMPANY, BRANCH, undefined, undefined, undefined, 50, 0));
+
+      expect(operationalAvailability.getFiviStatusBatch).toHaveBeenCalledWith(['veh-fivi']);
+      expect(result.items[0].fiviDueAt).toBe('2026-12-21T21:00:00.000Z');
+      expect(result.items[0].fiviStatus).toBe('VENCE_HOY');
+      expect(result.items[0].operationalAvailable).toBe(true);
+    });
+
+    it('vehículo sin FIVI registrado: fiviDueAt null y SIN_REGISTRO; también con ventana de fechas', async () => {
+      const vehicle = buildFleetVehicle({ id: 'veh-nuevo' });
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService();
+      const operationalAvailability = {
+        checkAvailabilityBatch: jest.fn().mockResolvedValue(new Map()),
+        getFiviStatusBatch: jest.fn().mockResolvedValue(new Map([['veh-nuevo', { fiviDueAt: null, fiviStatus: 'SIN_REGISTRO' }]])),
+      } as any;
+      const handler = new ListVehiclesHandler(repository, access, operationalAvailability);
+
+      const result = await handler.execute(
+        new ListVehiclesQuery('uid-1', COMPANY, BRANCH, undefined, undefined, undefined, 50, 0, '2026-10-20', '2026-10-25T00:00:00.000Z'),
+      );
+
+      expect(result.items[0].fiviDueAt).toBeNull();
+      expect(result.items[0].fiviStatus).toBe('SIN_REGISTRO');
+    });
+  });
+
   describe('disponibilidad por fechas (availableFrom / availableTo)', () => {
     const FROM = '2026-10-20';
     const TO = '2026-10-25T00:00:00.000Z';
@@ -76,7 +114,7 @@ describe('ListVehiclesHandler', () => {
 
       const result = await handler.execute(query(FROM, TO));
 
-      expect(repository.findConflicts).toHaveBeenCalledWith(['veh-1'], new Date('2026-10-20T05:00:00.000Z'), new Date(TO));
+      expect(repository.findConflicts).toHaveBeenCalledWith(['veh-1'], new Date('2026-10-20T05:00:00.000Z'), new Date(TO), { quoteByDate: true });
       expect(result.items[0].availability).toEqual({ available: true });
     });
 
@@ -89,6 +127,7 @@ describe('ListVehiclesHandler', () => {
         ['veh-1'],
         new Date('2026-10-20T05:00:00.000Z'),
         new Date('2026-10-25T05:00:00.000Z'),
+        { quoteByDate: true },
       );
     });
 
@@ -101,6 +140,7 @@ describe('ListVehiclesHandler', () => {
         ['veh-1'],
         new Date('2026-10-21T04:30:00.000Z'),
         new Date('2026-10-25T00:00:00.000Z'),
+        { quoteByDate: false },
       );
     });
 
@@ -143,7 +183,7 @@ describe('ListVehiclesHandler', () => {
       await handler.execute(query(FROM, TO));
 
       expect(repository.findConflicts).toHaveBeenCalledTimes(1);
-      expect(repository.findConflicts).toHaveBeenCalledWith(['a', 'b', 'c'], expect.any(Date), expect.any(Date));
+      expect(repository.findConflicts).toHaveBeenCalledWith(['a', 'b', 'c'], expect.any(Date), expect.any(Date), { quoteByDate: true });
     });
 
     it.each([
@@ -232,6 +272,31 @@ describe('ListVehiclesHandler', () => {
       expect(result.items[0].operationalAvailable).toBe(true);
       expect(result.items[1].operationalAvailable).toBe(false);
       expect(result.items[1].operationalBlockReason).toBe('Formato vencido');
+    });
+  });
+
+  describe('18-dic-2026: filtro por transmisión', () => {
+    it('pasa transmission al repositorio para listar solo ese tipo (los de transmisión nula no coinciden)', async () => {
+      const repository = buildFleetVehicleRepository(buildFleetVehicle({ transmission: 'AUTOMATIC' }));
+      const { access } = buildFleetAccessService();
+      const handler = new ListVehiclesHandler(repository, access);
+
+      const result = await handler.execute(
+        new ListVehiclesQuery('uid-1', COMPANY, BRANCH, BRANCH, undefined, undefined, 20, 0, undefined, undefined, 'AUTOMATIC'),
+      );
+
+      expect(repository.list).toHaveBeenCalledWith(expect.objectContaining({ transmission: 'AUTOMATIC' }));
+      expect(result.items[0].transmission).toBe('AUTOMATIC');
+    });
+
+    it('sin el filtro no se envía transmission (comportamiento actual)', async () => {
+      const repository = buildFleetVehicleRepository(buildFleetVehicle());
+      const { access } = buildFleetAccessService();
+      const handler = new ListVehiclesHandler(repository, access);
+
+      await handler.execute(new ListVehiclesQuery('uid-1', COMPANY, BRANCH, BRANCH));
+
+      expect(repository.list.mock.calls[0][0].transmission).toBeUndefined();
     });
   });
 });

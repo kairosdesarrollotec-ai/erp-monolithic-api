@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { computeReminderDueDateLima, formatLimaDMY } from '../../../../common/time/lima-time';
-import { computeNextFiviDueDate, fiviBlockingStartsAt } from '../../domain/fivi-schedule';
+import { computeFiviStatus, computeNextFiviDueDate, fiviBlockingStartsAt, FiviStatus } from '../../domain/fivi-schedule';
+import { expiredDocumentBlockingReason, VehicleDocumentStatusService } from './vehicle-document-status.service';
 
 export interface PendingRioItem {
   id: string;
@@ -31,6 +32,8 @@ export class VehicleOperationalAvailabilityService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: ClockPort,
+    /** 18-dic-2026 (#64/#8): SOAT / revisión técnica vencidos bloquean. Opcional para los specs previos. */
+    @Optional() private readonly documentStatus?: VehicleDocumentStatusService,
   ) {}
 
   async checkAvailability(vehicleId: string): Promise<VehicleAvailabilityCheck> {
@@ -162,6 +165,12 @@ export class VehicleOperationalAvailabilityService {
       }
     }
 
+    // 5. SOAT / revisión técnica vencidos (18-dic-2026). Un documento FALTANTE no bloquea (solo INCOMPLETO en Flota).
+    if (this.documentStatus) {
+      const expired = (await this.documentStatus.findExpiredBlocking([vehicleId])).get(vehicleId) ?? [];
+      for (const doc of expired) blockingReasons.push(expiredDocumentBlockingReason(doc));
+    }
+
     const available = blockingReasons.length === 0;
     return {
       available,
@@ -170,6 +179,32 @@ export class VehicleOperationalAvailabilityService {
       blockingIncidentId,
       primaryMessage: blockingReasons.length > 0 ? blockingReasons.join('; ') : undefined,
     };
+  }
+
+  /**
+   * Estado informativo del FIVI por vehículo (1 query): vencimiento vigente (siguiente día de FIVI tras el último
+   * registro, 16:00 Lima) y estado AL_DIA / VENCE_HOY / VENCIDO / SIN_REGISTRO. VENCIDO coincide con el bloqueo de
+   * checkAvailability (desde las 16:00 del día de vencimiento).
+   */
+  async getFiviStatusBatch(vehicleIds: string[]): Promise<Map<string, { fiviDueAt: string | null; fiviStatus: FiviStatus }>> {
+    const result = new Map<string, { fiviDueAt: string | null; fiviStatus: FiviStatus }>();
+    const uniqueIds = Array.from(new Set(vehicleIds ?? []));
+    if (uniqueIds.length === 0) return result;
+    const now = this.clock.now();
+    const records = await this.prisma.vehicleOperationalRecord.findMany({
+      where: { vehicleId: { in: uniqueIds }, formatType: 'FORMATO_01_FIVI' },
+      orderBy: { performedAt: 'desc' },
+      select: { vehicleId: true, performedAt: true },
+    });
+    const lastByVehicle = new Map<string, Date>();
+    for (const r of records) {
+      if (!lastByVehicle.has(r.vehicleId)) lastByVehicle.set(r.vehicleId, r.performedAt);
+    }
+    for (const id of uniqueIds) {
+      const { fiviDueAt, fiviStatus } = computeFiviStatus(lastByVehicle.get(id) ?? null, now);
+      result.set(id, { fiviDueAt: fiviDueAt ? fiviDueAt.toISOString() : null, fiviStatus });
+    }
+    return result;
   }
 
   /** API-1 / A6: lista los ítems RIO pendientes de un vehículo para mostrar en el modal de bloqueo de entrega. */
@@ -341,6 +376,11 @@ export class VehicleOperationalAvailabilityService {
       }
     }
 
+    // 5b. SOAT / revisión técnica vencidos (1 query adicional, 18-dic-2026)
+    const expiredDocsByVehicle = this.documentStatus
+      ? await this.documentStatus.findExpiredBlocking(existingVehicleIds)
+      : new Map();
+
     // 6. Ensamblar resultados por vehículo con idéntica semántica
     for (const vehicle of vehicles) {
       const blockingReasons: string[] = [];
@@ -402,6 +442,10 @@ export class VehicleOperationalAvailabilityService {
             blockingReasons.push(`No disponible: Formato 03 (FITVM) sin registrar desde ${formatLimaDMY(vehicle.createdAt)}`);
           }
         }
+      }
+
+      for (const doc of expiredDocsByVehicle.get(vehicle.id) ?? []) {
+        blockingReasons.push(expiredDocumentBlockingReason(doc));
       }
 
       const available = blockingReasons.length === 0;

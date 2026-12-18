@@ -23,6 +23,8 @@ export interface InquirySummaryResponse {
   travelStartDate: string | null;
   partySize: number | null;
   isDirtRoad?: boolean;
+  /** 18-dic-2026: MANUAL | AUTOMATIC; null = indistinto. */
+  requestedTransmission: 'MANUAL' | 'AUTOMATIC' | null;
   dataOrigin: InquiryDataOrigin;
   closedReason: string | null;
   contactName?: string | null;

@@ -1,5 +1,5 @@
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { CreateVehicleHandler } from './create-vehicle.handler';
 import { CreateVehicleCommand } from './create-vehicle.command';
 import { VehiclePlateAlreadyExistsError } from '../../domain/fleet-errors';
@@ -331,5 +331,51 @@ describe('CreateVehicleHandler', () => {
         expect(repository.create).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe('18-dic-2026: transmisión del vehículo', () => {
+    const cmd = (transmission?: 'MANUAL' | 'AUTOMATIC') =>
+      new CreateVehicleCommand(
+        'uid-1', COMPANY, BRANCH, 'XYZ-789', 'Hyundai', 'Tucson', 5, 2023, 'Negro', 'SUV', 'AVAILABLE', 190,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 35, 12,
+        undefined, undefined, undefined, transmission,
+      );
+
+    it('guarda la transmisión informada y la deja en la auditoría VEHICLE_CREATED', async () => {
+      const repository = buildFleetVehicleRepository();
+      const { access } = buildFleetAccessService('CAMPO');
+      const audit = buildAudit();
+      const handler = new CreateVehicleHandler(repository, access, audit);
+
+      const result = await handler.execute(cmd('AUTOMATIC'));
+
+      expect(repository.create).toHaveBeenCalledWith(expect.objectContaining({ transmission: 'AUTOMATIC' }));
+      expect(result.transmission).toBe('AUTOMATIC');
+      expect(audit.recordFleetEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ changes: expect.objectContaining({ transmission: 'AUTOMATIC' }) }),
+      );
+    });
+
+    it('sin transmisión el alta sigue funcionando (retrocompatible) y queda en null', async () => {
+      const repository = buildFleetVehicleRepository();
+      const { access } = buildFleetAccessService('CAMPO');
+      const handler = new CreateVehicleHandler(repository, access, buildAudit());
+
+      const result = await handler.execute(cmd(undefined));
+
+      expect(result.transmission).toBeNull();
+    });
+
+    it('rechaza con 400 VEHICLE_TRANSMISSION_INVALID un valor fuera del enum, sin crear', async () => {
+      const repository = buildFleetVehicleRepository();
+      const { access } = buildFleetAccessService('CAMPO');
+      const handler = new CreateVehicleHandler(repository, access, buildAudit());
+
+      const error = await handler.execute(cmd('CVT' as never)).catch((e) => e);
+
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(error.getResponse()).toEqual(expect.objectContaining({ code: 'VEHICLE_TRANSMISSION_INVALID' }));
+      expect(repository.create).not.toHaveBeenCalled();
+    });
   });
 });

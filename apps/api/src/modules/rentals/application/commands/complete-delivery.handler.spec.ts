@@ -19,6 +19,7 @@ import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { RentalCreationGuard } from '../services/rental-creation.guard';
 import { VehicleNotAvailableForRentalError } from '../../domain/rental-errors';
 import { testRole } from '../../../users/testing/role-fixtures';
+import { VehicleDocumentExpiredError } from '../../../fleet/domain/fleet-errors';
 
 const NOW = new Date('2026-10-05T15:00:00Z');
 
@@ -416,6 +417,64 @@ describe('CompleteDeliveryHandler', () => {
       const deps = buildDeps();
       deps.rentals.findById.mockResolvedValue({ ...fakeRental, alcoholTestResult: 'DESFAVORABLE' });
       await expect(run(deps)).rejects.toThrow(AlcoholTestUnfavorableError);
+    });
+
+    it('18-dic #64/#8: SOAT vencido bloquea la entrega con 422 VEHICLE_DOCUMENT_EXPIRED y no cambia el vehículo', async () => {
+      const deps = buildDeps();
+      const documentStatus = {
+        assertNoExpiredBlocking: jest
+          .fn()
+          .mockRejectedValue(new VehicleDocumentExpiredError('SOAT vencido el 10/12/2026: no se puede entregar el vehículo')),
+      };
+      const handler = new CompleteDeliveryHandler(
+        deps.rentals,
+        deps.fleetVehicles,
+        deps.workContext,
+        deps.matrixAuth,
+        deps.transactionManager,
+        deps.auditRepository,
+        deps.outboxRepository,
+        deps.evidenceRepository,
+        deps.creationGuard,
+        deps.clock,
+        undefined,
+        undefined,
+        undefined,
+        documentStatus as never,
+      );
+      await expect(
+        handler.execute(new CompleteDeliveryCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 4, 35, 3)),
+      ).rejects.toMatchObject({
+        code: 'VEHICLE_DOCUMENT_EXPIRED',
+        detail: 'SOAT vencido el 10/12/2026: no se puede entregar el vehículo',
+      });
+      expect(documentStatus.assertNoExpiredBlocking).toHaveBeenCalledWith('veh-1');
+      expect(deps.rentals.completeDelivery).not.toHaveBeenCalled();
+      expect(deps.fleetVehicles.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('18-dic #64/#8: con documentos al día (o faltantes) la entrega continúa', async () => {
+      const deps = buildDeps();
+      const documentStatus = { assertNoExpiredBlocking: jest.fn().mockResolvedValue(undefined) };
+      const handler = new CompleteDeliveryHandler(
+        deps.rentals,
+        deps.fleetVehicles,
+        deps.workContext,
+        deps.matrixAuth,
+        deps.transactionManager,
+        deps.auditRepository,
+        deps.outboxRepository,
+        deps.evidenceRepository,
+        deps.creationGuard,
+        deps.clock,
+        undefined,
+        undefined,
+        undefined,
+        documentStatus as never,
+      );
+      await expect(
+        handler.execute(new CompleteDeliveryCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 4, 35, 3)),
+      ).resolves.toMatchObject({ status: 'ACTIVE' });
     });
 
     it('un alquiler directo sin fecha de devolución prevista no se entrega', async () => {

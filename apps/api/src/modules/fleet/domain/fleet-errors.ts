@@ -113,3 +113,50 @@ export class ReturnOdometerBelowDeliveryError extends DomainUnprocessableError {
     );
   }
 }
+
+/**
+ * 18-dic-2026 (#64/#8): SOAT o revisión técnica vencidos bloquean la entrega del vehículo.
+ * Un documento FALTANTE (aún no cargado) NO bloquea: producción todavía no tiene los documentos cargados.
+ */
+export class VehicleDocumentExpiredError extends DomainUnprocessableError {
+  readonly code = 'VEHICLE_DOCUMENT_EXPIRED';
+
+  constructor(
+    detail: string,
+    meta?: { vehicleId?: string; documents?: Array<{ type: string; expiresAt: string }> },
+  ) {
+    super(detail, { retryable: false, ...(meta ?? {}) });
+  }
+}
+
+export class VehicleDocumentExpiryRequiredError extends DomainBadRequestError {
+  readonly code = 'VEHICLE_DOCUMENT_EXPIRY_REQUIRED';
+
+  constructor(label: string) {
+    super(`La fecha de vencimiento es obligatoria para ${label}.`);
+  }
+}
+
+export class VehicleDocumentExpiryInvalidError extends DomainBadRequestError {
+  readonly code = 'VEHICLE_DOCUMENT_EXPIRY_INVALID';
+
+  constructor() {
+    super('La fecha de vencimiento debe tener el formato AAAA-MM-DD, ser una fecha real y estar entre los años 2000 y 2100.');
+  }
+}
+
+export class VehicleDocumentFileInvalidError extends DomainBadRequestError {
+  readonly code = 'VEHICLE_DOCUMENT_FILE_INVALID';
+
+  constructor(detail = 'El documento debe ser PDF, JPG, PNG o WEBP.') {
+    super(detail);
+  }
+}
+
+export class VehicleDocumentTypeInvalidError extends DomainBadRequestError {
+  readonly code = 'VEHICLE_DOCUMENT_TYPE_INVALID';
+
+  constructor() {
+    super('El tipo de documento debe ser PROPERTY_CARD, SOAT o TECHNICAL_REVIEW.');
+  }
+}

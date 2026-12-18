@@ -9,7 +9,7 @@ import {
   Max,
   Min,
 } from 'class-validator';
-import { VehicleStatus } from '../../../domain/vehicle';
+import { VehicleStatus, VehicleTransmission } from '../../../domain/vehicle';
 
 export class ListVehiclesQueryDto {
   @IsUUID() companyId!: string;
@@ -22,6 +22,11 @@ export class ListVehiclesQueryDto {
   @IsOptional()
   @IsIn(['AVAILABLE', 'RENTED', 'MAINTENANCE', 'OUT_OF_SERVICE'])
   status?: VehicleStatus;
+
+  /** Filtra por transmision; un vehiculo sin transmision informada no aparece al filtrar. */
+  @IsOptional()
+  @IsIn(['MANUAL', 'AUTOMATIC'])
+  transmission?: VehicleTransmission;
 
   @IsOptional()
   @IsString()
