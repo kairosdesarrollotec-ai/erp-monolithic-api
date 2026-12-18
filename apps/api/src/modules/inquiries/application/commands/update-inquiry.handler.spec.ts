@@ -370,4 +370,41 @@ describe('UpdateInquiryHandler (T11 - Adenda 27-nov)', () => {
       expect(quoteHandler.execute).not.toHaveBeenCalled();
     });
   });
+
+  describe('18-dic-2026: transmisión pedida', () => {
+    const existing = { id: 'inq-1', organizationId: ORG, operatingCompanyId: COMPANY, branchId: BRANCH, status: 'REGISTRADA', version: 1 };
+    const run = async (snapshot?: { requestedTransmission?: 'MANUAL' | 'AUTOMATIC' | null }) => {
+      const inquiries = {
+        findById: jest.fn().mockResolvedValue(existing),
+        update: jest.fn().mockResolvedValue({ ...existing, version: 2 }),
+      } as any;
+      const handler = new UpdateInquiryHandler(inquiries, workContext, matrixAuth, quoteHandler);
+      await handler.execute(new UpdateInquiryCommand('inq-1', UID, COMPANY, BRANCH, 1, snapshot));
+      return inquiries.update.mock.calls[0][0];
+    };
+
+    it('envía requestedTransmission al repositorio', async () => {
+      expect(await run({ requestedTransmission: 'AUTOMATIC' })).toEqual(expect.objectContaining({ requestedTransmission: 'AUTOMATIC' }));
+    });
+
+    it('null explícito lo deja como indistinto', async () => {
+      expect((await run({ requestedTransmission: null })).requestedTransmission).toBeNull();
+    });
+
+    it('ausente no lo toca (undefined)', async () => {
+      expect((await run({})).requestedTransmission).toBeUndefined();
+    });
+
+    it('el DTO acepta MANUAL, AUTOMATIC y null, y rechaza otros valores', async () => {
+      const check = async (value: unknown) =>
+        validate(
+          plainToInstance(UpdateInquiryDto, { companyId: COMPANY, branchId: BRANCH, requestedTransmission: value }),
+          { whitelist: true },
+        );
+      expect(await check('MANUAL')).toHaveLength(0);
+      expect(await check('AUTOMATIC')).toHaveLength(0);
+      expect(await check(null)).toHaveLength(0);
+      expect((await check('CVT')).map((e) => e.property)).toEqual(['requestedTransmission']);
+    });
+  });
 });

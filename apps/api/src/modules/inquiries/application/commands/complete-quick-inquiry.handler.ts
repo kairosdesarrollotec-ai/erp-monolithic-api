@@ -155,6 +155,7 @@ export class CompleteQuickInquiryHandler {
       travelStartDate: command.snapshot.travelStartDate,
       partySize: command.snapshot.partySize,
       isDirtRoad: command.snapshot.isDirtRoad ?? false,
+      requestedTransmission: command.snapshot.requestedTransmission ?? null,
       quickCompletedAt: now,
     });
   }

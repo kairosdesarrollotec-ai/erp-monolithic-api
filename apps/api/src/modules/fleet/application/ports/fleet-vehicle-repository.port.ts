@@ -1,4 +1,4 @@
-import { FleetVehicle, VehicleConflictSource, VehicleStatus } from '../../domain/vehicle';
+import { FleetVehicle, VehicleConflictSource, VehicleStatus, VehicleTransmission } from '../../domain/vehicle';
 
 export interface CreateVehicleInput {
   organizationId: string;
@@ -28,6 +28,7 @@ export interface CreateVehicleInput {
   kmPenaltyPerKm?: number | null;
   fuelPrice?: number | null;
   photoUrl?: string | null;
+  transmission?: VehicleTransmission | null;
   suitableForTrocha?: boolean;
   rateNormal?: number | null;
   ratePlus?: number | null;
@@ -62,6 +63,7 @@ export interface UpdateVehicleInput {
   kmPenaltyPerKm?: number | null;
   fuelPrice?: number | null;
   photoUrl?: string | null;
+  transmission?: VehicleTransmission | null;
   thirdPathEligible?: boolean;
   suitableForTrocha?: boolean;
   rateNormal?: number | null;
@@ -76,6 +78,8 @@ export interface ListVehiclesFilters {
   operatingCompanyId: string;
   branchId?: string;
   status?: VehicleStatus;
+  /** Solo vehiculos con esa transmision; los de transmision nula NO coinciden. */
+  transmission?: VehicleTransmission;
   search?: string;
   limit?: number;
   offset?: number;

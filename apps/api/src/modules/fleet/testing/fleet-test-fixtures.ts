@@ -71,6 +71,7 @@ export function buildFleetVehicleRepository(
         passengerCapacity: input.passengerCapacity ?? null,
         fuelPrice: input.fuelPrice ?? null,
         photoUrl: input.photoUrl ?? null,
+        transmission: input.transmission ?? null,
         suitableForTrocha: input.suitableForTrocha ?? false,
         rateNormal: input.rateNormal ?? null,
         ratePlus: input.ratePlus ?? null,

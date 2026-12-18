@@ -27,3 +27,14 @@ describe('ListVehiclesQueryDto - availableFrom / availableTo', () => {
     expect(errors.map((e) => e.property).sort()).toEqual(['availableFrom', 'availableTo']);
   });
 });
+
+describe('ListVehiclesQueryDto - transmission', () => {
+  it.each(['MANUAL', 'AUTOMATIC'])('acepta transmission=%s', async (transmission) => {
+    expect(await errorsFor({ transmission })).toHaveLength(0);
+  });
+
+  it('rechaza una transmisión desconocida', async () => {
+    const errors = await errorsFor({ transmission: 'CVT' });
+    expect(errors.map((e) => e.property)).toEqual(['transmission']);
+  });
+});

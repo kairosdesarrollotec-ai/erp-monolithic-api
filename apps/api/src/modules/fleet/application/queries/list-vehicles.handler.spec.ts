@@ -274,4 +274,29 @@ describe('ListVehiclesHandler', () => {
       expect(result.items[1].operationalBlockReason).toBe('Formato vencido');
     });
   });
+
+  describe('18-dic-2026: filtro por transmisión', () => {
+    it('pasa transmission al repositorio para listar solo ese tipo (los de transmisión nula no coinciden)', async () => {
+      const repository = buildFleetVehicleRepository(buildFleetVehicle({ transmission: 'AUTOMATIC' }));
+      const { access } = buildFleetAccessService();
+      const handler = new ListVehiclesHandler(repository, access);
+
+      const result = await handler.execute(
+        new ListVehiclesQuery('uid-1', COMPANY, BRANCH, BRANCH, undefined, undefined, 20, 0, undefined, undefined, 'AUTOMATIC'),
+      );
+
+      expect(repository.list).toHaveBeenCalledWith(expect.objectContaining({ transmission: 'AUTOMATIC' }));
+      expect(result.items[0].transmission).toBe('AUTOMATIC');
+    });
+
+    it('sin el filtro no se envía transmission (comportamiento actual)', async () => {
+      const repository = buildFleetVehicleRepository(buildFleetVehicle());
+      const { access } = buildFleetAccessService();
+      const handler = new ListVehiclesHandler(repository, access);
+
+      await handler.execute(new ListVehiclesQuery('uid-1', COMPANY, BRANCH, BRANCH));
+
+      expect(repository.list.mock.calls[0][0].transmission).toBeUndefined();
+    });
+  });
 });

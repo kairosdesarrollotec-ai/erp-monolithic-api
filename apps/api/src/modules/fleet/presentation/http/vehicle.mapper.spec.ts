@@ -41,6 +41,7 @@ describe('toVehicleResponse', () => {
       passengerCapacity: null,
       fuelPrice: null,
       thirdPathEligible: false,
+      transmission: null,
       suitableForTrocha: false,
       rateNormal: null,
       ratePlus: null,
@@ -139,5 +140,14 @@ describe('toVehicleResponse - availability', () => {
     expect(res.operationalAvailable).toBe(false);
     expect(res.operationalBlockReason).toBe('Formato 01 vencido');
     expect(res.availability?.reason).toBe('Formato 01 vencido');
+  });
+
+  it('devuelve la transmisión del vehículo (18-dic-2026)', () => {
+    const base: FleetVehicle = {
+      id: 'v-2', organizationId: 'org-1', operatingCompanyId: 'comp-1', plate: 'XYZ-789', brand: 'Kia', model: 'Rio',
+      status: 'AVAILABLE', transmission: 'AUTOMATIC',
+      createdAt: new Date('2026-12-18T10:00:00.000Z'), updatedAt: new Date('2026-12-18T10:00:00.000Z'),
+    };
+    expect(toVehicleResponse(base).transmission).toBe('AUTOMATIC');
   });
 });

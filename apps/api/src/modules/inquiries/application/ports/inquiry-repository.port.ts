@@ -1,3 +1,4 @@
+import type { VehicleTransmission } from '../../../fleet/domain/vehicle';
 import type { Prisma } from '@prisma/client';
 import { InquiryStatus } from '../../domain/inquiry-status';
 import { InquiryChannel } from '../../domain/inquiry-channel';
@@ -38,6 +39,8 @@ export interface InquirySnapshot {
   travelStartDate: Date | null;
   partySize: number | null;
   isDirtRoad?: boolean | null;
+  /** 18-dic-2026: transmision pedida por el cliente; null = indistinto. */
+  requestedTransmission?: VehicleTransmission | null;
 }
 
 /**
@@ -88,6 +91,7 @@ export interface CreateInquiryInput {
   travelStartDate?: Date;
   partySize?: number;
   isDirtRoad?: boolean;
+  requestedTransmission?: VehicleTransmission | null;
   createdBy: string;
   createdByName?: string | null;
 }
@@ -116,6 +120,7 @@ export interface CompleteQuickInquiryInput extends InquiryScope {
   travelStartDate?: Date | null;
   partySize?: number | null;
   isDirtRoad?: boolean;
+  requestedTransmission?: VehicleTransmission | null;
   quickCompletedAt: Date;
 }
 
@@ -131,6 +136,7 @@ export interface UpdateInquiryInput extends InquiryScope {
   travelStartDate?: Date | null;
   partySize?: number | null;
   isDirtRoad?: boolean;
+  requestedTransmission?: VehicleTransmission | null;
   contactName?: string | null;
   contactPhone?: string | null;
   inquiryDetails?: string | null;

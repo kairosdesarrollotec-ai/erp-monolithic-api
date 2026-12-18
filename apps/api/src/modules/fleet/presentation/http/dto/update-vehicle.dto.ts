@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -13,6 +14,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import type { VehicleTransmission } from '../../../domain/vehicle';
 
 export class UpdateVehicleDto {
   @IsUUID() companyId!: string;
@@ -157,6 +159,11 @@ export class UpdateVehicleDto {
   @IsOptional()
   @IsBoolean()
   thirdPathEligible?: boolean;
+
+  /** Transmision del vehiculo (MANUAL | AUTOMATIC); omitida = no cambia. */
+  @IsOptional()
+  @IsIn(['MANUAL', 'AUTOMATIC'], { message: 'transmission debe ser MANUAL o AUTOMATIC' })
+  transmission?: VehicleTransmission;
 
   @IsOptional()
   @IsBoolean()

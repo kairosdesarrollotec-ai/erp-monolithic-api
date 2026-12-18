@@ -212,4 +212,46 @@ describe('PrismaFleetAvailabilityAdapter', () => {
     expect(result.eligible).toBe(false);
     expect(result.reason).toBe('No disponible: Incidente GRAVE en vía legal (inc-1)');
   });
+
+  describe('18-dic-2026: transmisión pedida por la consulta', () => {
+    const vehicle = (transmission: string | null) => ({ id: 'vehicle-1', branchId: null, dailyRate: '100.00', transmission });
+
+    it('elegible cuando la transmisión del vehículo coincide con la pedida', async () => {
+      findFirstVehicleMock.mockResolvedValue(vehicle('AUTOMATIC'));
+
+      const result = await adapter.checkEligibility({ ...BASE_QUERY, requestedTransmission: 'AUTOMATIC' });
+
+      expect(result.eligible).toBe(true);
+      expect(findFirstVehicleMock).toHaveBeenCalledWith(
+        expect.objectContaining({ select: expect.objectContaining({ transmission: true }) }),
+      );
+    });
+
+    it('inelegible cuando el vehículo tiene otra transmisión, sin consultar solapes', async () => {
+      findFirstVehicleMock.mockResolvedValue(vehicle('MANUAL'));
+
+      const result = await adapter.checkEligibility({ ...BASE_QUERY, requestedTransmission: 'AUTOMATIC' });
+
+      expect(result.eligible).toBe(false);
+      if (!result.eligible) expect(result.reason).toMatch(/transmisión/i);
+      expect(findManyCommitmentMock).not.toHaveBeenCalled();
+    });
+
+    it('inelegible cuando el vehículo no tiene transmisión registrada y se pidió una concreta', async () => {
+      findFirstVehicleMock.mockResolvedValue(vehicle(null));
+
+      const result = await adapter.checkEligibility({ ...BASE_QUERY, requestedTransmission: 'MANUAL' });
+
+      expect(result.eligible).toBe(false);
+      if (!result.eligible) expect(result.reason).toMatch(/no tiene transmisión registrada/i);
+    });
+
+    it.each([undefined, null])('sin transmisión pedida (%s) no filtra, incluso si el vehículo no tiene transmisión', async (requested) => {
+      findFirstVehicleMock.mockResolvedValue(vehicle(null));
+
+      const result = await adapter.checkEligibility({ ...BASE_QUERY, requestedTransmission: requested });
+
+      expect(result.eligible).toBe(true);
+    });
+  });
 });

@@ -556,6 +556,12 @@ model Customer {
 /// PROVISIONAL (HU-27/RES, PROP-005): modelo minimo de Vehiculo, solo los
 /// campos que Reserva necesita leer/mostrar. El modulo real de Flota
 /// (Fleet, ver SDD-RES-001 seccion 3.3) no esta construido todavia.
+/// 18-dic-2026 (pedido Fiorella): transmision mecanica o automatica del vehiculo (y de la consulta que la pide).
+enum VehicleTransmission {
+  MANUAL
+  AUTOMATIC
+}
+
 model Vehicle {
   id                 String   @id @default(uuid())
   organizationId     String   @map("organization_id")
@@ -592,6 +598,8 @@ model Vehicle {
   /// Precio del combustible por unidad para este vehiculo (PEN). Insumo de la multa por combustible, que AUN NO se calcula (F-05).
   fuelPrice          Decimal? @map("fuel_price") @db.Decimal(10, 2)
   photoUrl           String?  @map("photo_url")
+  /// 18-dic-2026 (pedido Fiorella): transmision del vehiculo. NULL en los vehiculos anteriores hasta que se complete en Flota.
+  transmission       VehicleTransmission?
   /// DEC-ALQ-THIRDPATH-001 (22-oct-2026): vehiculo "de menor costo relativo" elegible para la tercera via notarial (BR-ALQ-004). Solo lo edita Gerencia (FLEET.MANAGE_THIRD_PATH).
   thirdPathEligible  Boolean  @default(false) @map("third_path_eligible")
   /// DEC-FLT-TROCHA-001 (23-oct-2026): Apto para trocha / caminos afirmados. Filtro de Consulta si el cliente marca trocha.
@@ -720,6 +728,8 @@ model Inquiry {
   contactName            String?             @map("contact_name") @db.VarChar(150)
   contactPhone           String?             @map("contact_phone") @db.VarChar(40)
   inquiryDetails         String?             @map("inquiry_details")
+  /// 18-dic-2026 (pedido Fiorella): transmision que pide el cliente; NULL = indistinto (no filtra la flota).
+  requestedTransmission  VehicleTransmission? @map("requested_transmission")
   quickCompletedAt       DateTime?           @map("quick_completed_at")
   dataOrigin             InquiryDataOrigin   @default(CON02) @map("data_origin")
   status                 InquiryStatus       @default(REGISTRADA)

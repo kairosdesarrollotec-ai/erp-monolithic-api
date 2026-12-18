@@ -52,6 +52,7 @@ export class PrismaFleetAvailabilityAdapter extends FleetAvailabilityPort {
         branchId: true,
         dailyRate: true,
         status: true,
+        transmission: true,
         suitableForTrocha: true,
         rateNormal: true,
         ratePlus: true,
@@ -88,6 +89,18 @@ export class PrismaFleetAvailabilityAdapter extends FleetAvailabilityPort {
       return {
         eligible: false,
         reason: 'El vehículo no está asignado a la sede de esta consulta.',
+      };
+    }
+
+    // 18-dic-2026 (pedido Fiorella): si la consulta pide transmision, solo califican los vehiculos con esa transmision.
+    // Un vehiculo con transmision nula (aun no informada en Flota) no califica cuando se pide una concreta.
+    if (query.requestedTransmission && vehicle.transmission !== query.requestedTransmission) {
+      const requested = query.requestedTransmission === 'AUTOMATIC' ? 'automática' : 'mecánica';
+      return {
+        eligible: false,
+        reason: vehicle.transmission
+          ? `El vehículo no tiene la transmisión que pide el cliente (${requested}).`
+          : `El vehículo no tiene transmisión registrada en Flota y el cliente pidió transmisión ${requested}.`,
       };
     }
 

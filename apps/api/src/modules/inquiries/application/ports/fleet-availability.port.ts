@@ -17,6 +17,8 @@
  * versionado del tarifario") siempre fue por vehiculo, no por empresa -
  * exactamente lo que ya modela `Vehicle.dailyRate`. Ver quote.handler.ts.
  */
+import type { VehicleTransmission } from '../../../fleet/domain/vehicle';
+
 export interface VehicleEligibilityQuery {
   organizationId: string;
   operatingCompanyId: string;
@@ -30,6 +32,8 @@ export interface VehicleEligibilityQuery {
    * si no, en [ahora, ahora + estimatedDays dias).
    */
   startsAt?: Date;
+  /** 18-dic-2026: si viene, solo es elegible un vehiculo con esa transmision (los de transmision nula no lo son). */
+  requestedTransmission?: VehicleTransmission | null;
 }
 
 export type VehicleEligibility =
