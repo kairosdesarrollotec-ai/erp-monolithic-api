@@ -264,5 +264,21 @@ describe('QuoteHandler', () => {
       expect(existingInquiry.quotations[0].amount).toBe('200.00');
     });
   });
-});
 
+  describe('18-dic-2026: transmisión pedida en la consulta', () => {
+    it('pasa requestedTransmission de la consulta a Flota al verificar elegibilidad', async () => {
+      const { handler, fleet } = build({ existing: buildInquiry({ requestedTransmission: 'AUTOMATIC' }) });
+
+      await handler.execute(command(3));
+
+      expect(fleet.checkEligibility).toHaveBeenCalledWith(expect.objectContaining({ requestedTransmission: 'AUTOMATIC' }));
+    });
+
+    it('rechaza (422 VEHICLE_NOT_ELIGIBLE) si Flota dice que el vehículo no tiene esa transmisión, sin cotizar', async () => {
+      const { handler, inquiries } = build({ existing: buildInquiry({ requestedTransmission: 'AUTOMATIC' }), eligible: false });
+
+      await expect(handler.execute(command(3))).rejects.toBeInstanceOf(VehicleNotEligibleError);
+      expect(inquiries.quote).not.toHaveBeenCalled();
+    });
+  });
+});

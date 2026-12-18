@@ -1,4 +1,5 @@
 import type { VehicleTemplateData } from '../../domain/vehicle-template-data';
+import type { VehicleTransmission } from '../../domain/vehicle';
 export class UpdateVehicleCommand {
   constructor(
     public readonly firebaseUid: string,
@@ -29,5 +30,7 @@ export class UpdateVehicleCommand {
     public readonly video360Url?: string,
     /** Datos de plantilla del contrato (#64/#79). */
     public readonly templateData?: VehicleTemplateData,
+    /** 18-dic-2026: transmision; undefined = no cambia. */
+    public readonly transmission?: VehicleTransmission,
   ) {}
 }

@@ -44,6 +44,8 @@ export interface VehicleResponse {
   /** Deprecado (16-dic-2026): redundante con fuelPenaltyPerLine; ya no se pide en Flota. */
   fuelPrice?: number | null;
   photoUrl?: string | null;
+  /** 18-dic-2026: MANUAL | AUTOMATIC; null si el vehiculo aun no la tiene informada. */
+  transmission: 'MANUAL' | 'AUTOMATIC' | null;
   /** DEC-ALQ-THIRDPATH-001: elegible para la tercera via notarial (solo Gerencia lo cambia). */
   thirdPathEligible: boolean;
   suitableForTrocha?: boolean;

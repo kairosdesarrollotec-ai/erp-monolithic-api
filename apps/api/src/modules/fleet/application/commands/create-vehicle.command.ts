@@ -1,5 +1,5 @@
 import type { VehicleTemplateData } from '../../domain/vehicle-template-data';
-import { VehicleStatus } from '../../domain/vehicle';
+import { VehicleStatus, VehicleTransmission } from '../../domain/vehicle';
 
 export class CreateVehicleCommand {
   constructor(
@@ -30,5 +30,7 @@ export class CreateVehicleCommand {
     public readonly video360Url?: string,
     /** Datos de plantilla del contrato (#64/#79). */
     public readonly templateData?: VehicleTemplateData,
+    /** 18-dic-2026: transmision; undefined = no cambia. */
+    public readonly transmission?: VehicleTransmission,
   ) {}
 }

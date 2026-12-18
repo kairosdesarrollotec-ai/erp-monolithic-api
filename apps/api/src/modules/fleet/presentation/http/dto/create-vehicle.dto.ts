@@ -14,7 +14,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { VehicleStatus } from '../../../domain/vehicle';
+import { VehicleStatus, VehicleTransmission } from '../../../domain/vehicle';
 
 export class CreateVehicleDto {
   @IsUUID() companyId!: string;
@@ -162,6 +162,11 @@ export class CreateVehicleDto {
     message: 'photoUrl must be a Google Cloud Storage HTTPS URL',
   })
   photoUrl?: string;
+
+  /** Transmision del vehiculo. Opcional en el API; el formulario web la exige en vehiculos nuevos. */
+  @IsOptional()
+  @IsIn(['MANUAL', 'AUTOMATIC'], { message: 'transmission debe ser MANUAL o AUTOMATIC' })
+  transmission?: VehicleTransmission;
 
   @IsOptional()
   @IsBoolean()

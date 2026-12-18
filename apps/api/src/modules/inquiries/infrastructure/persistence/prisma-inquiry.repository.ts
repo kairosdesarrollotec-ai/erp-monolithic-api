@@ -60,6 +60,7 @@ function toSummary(row: InquiryRow): InquirySummaryRecord {
     travelStartDate: row.travelStartDate,
     partySize: row.partySize,
     isDirtRoad: row.isDirtRoad ?? false,
+    requestedTransmission: (row.requestedTransmission as 'MANUAL' | 'AUTOMATIC' | null | undefined) ?? null,
     dataOrigin: row.dataOrigin,
     status: row.status,
     closedReason: row.closedReason,
@@ -168,6 +169,7 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
         travelStartDate: input.travelStartDate,
         partySize: input.partySize,
         isDirtRoad: effectiveDirtRoad,
+        requestedTransmission: input.requestedTransmission ?? null,
         dataOrigin: 'CON02',
         createdBy: input.createdBy,
         createdByName: input.createdByName ?? null,
@@ -236,6 +238,7 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
           travelStartDate: input.travelStartDate ?? null,
           partySize: input.partySize ?? null,
           isDirtRoad: effectiveDirtRoad,
+          requestedTransmission: input.requestedTransmission ?? null,
           quickCompletedAt: input.quickCompletedAt,
           version: { increment: 1 },
         },
@@ -301,6 +304,7 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
       } else if (input.isDirtRoad !== undefined) {
         data.isDirtRoad = input.isDirtRoad;
       }
+      if (input.requestedTransmission !== undefined) data.requestedTransmission = input.requestedTransmission;
       if (input.contactName !== undefined) data.contactName = input.contactName;
       if (input.contactPhone !== undefined) data.contactPhone = input.contactPhone;
       if (input.inquiryDetails !== undefined) data.inquiryDetails = input.inquiryDetails;

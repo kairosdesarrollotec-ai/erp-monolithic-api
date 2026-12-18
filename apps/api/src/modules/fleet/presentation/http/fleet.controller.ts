@@ -139,6 +139,7 @@ export class FleetController {
         dto.seatCount,
         dto.video360Url,
         pickVehicleTemplateData(dto),
+        dto.transmission,
       ),
     );
 
@@ -310,6 +311,7 @@ export class FleetController {
         dto.seatCount,
         dto.video360Url,
         pickVehicleTemplateData(dto),
+        dto.transmission,
       ),
     );
 

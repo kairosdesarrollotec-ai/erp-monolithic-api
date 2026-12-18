@@ -118,6 +118,7 @@ export class QuoteHandler {
       destination: command.destination,
       estimatedDays: command.estimatedDays,
       startsAt: existing.travelStartDate ?? undefined,
+      requestedTransmission: existing.requestedTransmission ?? undefined,
     });
     if (!eligibility.eligible) {
       throw new VehicleNotEligibleError(eligibility.reason);

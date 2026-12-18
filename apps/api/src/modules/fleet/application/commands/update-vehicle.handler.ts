@@ -1,10 +1,10 @@
 import { normalizeVehicleTemplateData, VEHICLE_TEMPLATE_DATA_KEYS } from '../../domain/vehicle-template-data';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { UpdateVehicleCommand } from './update-vehicle.command';
 import { FleetVehicleRepositoryPort } from '../ports/fleet-vehicle-repository.port';
 import { FleetAccessService } from '../services/fleet-access.service';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { FleetVehicle, sanitizeStorageUrl } from '../../domain/vehicle';
+import { FleetVehicle, sanitizeStorageUrl, VEHICLE_TRANSMISSIONS } from '../../domain/vehicle';
 import { normalizeVehicleCategory } from '../../domain/vehicle-categories';
 import {
   FuelMaxLinesConflictError,
@@ -47,6 +47,14 @@ export class UpdateVehicleHandler {
 
     if (command.passengerCapacity !== undefined && !isValidPassengerCapacity(command.passengerCapacity)) {
       throw new VehiclePassengerCapacityRequiredError();
+    }
+
+    // 18-dic-2026: transmision (undefined = no cambia). Mismo permiso WRITE que el resto de datos descriptivos.
+    if (command.transmission !== undefined && !VEHICLE_TRANSMISSIONS.includes(command.transmission)) {
+      throw new BadRequestException({
+        code: 'VEHICLE_TRANSMISSION_INVALID',
+        detail: 'La transmisión debe ser MANUAL o AUTOMATIC.',
+      });
     }
 
     // DEC-FLT-FUEL-001: el precio por línea de combustible es obligatorio y debe ser mayor a 0 (07-nov-2026).
@@ -137,6 +145,7 @@ export class UpdateVehicleHandler {
       seatCount: command.seatCount,
       video360Url: sanitizeStorageUrl(command.video360Url),
       ...templateData,
+      transmission: command.transmission,
       fuelPrice: command.fuelPrice,
       photoUrl: sanitizeStorageUrl(command.photoUrl),
       thirdPathEligible: thirdPathChanges ? command.thirdPathEligible : undefined,
@@ -152,7 +161,7 @@ export class UpdateVehicleHandler {
     const tracked = [
       'branchId', 'brand', 'model', 'year', 'color', 'category',
       'dailyRate', 'depositMinimum', 'passengerCapacity', 'seatCount', 'video360Url', 'fuelPrice', 'photoUrl', 'thirdPathEligible',
-      'suitableForTrocha', 'rateNormal', 'ratePlus', 'rateLibre', 'fuelPenaltyPerLine', 'fuelMaxLines',
+      'transmission', 'suitableForTrocha', 'rateNormal', 'ratePlus', 'rateLibre', 'fuelPenaltyPerLine', 'fuelMaxLines',
       ...VEHICLE_TEMPLATE_DATA_KEYS,
     ] as const;
     const changes: Record<string, { from: unknown; to: unknown }> = {};

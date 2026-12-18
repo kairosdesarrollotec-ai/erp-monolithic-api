@@ -1,3 +1,4 @@
+import type { VehicleTransmission } from '../../../fleet/domain/vehicle';
 import { InquiryChannel } from '../../domain/inquiry-channel';
 import { InquiryNationality } from '../../domain/inquiry-nationality';
 
@@ -25,6 +26,8 @@ export interface RegisterInquirySnapshot {
   travelStartDate?: Date;
   partySize?: number;
   isDirtRoad?: boolean;
+  /** 18-dic-2026: transmision que pide el cliente; null/ausente = indistinto. */
+  requestedTransmission?: VehicleTransmission | null;
 }
 
 export class RegisterInquiryCommand {

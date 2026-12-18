@@ -48,6 +48,7 @@ export function toVehicleResponse(vehicle: FleetVehicle | FleetVehicleWithAvaila
     kmPenaltyPerKm: vehicle.kmPenaltyPerKm ?? null,
     fuelPrice: vehicle.fuelPrice ?? null,
     photoUrl: vehicle.photoUrl ?? null,
+    transmission: vehicle.transmission ?? null,
     thirdPathEligible: vehicle.thirdPathEligible ?? false,
     suitableForTrocha: vehicle.suitableForTrocha ?? false,
     rateNormal: vehicle.rateNormal ?? null,

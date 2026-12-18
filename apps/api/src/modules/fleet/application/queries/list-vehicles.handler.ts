@@ -61,6 +61,7 @@ export class ListVehiclesHandler {
       operatingCompanyId: context.companyId,
       branchId: query.filterBranchId,
       status: query.status,
+      transmission: query.transmission,
       search: query.search?.trim(),
       limit: Math.min(Math.max(query.limit, 1), 100),
       offset: Math.max(query.offset, 0),

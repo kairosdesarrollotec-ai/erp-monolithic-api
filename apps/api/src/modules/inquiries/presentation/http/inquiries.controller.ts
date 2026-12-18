@@ -152,6 +152,7 @@ export class InquiriesController {
           travelStartDate: toUtcDate(dto.travelStartDate),
           partySize: dto.partySize,
           isDirtRoad: dto.isDirtRoad,
+          requestedTransmission: dto.requestedTransmission,
         },
         dto.customerId,
         dto.prospect
@@ -185,6 +186,7 @@ export class InquiriesController {
           travelStartDate: toUtcDate(dto.travelStartDate),
           partySize: dto.partySize,
           isDirtRoad: dto.isDirtRoad,
+          requestedTransmission: dto.requestedTransmission,
         },
         dto.customerId,
         dto.prospect
@@ -322,6 +324,7 @@ export class InquiriesController {
           travelStartDate: toNullableUtcDate(dto.travelStartDate),
           partySize: dto.partySize,
           isDirtRoad: dto.isDirtRoad,
+          requestedTransmission: dto.requestedTransmission,
         },
         dto.channel,
         dto.customerId,
