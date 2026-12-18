@@ -60,6 +60,8 @@ export interface VehicleResponse {
   operationalAvailable?: boolean;
   operationalBlockReason?: string | null;
   blockingIncidentId?: string | null;
+  /** 18-dic-2026 (#64/#8): solo en GET /fleet/vehicles. VENCIDO si algún documento existente está vencido; POR_VENCER si alguno vence en ≤30 días; INCOMPLETO si falta algún tipo; si no, AL_DIA. */
+  documentsStatus?: 'AL_DIA' | 'POR_VENCER' | 'VENCIDO' | 'INCOMPLETO';
   createdAt: string;
   updatedAt: string;
   /** H-N21 (10-dic-2026): solo incluido cuando el actor tiene AUDIT.VIEW_ACTORS (Gerencia / Admin). */

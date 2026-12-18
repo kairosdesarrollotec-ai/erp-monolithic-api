@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { computeReminderDueDateLima, formatLimaDMY } from '../../../../common/time/lima-time';
 import { computeNextFiviDueDate, fiviBlockingStartsAt } from '../../domain/fivi-schedule';
+import { expiredDocumentBlockingReason, VehicleDocumentStatusService } from './vehicle-document-status.service';
 
 export interface PendingRioItem {
   id: string;
@@ -31,6 +32,8 @@ export class VehicleOperationalAvailabilityService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: ClockPort,
+    /** 18-dic-2026 (#64/#8): SOAT / revisión técnica vencidos bloquean. Opcional para los specs previos. */
+    @Optional() private readonly documentStatus?: VehicleDocumentStatusService,
   ) {}
 
   async checkAvailability(vehicleId: string): Promise<VehicleAvailabilityCheck> {
@@ -160,6 +163,12 @@ export class VehicleOperationalAvailabilityService {
           blockingReasons.push(`No disponible: Formato 03 (FITVM) sin registrar desde ${formatLimaDMY(vehicle.createdAt)}`);
         }
       }
+    }
+
+    // 5. SOAT / revisión técnica vencidos (18-dic-2026). Un documento FALTANTE no bloquea (solo INCOMPLETO en Flota).
+    if (this.documentStatus) {
+      const expired = (await this.documentStatus.findExpiredBlocking([vehicleId])).get(vehicleId) ?? [];
+      for (const doc of expired) blockingReasons.push(expiredDocumentBlockingReason(doc));
     }
 
     const available = blockingReasons.length === 0;
@@ -341,6 +350,11 @@ export class VehicleOperationalAvailabilityService {
       }
     }
 
+    // 5b. SOAT / revisión técnica vencidos (1 query adicional, 18-dic-2026)
+    const expiredDocsByVehicle = this.documentStatus
+      ? await this.documentStatus.findExpiredBlocking(existingVehicleIds)
+      : new Map();
+
     // 6. Ensamblar resultados por vehículo con idéntica semántica
     for (const vehicle of vehicles) {
       const blockingReasons: string[] = [];
@@ -402,6 +416,10 @@ export class VehicleOperationalAvailabilityService {
             blockingReasons.push(`No disponible: Formato 03 (FITVM) sin registrar desde ${formatLimaDMY(vehicle.createdAt)}`);
           }
         }
+      }
+
+      for (const doc of expiredDocsByVehicle.get(vehicle.id) ?? []) {
+        blockingReasons.push(expiredDocumentBlockingReason(doc));
       }
 
       const available = blockingReasons.length === 0;

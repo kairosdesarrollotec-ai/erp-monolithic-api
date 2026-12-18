@@ -75,6 +75,8 @@ export type FleetVehicleWithAvailability = FleetVehicle & {
   operationalAvailable?: boolean;
   operationalBlockReason?: string | null;
   blockingIncidentId?: string;
+  /** 18-dic-2026 (#64/#8): resumen de documentos (tarjeta de propiedad, SOAT, revisión técnica). */
+  documentsStatus?: 'AL_DIA' | 'POR_VENCER' | 'VENCIDO' | 'INCOMPLETO';
 };
 
 /**

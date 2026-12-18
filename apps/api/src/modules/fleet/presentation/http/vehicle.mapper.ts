@@ -19,6 +19,7 @@ export function toVehicleResponse(vehicle: FleetVehicle | FleetVehicleWithAvaila
   const operationalAvailable = 'operationalAvailable' in vehicle ? withAvail.operationalAvailable : undefined;
   const operationalBlockReason = 'operationalBlockReason' in vehicle ? withAvail.operationalBlockReason : undefined;
   const blockingIncidentId = 'blockingIncidentId' in vehicle ? withAvail.blockingIncidentId : undefined;
+  const documentsStatus = 'documentsStatus' in vehicle ? withAvail.documentsStatus : undefined;
   return {
     id: vehicle.id,
     organizationId: vehicle.organizationId,
@@ -60,6 +61,7 @@ export function toVehicleResponse(vehicle: FleetVehicle | FleetVehicleWithAvaila
     operationalAvailable,
     operationalBlockReason,
     blockingIncidentId,
+    ...(documentsStatus ? { documentsStatus } : {}),
     createdAt: vehicle.createdAt.toISOString(),
     updatedAt: vehicle.updatedAt.toISOString(),
     ...(availability ? { availability: toAvailabilityResponse(availability) } : {}),

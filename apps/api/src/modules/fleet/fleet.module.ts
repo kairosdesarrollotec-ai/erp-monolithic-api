@@ -27,6 +27,11 @@ import { ListVehicleOperationalRemindersHandler } from './application/queries/li
 import { VehicleFormatReminderScheduler } from './application/services/vehicle-format-reminder.scheduler';
 import { VehicleOperationalAvailabilityService } from './application/services/vehicle-operational-availability.service';
 import { FiviAlertService } from './application/services/fivi-alert.service';
+import { RequestVehicleDocumentUploadSessionHandler } from './application/commands/request-vehicle-document-upload-session.handler';
+import { UpsertVehicleDocumentHandler } from './application/commands/upsert-vehicle-document.handler';
+import { ListVehicleDocumentsHandler } from './application/queries/list-vehicle-documents.handler';
+import { VehicleDocumentStatusService } from './application/services/vehicle-document-status.service';
+import { VehicleDocumentExpiryAlertService } from './application/services/vehicle-document-expiry-alert.service';
 import { FiviAlertScheduler } from './infrastructure/scheduling/fivi-alert.scheduler';
 
 @Module({
@@ -51,9 +56,14 @@ import { FiviAlertScheduler } from './infrastructure/scheduling/fivi-alert.sched
     VehicleOperationalAvailabilityService,
     FiviAlertService,
     FiviAlertScheduler,
+    RequestVehicleDocumentUploadSessionHandler,
+    UpsertVehicleDocumentHandler,
+    ListVehicleDocumentsHandler,
+    VehicleDocumentStatusService,
+    VehicleDocumentExpiryAlertService,
     { provide: FleetVehicleRepositoryPort, useClass: PrismaFleetVehicleRepository },
     { provide: VehiclePhotoStoragePort, useClass: GcsVehiclePhotoService },
   ],
-  exports: [FleetVehicleRepositoryPort, VehiclePhotoStoragePort, VehicleFormatReminderScheduler, VehicleOperationalAvailabilityService],
+  exports: [FleetVehicleRepositoryPort, VehiclePhotoStoragePort, VehicleFormatReminderScheduler, VehicleOperationalAvailabilityService, VehicleDocumentStatusService],
 })
 export class FleetModule {}

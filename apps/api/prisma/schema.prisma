@@ -619,6 +619,7 @@ model Vehicle {
   returns          RentalReturn[]
   operationalRecords VehicleOperationalRecord[]
   formatReminders    VehicleFormatReminder[]
+  documents          VehicleDocument[]
   expenses           Expense[]
   reservationHolds   ReservationVehicleHold[]
   authorizedDestinations DestinationAuthorizedVehicle[]
@@ -2784,6 +2785,38 @@ model VehicleOperationalRecord {
   @@index([organizationId, operatingCompanyId, branchId], map: "idx_vehicle_operational_records_scope")
   @@index([vehicleId, formatType, performedAt], map: "idx_vehicle_operational_records_vehicle_format")
   @@map("vehicle_operational_records")
+}
+
+/// 18-dic-2026 (#64/#8, REQ-VR-28): tipos de documento del vehiculo que se cargan en Flota con fecha de vencimiento.
+enum VehicleDocumentType {
+  PROPERTY_CARD
+  SOAT
+  TECHNICAL_REVIEW
+}
+
+/// 18-dic-2026: documento vigente por (vehiculo, tipo). Al subir uno nuevo se reemplaza (version +1); el historial queda en la auditoria del vehiculo.
+/// expires_at es fecha calendario (Lima): obligatoria para SOAT y TECHNICAL_REVIEW (se valida en la aplicacion), opcional para PROPERTY_CARD.
+model VehicleDocument {
+  id                 String              @id @default(uuid())
+  organizationId     String              @map("organization_id")
+  operatingCompanyId String              @map("operating_company_id")
+  vehicleId          String              @map("vehicle_id")
+  type               VehicleDocumentType
+  fileUrl            String              @map("file_url")
+  contentType        String              @map("content_type") @db.VarChar(100)
+  fileName           String?             @map("file_name") @db.VarChar(255)
+  expiresAt          DateTime?           @map("expires_at") @db.Date
+  version            Int                 @default(1)
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at")
+  createdByUid       String?             @map("created_by_uid") @db.VarChar(128)
+  updatedByUid       String?             @map("updated_by_uid") @db.VarChar(128)
+
+  vehicle Vehicle @relation(fields: [vehicleId, operatingCompanyId], references: [id, operatingCompanyId], onDelete: Cascade)
+
+  @@unique([vehicleId, type], map: "uq_vehicle_documents_vehicle_type")
+  @@index([organizationId, operatingCompanyId, expiresAt], map: "idx_vehicle_documents_scope_expiry")
+  @@map("vehicle_documents")
 }
 
 /// R5 - Recordatorios periódicos para formatos operativos (FIVI interdiario y FITVM mensual)
