@@ -76,7 +76,7 @@ describe('ListVehiclesHandler', () => {
 
       const result = await handler.execute(query(FROM, TO));
 
-      expect(repository.findConflicts).toHaveBeenCalledWith(['veh-1'], new Date('2026-10-20T05:00:00.000Z'), new Date(TO));
+      expect(repository.findConflicts).toHaveBeenCalledWith(['veh-1'], new Date('2026-10-20T05:00:00.000Z'), new Date(TO), { quoteByDate: true });
       expect(result.items[0].availability).toEqual({ available: true });
     });
 
@@ -89,6 +89,7 @@ describe('ListVehiclesHandler', () => {
         ['veh-1'],
         new Date('2026-10-20T05:00:00.000Z'),
         new Date('2026-10-25T05:00:00.000Z'),
+        { quoteByDate: true },
       );
     });
 
@@ -101,6 +102,7 @@ describe('ListVehiclesHandler', () => {
         ['veh-1'],
         new Date('2026-10-21T04:30:00.000Z'),
         new Date('2026-10-25T00:00:00.000Z'),
+        { quoteByDate: false },
       );
     });
 
@@ -143,7 +145,7 @@ describe('ListVehiclesHandler', () => {
       await handler.execute(query(FROM, TO));
 
       expect(repository.findConflicts).toHaveBeenCalledTimes(1);
-      expect(repository.findConflicts).toHaveBeenCalledWith(['a', 'b', 'c'], expect.any(Date), expect.any(Date));
+      expect(repository.findConflicts).toHaveBeenCalledWith(['a', 'b', 'c'], expect.any(Date), expect.any(Date), { quoteByDate: true });
     });
 
     it.each([

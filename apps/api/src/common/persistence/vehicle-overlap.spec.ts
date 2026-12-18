@@ -1,7 +1,10 @@
-import { findFirstVehicleConflict, findVehicleConflicts, formatDateDMY } from './vehicle-overlap';
+import { findFirstVehicleConflict, findVehicleConflicts, formatDateDMY, VEHICLE_TURNAROUND_BUFFER_MS } from './vehicle-overlap';
 
 const FROM = new Date('2026-10-20T00:00:00.000Z');
 const TO = new Date('2026-10-25T00:00:00.000Z');
+// Ventana consultada con el margen de preparacion (2 h) a cada lado.
+const FROM_B = new Date(FROM.getTime() - VEHICLE_TURNAROUND_BUFFER_MS);
+const TO_B = new Date(TO.getTime() + VEHICLE_TURNAROUND_BUFFER_MS);
 
 function build(commitments: unknown[] = [], reservations: unknown[] = [], holds: unknown[] = []) {
   const client = {
@@ -29,8 +32,8 @@ describe('findVehicleConflicts', () => {
         where: {
           vehicleId: { in: ['v1'] },
           status: { in: ['ACTIVE', 'CONSOLIDATED'] },
-          startsAt: { lt: TO },
-          endsAt: { gt: FROM },
+          startsAt: { lt: TO_B },
+          endsAt: { gt: FROM_B },
         },
       }),
     );
@@ -49,8 +52,8 @@ describe('findVehicleConflicts', () => {
         where: expect.objectContaining({
           vehicleId: { in: ['v1'] },
           status: { notIn: ['CANCELLED', 'CONVERTED'] },
-          startAt: { lt: TO },
-          endAt: { gt: FROM },
+          startAt: { lt: TO_B },
+          endAt: { gt: FROM_B },
           OR: expect.arrayContaining([
             { status: { not: 'DRAFT' } },
             { paymentAmount: { not: null } },
@@ -150,13 +153,55 @@ describe('findVehicleConflicts', () => {
         where: expect.objectContaining({
           vehicleId: { in: ['v1'] },
           expiresAt: { gt: now },
-          startsAt: { lt: TO },
-          endsAt: { gt: FROM },
+          startsAt: { lt: TO_B },
+          endsAt: { gt: FROM_B },
           reservationId: { not: 'res-other' },
           reservation: { status: 'DRAFT' },
         }),
       }),
     );
+  });
+});
+
+describe('margen de preparacion entre usos del vehiculo', () => {
+  it('el margen por defecto es de 2 horas', () => {
+    expect(VEHICLE_TURNAROUND_BUFFER_MS).toBe(2 * 60 * 60 * 1000);
+  });
+
+  it('consulta compromisos con la ventana ampliada: un retorno a las 10:00 libera el vehiculo a las 12:00', async () => {
+    const reserva = new Date('2026-12-19T12:00:00Z');
+    const finReserva = new Date('2026-12-21T12:00:00Z');
+    const client = build();
+
+    await findVehicleConflicts(client as never, ['v1'], reserva, finReserva);
+
+    const where = client.vehicleCommitment.findMany.mock.calls[0][0].where;
+    // Un compromiso que termina a las 10:00 (endsAt) no es > 10:00 => no hay conflicto con una reserva que inicia a las 12:00.
+    expect(where.endsAt.gt).toEqual(new Date('2026-12-19T10:00:00Z'));
+    // Y otro que empieza a las 14:00 del dia en que termina la nueva reserva a las 12:00 tampoco choca.
+    expect(where.startsAt.lt).toEqual(new Date('2026-12-21T14:00:00Z'));
+  });
+
+  it('turnaroundBufferMs permite cambiar el margen', async () => {
+    const client = build();
+
+    await findVehicleConflicts(client as never, ['v1'], FROM, TO, { turnaroundBufferMs: 0 });
+
+    expect(client.vehicleCommitment.findMany.mock.calls[0][0].where).toMatchObject({
+      startsAt: { lt: TO },
+      endsAt: { gt: FROM },
+    });
+  });
+
+  it('quoteByDate: sin margen y los compromisos que terminan durante el primer dia no bloquean', async () => {
+    const client = build();
+
+    await findVehicleConflicts(client as never, ['v1'], FROM, TO, { quoteByDate: true });
+
+    expect(client.vehicleCommitment.findMany.mock.calls[0][0].where).toMatchObject({
+      startsAt: { lt: TO },
+      endsAt: { gt: new Date(FROM.getTime() + 24 * 60 * 60 * 1000 - 1) },
+    });
   });
 });
 

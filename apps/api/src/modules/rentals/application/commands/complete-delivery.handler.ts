@@ -14,6 +14,7 @@ import { normalizeManualDailyRate } from '../../domain/company-driver-charge';
 import { RentalCreationGuard } from '../services/rental-creation.guard';
 import { SyncClosureGatePort } from '../../../sync-conflicts/application/ports/sync-closure-gate.port';
 import { VehicleOperationalAvailabilityService } from '../../../fleet/application/services/vehicle-operational-availability.service';
+import { VehicleObservationRioService } from '../../../fleet/application/services/vehicle-observation-rio.service';
 import { CompleteDeliveryCommand } from './complete-delivery.command';
 
 export const REQUIRED_DELIVERY_PHOTOS = 35;
@@ -102,6 +103,7 @@ export class CompleteDeliveryHandler {
      */
     @Optional() private readonly syncGate?: SyncClosureGatePort,
     @Optional() private readonly availabilityService?: VehicleOperationalAvailabilityService,
+    @Optional() private readonly observationRio?: VehicleObservationRioService,
   ) {}
 
   async execute(command: CompleteDeliveryCommand): Promise<RentalRecord> {
@@ -292,6 +294,22 @@ export class CompleteDeliveryHandler {
         },
         'RENTED',
       );
+
+      // Ítem 69: la nota de la entrega solo se llena si hubo un incidente u observación; si la hay, genera su RIO.
+      await this.observationRio?.register(tx, {
+        organizationId: context.organizationId,
+        operatingCompanyId: context.companyId,
+        branchId: scope.branchId,
+        vehicleId: current.vehicleId,
+        observation: command.notes,
+        sourceFormatType: 'ENTREGA_ALQUILER',
+        sourceRecordId: updated.id,
+        sourceZone: 'ENTREGA',
+        processType: 'RENTAL',
+        processId: updated.id,
+        performedBy: command.firebaseUid,
+        performedAt: deliveredAt,
+      });
 
       await this.auditRepository.recordRentalEvent(
         {

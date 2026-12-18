@@ -16,7 +16,23 @@ export interface VehicleConflict {
   holdingReservationId?: string;
 }
 
+/**
+ * Margen de preparacion entre dos usos del mismo vehiculo (Russbel 18-dic-2026): la devolucion, la
+ * inspeccion y la liberacion toman tiempo, asi que un vehiculo que vuelve a las 10:00 recien puede
+ * salir de nuevo a partir de las 12:00. El margen se aplica antes del inicio y despues del fin de
+ * cada compromiso, reserva o bloqueo temporal.
+ */
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+export const VEHICLE_TURNAROUND_BUFFER_MS = 2 * 60 * 60 * 1000;
+
 export interface VehicleOverlapOptions {
+  /** Margen de preparacion en ms (default VEHICLE_TURNAROUND_BUFFER_MS). */
+  turnaroundBufferMs?: number;
+  /**
+   * Cotizacion por fecha sin hora (`from` = 00:00 Lima del dia de viaje): no hay margen y los compromisos que
+   * terminan durante ese primer dia no bloquean, porque la hora exacta (y el margen) se validan al reservar.
+   */
+  quoteByDate?: boolean;
   /** Reserva a ignorar (p. ej. al revalidar la propia reserva). */
   excludeReservationId?: string;
   /** Instante de referencia para ignorar bloqueos temporales vencidos (default: new Date()). */
@@ -32,10 +48,10 @@ export type VehicleOverlapClient = Pick<Prisma.TransactionClient, 'vehicleCommit
 export const BLOCKING_COMMITMENT_STATUSES = ['ACTIVE', 'CONSOLIDATED'] as const;
 
 /**
- * Regla unica de solape de vehiculo [from, to): un vehiculo esta ocupado si
- * existe (a) un `vehicle_commitment` ACTIVE|CONSOLIDATED con
- * `startsAt < to AND endsAt > from`, o (b) una reserva NO terminal con
- * `startAt < to AND endAt > from`.
+ * Regla unica de solape de vehiculo [from, to) con margen de preparacion B
+ * (VEHICLE_TURNAROUND_BUFFER_MS): un vehiculo esta ocupado si existe (a) un
+ * `vehicle_commitment` ACTIVE|CONSOLIDATED con `startsAt < to + B AND endsAt > from - B`,
+ * o (b) una reserva NO terminal con `startAt < to + B AND endAt > from - B`.
  *
  * Consulta en lote (una query por fuente con `vehicleId in [...]`) y devuelve,
  * por vehiculo, el primer conflicto (los compromisos tienen prioridad sobre
@@ -51,13 +67,18 @@ export async function findVehicleConflicts(
   const conflicts = new Map<string, VehicleConflict>();
   if (vehicleIds.length === 0) return conflicts;
   const ids = Array.from(new Set(vehicleIds));
+  // Solape con margen: [from - margen, to + margen). Los intervalos reportados no se alteran.
+  const quoteByDate = options.quoteByDate === true;
+  const buffer = quoteByDate ? 0 : (options.turnaroundBufferMs ?? VEHICLE_TURNAROUND_BUFFER_MS);
+  const windowFrom = new Date(from.getTime() + (quoteByDate ? MS_PER_DAY - 1 : 0) - buffer);
+  const windowTo = new Date(to.getTime() + buffer);
 
   const commitments = await client.vehicleCommitment.findMany({
     where: {
       vehicleId: { in: ids },
       status: { in: [...BLOCKING_COMMITMENT_STATUSES] },
-      startsAt: { lt: to },
-      endsAt: { gt: from },
+      startsAt: { lt: windowTo },
+      endsAt: { gt: windowFrom },
       ...(options.excludeReservationId
         ? {
             NOT: {
@@ -83,8 +104,8 @@ export async function findVehicleConflicts(
     where: {
       vehicleId: { in: pending },
       status: { notIn: Array.from(TERMINAL_RESERVATION_STATUSES) },
-      startAt: { lt: to },
-      endAt: { gt: from },
+      startAt: { lt: windowTo },
+      endAt: { gt: windowFrom },
       ...(options.excludeReservationId ? { id: { not: options.excludeReservationId } } : {}),
       OR: [
         { status: { not: 'DRAFT' } },
@@ -112,8 +133,8 @@ export async function findVehicleConflicts(
       where: {
         vehicleId: { in: pendingForHolds },
         expiresAt: { gt: now },
-        startsAt: { lt: to },
-        endsAt: { gt: from },
+        startsAt: { lt: windowTo },
+        endsAt: { gt: windowFrom },
         ...(options.excludeReservationId ? { reservationId: { not: options.excludeReservationId } } : {}),
         reservation: { status: 'DRAFT' },
       },

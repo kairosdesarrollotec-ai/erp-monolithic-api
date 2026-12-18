@@ -27,6 +27,7 @@ import { ListVehicleOperationalRemindersHandler } from './application/queries/li
 import { VehicleFormatReminderScheduler } from './application/services/vehicle-format-reminder.scheduler';
 import { VehicleOperationalAvailabilityService } from './application/services/vehicle-operational-availability.service';
 import { FiviAlertService } from './application/services/fivi-alert.service';
+import { VehicleObservationRioService } from './application/services/vehicle-observation-rio.service';
 import { FiviAlertScheduler } from './infrastructure/scheduling/fivi-alert.scheduler';
 
 @Module({
@@ -49,11 +50,12 @@ import { FiviAlertScheduler } from './infrastructure/scheduling/fivi-alert.sched
     ListVehicleOperationalRemindersHandler,
     VehicleFormatReminderScheduler,
     VehicleOperationalAvailabilityService,
+    VehicleObservationRioService,
     FiviAlertService,
     FiviAlertScheduler,
     { provide: FleetVehicleRepositoryPort, useClass: PrismaFleetVehicleRepository },
     { provide: VehiclePhotoStoragePort, useClass: GcsVehiclePhotoService },
   ],
-  exports: [FleetVehicleRepositoryPort, VehiclePhotoStoragePort, VehicleFormatReminderScheduler, VehicleOperationalAvailabilityService],
+  exports: [FleetVehicleRepositoryPort, VehiclePhotoStoragePort, VehicleFormatReminderScheduler, VehicleOperationalAvailabilityService, VehicleObservationRioService],
 })
 export class FleetModule {}

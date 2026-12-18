@@ -569,7 +569,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     expect(rioRecords[0].observations).toContain('Abolladura en puerta copiloto');
   });
 
-  describe('Ítem 70: RIO automático desde las fallas reportadas en el FIVI', () => {
+  describe('Ítems 69 y 70: RIO automático desde el FIVI y desde la grilla técnica (FITVM / FIVUN)', () => {
     function build() {
       const { access } = buildFleetAccessService('CAMPO');
       const createdRecords: any[] = [];
@@ -623,6 +623,63 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
           data: { odometerPhotoUrl: 'https://storage.test/odo.jpg' },
         }),
       ).rejects.toMatchObject({ response: { code: 'FIVI_PHOTOS_REQUIRED', missingZones: ['FUEL_LEVEL'] } });
+    });
+
+    it('FITVM con ítems en M y observación crea un único RIO con los ítems afectados', async () => {
+      const { handler, createdRecords } = build();
+      await handler.execute({
+        ...base,
+        formatType: 'FORMATO_03_FITVM',
+        data: { inspeccionItems: { frenos: 'M', luces: 'M', llantas: 'B' }, observaciones: 'Frenos y luces por revisar en taller' },
+      });
+      const rio = createdRecords.filter((r) => r.formatType === 'FORMATO_05_RIO');
+      expect(rio).toHaveLength(1);
+      expect(rio[0].sourceFormatType).toBe('FORMATO_03_FITVM');
+      expect(rio[0].sourceZone).toBe('INSPECCION_TECNICA');
+      expect(rio[0].data.sourceItem).toBe('frenos, luces');
+    });
+
+    it('FIVUN con un ítem en M sin observación responde 422 CHECKLIST_ITEM_OBSERVATION_REQUIRED', async () => {
+      const { handler } = build();
+      await expect(
+        handler.execute({
+          ...base,
+          formatType: 'FORMATO_04_FIVUN',
+          data: { inspeccionItems: { frenos: 'M' }, observaciones: '' },
+        }),
+      ).rejects.toMatchObject({ response: { code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED' } });
+    });
+
+    it('RLV con una observación escrita crea su RIO; vacía (todo bien) no crea nada', async () => {
+      const withText = build();
+      await withText.handler.execute({
+        ...base,
+        formatType: 'FORMATO_07_RLV',
+        data: { tipoLimpieza: 'COMPLETA' },
+        observations: 'Mancha en el asiento trasero que no salió',
+      });
+      const rio = withText.createdRecords.filter((r) => r.formatType === 'FORMATO_05_RIO');
+      expect(rio).toHaveLength(1);
+      expect(rio[0].sourceFormatType).toBe('FORMATO_07_RLV');
+      expect(rio[0].sourceZone).toBe('LIMPIEZA');
+      expect(rio[0].observations).toBe('Mancha en el asiento trasero que no salió');
+
+      const empty = build();
+      await empty.handler.execute({ ...base, formatType: 'FORMATO_07_RLV', data: { tipoLimpieza: 'COMPLETA' }, observations: '   ' });
+      expect(empty.createdRecords.filter((r) => r.formatType === 'FORMATO_05_RIO')).toHaveLength(0);
+    });
+
+    it('mantenimiento con observación crea su RIO', async () => {
+      const { handler, createdRecords } = build();
+      await handler.execute({
+        ...base,
+        formatType: 'FORMATO_09_MANTENIMIENTO',
+        data: { motivoIngreso: 'Preventivo' },
+        observations: 'Ruido en la suspensión delantera',
+      });
+      const rio = createdRecords.filter((r) => r.formatType === 'FORMATO_05_RIO');
+      expect(rio).toHaveLength(1);
+      expect(rio[0].sourceZone).toBe('MANTENIMIENTO');
     });
 
     it('FIVI sin fallas no crea RIO', async () => {

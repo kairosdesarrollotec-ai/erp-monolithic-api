@@ -98,6 +98,7 @@ export abstract class FleetVehicleRepositoryPort {
     vehicleIds: readonly string[],
     from: Date,
     to: Date,
+    options?: { quoteByDate?: boolean },
   ): Promise<Map<string, VehicleWindowConflict>>;
   abstract create(input: CreateVehicleInput): Promise<FleetVehicle>;
   abstract findById(

@@ -1,3 +1,4 @@
+import { VehicleObservationRioService } from '../../../fleet/application/services/vehicle-observation-rio.service';
 import { Injectable, Optional } from '@nestjs/common';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
@@ -38,6 +39,7 @@ export class AssessDamageHandler {
     private readonly outboxRepository: OutboxEventRepositoryPort,
     @Optional() private readonly dashboardAlerts?: ReturnDashboardAlertPort,
     @Optional() private readonly bell?: ReturnBellNotificationPort,
+    @Optional() private readonly observationRio?: VehicleObservationRioService,
   ) {}
 
   async execute(command: AssessDamageCommand): Promise<AssessDamageResult> {
@@ -96,6 +98,22 @@ export class AssessDamageHandler {
         },
         tx,
       );
+
+      // Ítem 69: solo se llena si hubo un incidente u observación; si la hay, genera su RIO.
+      await this.observationRio?.register(tx, {
+        organizationId: updated.organizationId,
+        operatingCompanyId: updated.operatingCompanyId,
+        branchId: updated.branchId,
+        vehicleId: updated.vehicleId,
+        observation: [`Daño ${String(resolved.severity).toLowerCase()}${resolved.damagedZone ? ` en ${resolved.damagedZone}` : ''}`, resolved.description].filter(Boolean).join(': '),
+        sourceFormatType: 'DEVOLUCION_DANOS',
+        sourceRecordId: damage.id,
+        sourceZone: 'DANOS',
+        processType: 'RETURN',
+        processId: updated.id,
+        performedBy: command.firebaseUid,
+        performedAt: new Date(),
+      });
 
       const risk = await this.customerRisk.escalate(
         {

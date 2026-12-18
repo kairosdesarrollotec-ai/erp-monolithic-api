@@ -1,3 +1,4 @@
+import { VehicleObservationRioService } from '../../../fleet/application/services/vehicle-observation-rio.service';
 import { Injectable, Optional } from '@nestjs/common';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
@@ -25,6 +26,7 @@ export class RecordMechanicReportHandler {
     @Optional() private readonly customerRisk?: ReturnCustomerRiskPort,
     @Optional() private readonly dashboardAlerts?: ReturnDashboardAlertPort,
     @Optional() private readonly bell?: ReturnBellNotificationPort,
+    @Optional() private readonly observationRio?: VehicleObservationRioService,
   ) {}
 
   async execute(command: RecordMechanicReportCommand): Promise<ReturnRecord> {
@@ -51,6 +53,22 @@ export class RecordMechanicReportHandler {
         },
         tx,
       );
+
+      // Ítem 69: solo se llena si hubo un incidente u observación; si la hay, genera su RIO.
+      await this.observationRio?.register(tx, {
+        organizationId: updated.organizationId,
+        operatingCompanyId: updated.operatingCompanyId,
+        branchId: updated.branchId,
+        vehicleId: updated.vehicleId,
+        observation: command.notes,
+        sourceFormatType: 'DEVOLUCION_INFORME_MECANICO',
+        sourceRecordId: updated.id,
+        sourceZone: 'MECANICO',
+        processType: 'RETURN',
+        processId: updated.id,
+        performedBy: command.firebaseUid,
+        performedAt: this.clock.now(),
+      });
 
       // Decisión de negocio 28-oct: el cliente que rechaza el informe pasa a AMBAR y Gerencia decide cómo queda.
       const risk =

@@ -39,6 +39,8 @@ export function parseAvailabilityWindow(
   return { from, to };
 }
 
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
 @Injectable()
 export class ListVehiclesHandler {
   constructor(
@@ -104,6 +106,8 @@ export class ListVehiclesHandler {
       result.items.map((v) => v.id),
       window.from,
       window.to,
+      // Fecha sin hora (cotizacion): la hora y el margen de preparacion se validan al reservar.
+      { quoteByDate: query.availableFrom !== undefined && DATE_ONLY.test(query.availableFrom) },
     );
     return {
       total: result.total,

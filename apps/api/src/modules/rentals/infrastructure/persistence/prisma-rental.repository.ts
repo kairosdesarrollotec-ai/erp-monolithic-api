@@ -28,6 +28,7 @@ import {
 } from '../../application/ports/rental-repository.port';
 import { RentalStatus } from '../../domain/rental-status';
 import type { ReservationCreditSource } from '../../domain/reservation-credit';
+import { VEHICLE_TURNAROUND_BUFFER_MS } from '../../../../common/persistence/vehicle-overlap';
 import { RentalVersionConflictError } from '../../domain/rental-errors';
 import {
   toRentalRecord,
@@ -224,8 +225,8 @@ export class PrismaRentalRepository implements RentalRepositoryPort {
         vehicleId,
         organizationId,
         status: { in: ['ACTIVE', 'CONSOLIDATED'] },
-        startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
+        startsAt: { lt: new Date(endsAt.getTime() + VEHICLE_TURNAROUND_BUFFER_MS) },
+        endsAt: { gt: new Date(startsAt.getTime() - VEHICLE_TURNAROUND_BUFFER_MS) },
       },
       select: { id: true },
     });

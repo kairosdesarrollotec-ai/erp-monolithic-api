@@ -1,3 +1,4 @@
+import { VEHICLE_TURNAROUND_BUFFER_MS } from '../../../../common/persistence/vehicle-overlap';
 import { PrismaFleetAvailabilityAdapter } from './prisma-fleet-availability.adapter';
 
 const findFirstVehicleMock = jest.fn();
@@ -174,7 +175,8 @@ describe('PrismaFleetAvailabilityAdapter', () => {
     };
     // travelStartDate (@db.Date, medianoche UTC) -> 00:00 America/Lima = 05:00Z.
     const limaStart = new Date('2027-01-10T05:00:00.000Z');
-    expect(call.where.endsAt.gt).toEqual(limaStart);
+    // Cotizacion por fecha sin hora: los compromisos que terminan durante el dia de viaje no bloquean.
+    expect(call.where.endsAt.gt).toEqual(new Date(limaStart.getTime() + MS_PER_DAY - 1));
     expect(call.where.startsAt.lt).toEqual(new Date(limaStart.getTime() + 3 * MS_PER_DAY));
   });
 
@@ -190,9 +192,10 @@ describe('PrismaFleetAvailabilityAdapter', () => {
     };
     const { startsAt, endsAt } = call.where;
 
-    expect(endsAt.gt.getTime()).toBeGreaterThanOrEqual(before.getTime());
-    expect(endsAt.gt.getTime()).toBeLessThanOrEqual(after.getTime());
-    expect(startsAt.lt.getTime() - endsAt.gt.getTime()).toBe(3 * MS_PER_DAY);
+    // Regla compartida: margen de 2 h a cada lado de la ventana (antes y después del alquiler).
+    expect(endsAt.gt.getTime()).toBeGreaterThanOrEqual(before.getTime() - VEHICLE_TURNAROUND_BUFFER_MS);
+    expect(endsAt.gt.getTime()).toBeLessThanOrEqual(after.getTime() - VEHICLE_TURNAROUND_BUFFER_MS);
+    expect(startsAt.lt.getTime() - endsAt.gt.getTime()).toBe(3 * MS_PER_DAY + 2 * VEHICLE_TURNAROUND_BUFFER_MS);
   });
 
   it('devuelve inelegible cuando el vehículo no está disponible operacionalmente', async () => {

@@ -106,7 +106,10 @@ export class PrismaFleetAvailabilityAdapter extends FleetAvailabilityPort {
     const windowStart = query.startsAt ? calendarDateToLimaStart(query.startsAt) : new Date();
     const windowEnd = new Date(windowStart.getTime() + query.estimatedDays * MS_PER_DAY);
 
-    const conflict = await findFirstVehicleConflict(this.prisma, query.vehicleId, windowStart, windowEnd);
+    // Con fecha de viaje (sin hora) la cotizacion es por dia: la hora y el margen de preparacion se validan al reservar.
+    const conflict = await findFirstVehicleConflict(this.prisma, query.vehicleId, windowStart, windowEnd, {
+      quoteByDate: Boolean(query.startsAt),
+    });
 
     if (conflict) {
       const origen =
