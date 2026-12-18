@@ -1,3 +1,7 @@
+/** 18-dic-2026: transmision del vehiculo (null = aun no informada en vehiculos anteriores). */
+export type VehicleTransmission = 'MANUAL' | 'AUTOMATIC';
+export const VEHICLE_TRANSMISSIONS: readonly VehicleTransmission[] = ['MANUAL', 'AUTOMATIC'];
+
 export type VehicleStatus = 'AVAILABLE' | 'RENTED' | 'MAINTENANCE' | 'OUT_OF_SERVICE';
 
 export interface FleetVehicle {
@@ -36,6 +40,8 @@ export interface FleetVehicle {
   /** Precio del combustible por unidad (PEN); insumo de la multa por combustible (aun no calculada). */
   fuelPrice?: number | null;
   photoUrl?: string | null;
+  /** Transmision (MANUAL | AUTOMATIC); null en vehiculos anteriores hasta que Flota la complete. */
+  transmission?: VehicleTransmission | null;
   /** DEC-ALQ-THIRDPATH-001: vehiculo "de menor costo relativo" elegible para la tercera via notarial. Solo lo edita Gerencia. */
   thirdPathEligible?: boolean;
   /** DEC-FLT-TROCHA-001: apto para trocha / afirmado */
@@ -75,6 +81,11 @@ export type FleetVehicleWithAvailability = FleetVehicle & {
   operationalAvailable?: boolean;
   operationalBlockReason?: string | null;
   blockingIncidentId?: string;
+  /** ISO del vencimiento vigente del FIVI (null si nunca se registró). Solo informativo, no bloquea. */
+  fiviDueAt?: string | null;
+  fiviStatus?: 'AL_DIA' | 'VENCE_HOY' | 'VENCIDO' | 'SIN_REGISTRO';
+  /** 18-dic-2026 (#64/#8): resumen de documentos (tarjeta de propiedad, SOAT, revisión técnica). */
+  documentsStatus?: 'AL_DIA' | 'POR_VENCER' | 'VENCIDO' | 'INCOMPLETO';
 };
 
 /**

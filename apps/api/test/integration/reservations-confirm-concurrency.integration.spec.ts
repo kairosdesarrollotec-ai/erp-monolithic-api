@@ -164,9 +164,11 @@ describe('Reserva: confirmaciones concurrentes sobre el mismo vehiculo (Postgres
     }
   }, 90000);
 
-  it('periodos contiguos del mismo vehiculo [a,b) y [b,c) se confirman ambos', async () => {
+  it('periodos del mismo vehiculo separados por mas del margen de 2 h por lado se confirman ambos', async () => {
+    // Desde el 18-dic-2026 cada periodo reserva 2 h de margen antes y despues (VEHICLE_TURNAROUND_BUFFER_MS), por lo que dos periodos
+    // pegados ya no caben: el segundo empieza 5 h despues de que termina el primero (> 2 h + 2 h).
     const resA = await draftReservation(otherVehicle, new Date('2026-12-01T14:00:00Z'), new Date('2026-12-03T14:00:00Z'));
-    const resB = await draftReservation(otherVehicle, new Date('2026-12-03T14:00:00Z'), new Date('2026-12-05T14:00:00Z'));
+    const resB = await draftReservation(otherVehicle, new Date('2026-12-03T19:00:00Z'), new Date('2026-12-05T19:00:00Z'));
     const handler = buildHandler();
 
     const results = await Promise.allSettled(

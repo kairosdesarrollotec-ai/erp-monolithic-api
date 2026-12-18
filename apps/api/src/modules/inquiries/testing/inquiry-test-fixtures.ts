@@ -47,6 +47,7 @@ export function buildInquiry(overrides: Partial<InquiryRecord> = {}): InquiryRec
     travelStartDate: null,
     partySize: null,
     isDirtRoad: false,
+    requestedTransmission: null,
     dataOrigin: 'CON02',
     status: 'REGISTRADA',
     closedReason: null,

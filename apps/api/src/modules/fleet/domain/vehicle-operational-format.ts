@@ -23,7 +23,6 @@ export function isValidOperationalFormat(format: string): format is VehicleOpera
 
 /** Periodicidades oficiales de recordatorios (confirmado en prompt R5) */
 export const FORMAT_REMINDER_CADENCE_DAYS: Partial<Record<VehicleOperationalFormatType, number>> = {
-  FORMATO_01_FIVI: 2, // Interdiaria
   FORMATO_03_FITVM: 30, // Mensual
 };
 

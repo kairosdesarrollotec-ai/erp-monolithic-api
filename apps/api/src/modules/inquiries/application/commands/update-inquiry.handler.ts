@@ -122,6 +122,7 @@ export class UpdateInquiryHandler {
       partySize: command.snapshot?.partySize,
       isDirtRoad: command.snapshot?.isDirtRoad,
       touristUse: command.snapshot?.touristUse,
+      requestedTransmission: command.snapshot?.requestedTransmission,
       contactName: command.contactName,
       contactPhone: command.contactPhone,
       inquiryDetails: command.inquiryDetails,

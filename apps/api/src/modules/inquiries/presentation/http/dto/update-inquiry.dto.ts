@@ -11,6 +11,7 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
+import type { VehicleTransmission } from '../../../../fleet/domain/vehicle';
 import { INQUIRY_CHANNELS, InquiryChannel } from '../../../domain/inquiry-channel';
 
 const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -63,6 +64,11 @@ export class UpdateInquiryDto {
   @IsOptional()
   @IsBoolean()
   isDirtRoad?: boolean;
+
+  /** Transmision que pide el cliente (MANUAL | AUTOMATIC); null explícito = indistinto; ausente conserva el valor actual. */
+  @IsOptional()
+  @IsIn(['MANUAL', 'AUTOMATIC'], { message: 'requestedTransmission debe ser MANUAL o AUTOMATIC.' })
+  requestedTransmission?: VehicleTransmission | null;
 
   /** Opcional: enviar null explícito borra el valor; ausente (undefined) conserva el valor actual. */
   @IsOptional()

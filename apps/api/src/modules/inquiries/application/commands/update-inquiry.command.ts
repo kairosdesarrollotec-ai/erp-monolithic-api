@@ -1,4 +1,5 @@
 import { InquiryChannel } from '../../domain/inquiry-channel';
+import type { VehicleTransmission } from '../../../fleet/domain/vehicle';
 
 export interface UpdateInquirySnapshot {
   destination?: string;
@@ -8,6 +9,8 @@ export interface UpdateInquirySnapshot {
   partySize?: number | null;
   isDirtRoad?: boolean;
   touristUse?: boolean;
+  /** 18-dic-2026: undefined = no cambia; null = indistinto. */
+  requestedTransmission?: VehicleTransmission | null;
 }
 
 export class UpdateInquiryCommand {

@@ -26,6 +26,14 @@ import { GetVehicleOperationalRecordDocumentHandler } from './application/querie
 import { ListVehicleOperationalRemindersHandler } from './application/queries/list-vehicle-operational-reminders.handler';
 import { VehicleFormatReminderScheduler } from './application/services/vehicle-format-reminder.scheduler';
 import { VehicleOperationalAvailabilityService } from './application/services/vehicle-operational-availability.service';
+import { FiviAlertService } from './application/services/fivi-alert.service';
+import { VehicleObservationRioService } from './application/services/vehicle-observation-rio.service';
+import { RequestVehicleDocumentUploadSessionHandler } from './application/commands/request-vehicle-document-upload-session.handler';
+import { UpsertVehicleDocumentHandler } from './application/commands/upsert-vehicle-document.handler';
+import { ListVehicleDocumentsHandler } from './application/queries/list-vehicle-documents.handler';
+import { VehicleDocumentStatusService } from './application/services/vehicle-document-status.service';
+import { VehicleDocumentExpiryAlertService } from './application/services/vehicle-document-expiry-alert.service';
+import { FiviAlertScheduler } from './infrastructure/scheduling/fivi-alert.scheduler';
 
 @Module({
   imports: [UsersModule, AuthorizationModule, AuditModule, OutboxModule, ParametersModule],
@@ -47,9 +55,17 @@ import { VehicleOperationalAvailabilityService } from './application/services/ve
     ListVehicleOperationalRemindersHandler,
     VehicleFormatReminderScheduler,
     VehicleOperationalAvailabilityService,
+    VehicleObservationRioService,
+    FiviAlertService,
+    FiviAlertScheduler,
+    RequestVehicleDocumentUploadSessionHandler,
+    UpsertVehicleDocumentHandler,
+    ListVehicleDocumentsHandler,
+    VehicleDocumentStatusService,
+    VehicleDocumentExpiryAlertService,
     { provide: FleetVehicleRepositoryPort, useClass: PrismaFleetVehicleRepository },
     { provide: VehiclePhotoStoragePort, useClass: GcsVehiclePhotoService },
   ],
-  exports: [FleetVehicleRepositoryPort, VehiclePhotoStoragePort, VehicleFormatReminderScheduler, VehicleOperationalAvailabilityService],
+  exports: [FleetVehicleRepositoryPort, VehiclePhotoStoragePort, VehicleFormatReminderScheduler, VehicleOperationalAvailabilityService, VehicleObservationRioService, VehicleDocumentStatusService],
 })
 export class FleetModule {}

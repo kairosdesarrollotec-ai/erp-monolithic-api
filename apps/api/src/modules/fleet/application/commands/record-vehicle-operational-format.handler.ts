@@ -23,6 +23,8 @@ import {
   ReturnOdometerBelowDeliveryError,
 } from '../../domain/fleet-errors';
 import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
+import { computeNextFiviDueDate } from '../../domain/fivi-schedule';
+import { VehicleObservationRioService } from '../services/vehicle-observation-rio.service';
 import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
 import { RecordVehicleOperationalFormatCommand } from './record-vehicle-operational-format.command';
 
@@ -105,6 +107,16 @@ const FIV_ITEM_ZONE_MAP: Record<string, string> = {
 };
 
 export const MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH = 5;
+const FIVI_REPORTED_FAULTS_ZONE = 'FALLAS_REPORTADAS';
+const TECHNICAL_GRID_ZONE = 'INSPECCION_TECNICA';
+/** Formatos donde una observación escrita genera RIO (ítem 69) y la zona con que se registra. */
+const OBSERVATION_RIO_ZONE_BY_FORMAT: Record<string, string> = {
+  FORMATO_06_RNC: 'COMBUSTIBLE_KILOMETRAJE',
+  FORMATO_07_RLV: 'LIMPIEZA',
+  FORMATO_09_MANTENIMIENTO: 'MANTENIMIENTO',
+  FORMATO_03_FITVM: TECHNICAL_GRID_ZONE,
+  FORMATO_04_FIVUN: TECHNICAL_GRID_ZONE,
+};
 
 const METADATA_DATA_KEYS = new Set([
   'zoneObservations',
@@ -120,12 +132,61 @@ interface NormalizedBadItem {
   observation: string;
 }
 
+/**
+ * Ítem 69 (RIO automático desde todos los formatos): FITVM y FIVUN guardan la grilla técnica en `data.inspeccionItems`
+ * (B / M / NA). Si algún ítem queda en M, se exige la observación general (mínimo 5 caracteres) y se crea un único
+ * registro del RIO con los ítems afectados.
+ */
+function validateTechnicalGridFindings(rawData: Record<string, unknown>): {
+  findings: BadConditionFinding[];
+  normalizedData: Record<string, unknown>;
+} {
+  const grid = rawData.inspeccionItems;
+  if (!grid || typeof grid !== 'object' || Array.isArray(grid)) {
+    return { findings: [], normalizedData: rawData };
+  }
+  const badKeys = Object.entries(grid as Record<string, unknown>)
+    .filter(([, value]) => {
+      if (value === 'M') return true;
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const obj = value as Record<string, unknown>;
+        return obj.status === 'M' || obj.value === 'M';
+      }
+      return false;
+    })
+    .map(([key]) => key);
+  if (badKeys.length === 0) {
+    return { findings: [], normalizedData: rawData };
+  }
+  const observation = typeof rawData.observaciones === 'string' ? rawData.observaciones.trim() : '';
+  if (observation.length < MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+    throw new UnprocessableEntityException({
+      code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED',
+      detail: `Los ítems marcados en mal estado (M) requieren una observación de al menos ${MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH} caracteres: ${badKeys.join(', ')}.`,
+      items: badKeys,
+      retryable: false,
+    });
+  }
+  return {
+    findings: [{ zone: TECHNICAL_GRID_ZONE, itemKey: badKeys.join(', '), observation }],
+    normalizedData: rawData,
+  };
+}
+
+function hasPhotoReference(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 function validateAndNormalizeBadConditionItems(
   formatType: string,
   rawData: Record<string, unknown>,
 ): { findings: BadConditionFinding[]; normalizedData: Record<string, unknown> } {
   const isFiv = formatType === 'FORMATO_02_FIV' || formatType === 'FORMATO_01_FIVI';
   const isFcke = formatType === 'FORMATO_08_FCKE';
+  const isTechnicalGrid = formatType === 'FORMATO_03_FITVM' || formatType === 'FORMATO_04_FIVUN';
+  if (isTechnicalGrid) {
+    return validateTechnicalGridFindings(rawData);
+  }
   if (!isFiv && !isFcke) {
     return { findings: [], normalizedData: rawData };
   }
@@ -198,6 +259,40 @@ function validateAndNormalizeBadConditionItems(
   }
 
   const findings: BadConditionFinding[] = [];
+  if (formatType === 'FORMATO_01_FIVI') {
+    // Ítem 45 (17-dic): en el FIVI son obligatorias solo la foto del odómetro y la del combustible.
+    const hasOdometerPhoto = hasPhotoReference(rawData.odometerPhotoUrl ?? rawData.fotoOdometroUrl);
+    const hasFuelPhoto = hasPhotoReference(rawData.fuelPhotoUrl ?? rawData.fuelLevelPhotoUrl);
+    if (!hasOdometerPhoto || !hasFuelPhoto) {
+      const missingZones: Array<'FUEL_LEVEL' | 'ODOMETER'> = [];
+      if (!hasFuelPhoto) missingZones.push('FUEL_LEVEL');
+      if (!hasOdometerPhoto) missingZones.push('ODOMETER');
+      throw new BadRequestException({
+        code: 'FIVI_PHOTOS_REQUIRED',
+        detail:
+          missingZones.length === 2
+            ? 'El FIVI requiere las fotos obligatorias del odómetro y del nivel de combustible.'
+            : missingZones[0] === 'FUEL_LEVEL'
+              ? 'El FIVI requiere la foto obligatoria del nivel de combustible.'
+              : 'El FIVI requiere la foto obligatoria del odómetro.',
+        missingZones,
+        retryable: false,
+      });
+    }
+    // Ítem 70: «Fallas o detalles a reportar» del FIVI va directo a la descripción de la observación del RIO.
+    const reported = typeof rawData.fallasReportar === 'string' ? rawData.fallasReportar.trim() : '';
+    if (reported.length > 0 && reported.length < MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+      throw new UnprocessableEntityException({
+        code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED',
+        detail: `La falla o detalle a reportar requiere al menos ${MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH} caracteres.`,
+        items: ['fallasReportar'],
+        retryable: false,
+      });
+    }
+    if (reported.length >= MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+      findings.push({ zone: FIVI_REPORTED_FAULTS_ZONE, itemKey: 'fallasReportar', observation: reported });
+    }
+  }
   if (isFiv) {
     const groupedByZone = new Map<string, { items: string[]; obsSet: Set<string> }>();
     for (const item of badItems) {
@@ -235,6 +330,7 @@ function validateAndNormalizeBadConditionItems(
 export class RecordVehicleOperationalFormatHandler {
   private readonly logger = new Logger(RecordVehicleOperationalFormatHandler.name);
   private readonly retryDelaysMs: readonly number[];
+  private readonly observationRio = new VehicleObservationRioService();
 
   constructor(
     private readonly access: FleetAccessService,
@@ -552,6 +648,26 @@ export class RecordVehicleOperationalFormatHandler {
               }
             }
 
+            // Ítem 69: en RNC, RLV, mantenimiento, FITVM y FIVUN, una observación escrita (solo se llena si hubo un
+            // incidente; vacía = todo bien) genera su RIO. Si ya se creó por ítems en M no se duplica.
+            const observationZone = OBSERVATION_RIO_ZONE_BY_FORMAT[command.formatType];
+            if (observationZone && badConditionFindings.length === 0 && finalObservations) {
+              await this.observationRio.register(tx, {
+                organizationId: scope.organizationId,
+                operatingCompanyId: scope.operatingCompanyId,
+                branchId: scope.branchId,
+                vehicleId: command.vehicleId,
+                observation: finalObservations,
+                sourceFormatType: command.formatType,
+                sourceRecordId: record.id,
+                sourceZone: observationZone,
+                processType: command.processType ?? null,
+                processId: command.processId ?? null,
+                performedBy: command.performedBy,
+                performedAt,
+              });
+            }
+
             // Llenar el formato cierra recordatorios pendientes o vencidos (R5)
             await tx.vehicleFormatReminder.updateMany({
               where: {
@@ -566,11 +682,12 @@ export class RecordVehicleOperationalFormatHandler {
               },
             });
 
-            // Al registrar Formato 01 (FIVI, 2 días) o 03 (FITVM, 30 días), crea el siguiente en la misma transacción
-            // con vencimiento al final del día de vencimiento en hora de Lima (23:59:59.999)
+            // Al registrar Formato 01 (FIVI: lunes, miércoles y viernes hasta las 16:00 Lima) o 03 (FITVM, 30 días),
+            // crea el siguiente en la misma transacción. FITVM vence al final del día (23:59:59.999 Lima).
             const cadenceDays = FORMAT_REMINDER_CADENCE_DAYS[command.formatType as VehicleOperationalFormatType];
-            if (cadenceDays) {
-              const nextDueDate = computeReminderDueDateLima(performedAt, cadenceDays);
+            const isFivi = command.formatType === 'FORMATO_01_FIVI';
+            if (isFivi || cadenceDays) {
+              const nextDueDate = isFivi ? computeNextFiviDueDate(performedAt) : computeReminderDueDateLima(performedAt, cadenceDays as number);
               await tx.vehicleFormatReminder.create({
                 data: {
                   organizationId: scope.organizationId,

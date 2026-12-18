@@ -1,4 +1,4 @@
-import { VehicleStatus } from '../../domain/vehicle';
+import { VehicleStatus, VehicleTransmission } from '../../domain/vehicle';
 
 export class ListVehiclesQuery {
   constructor(
@@ -13,5 +13,7 @@ export class ListVehiclesQuery {
     /** Ventana opcional [availableFrom, availableTo): ISO date o date-time. Ambos o ninguno. */
     public readonly availableFrom?: string,
     public readonly availableTo?: string,
+    /** 18-dic-2026: filtra por transmision; los vehiculos sin transmision no aparecen. */
+    public readonly transmission?: VehicleTransmission,
   ) {}
 }

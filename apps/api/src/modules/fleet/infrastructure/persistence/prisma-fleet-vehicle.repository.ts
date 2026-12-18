@@ -7,7 +7,7 @@ import {
   ListVehiclesFilters,
   UpdateVehicleInput,
 } from '../../application/ports/fleet-vehicle-repository.port';
-import { FleetVehicle, VehicleStatus } from '../../domain/vehicle';
+import { FleetVehicle, VehicleStatus, VehicleTransmission } from '../../domain/vehicle';
 import { findVehicleConflicts } from '../../../../common/persistence/vehicle-overlap';
 
 function toDomain(row: {
@@ -39,6 +39,7 @@ function toDomain(row: {
   kmPenaltyPerKm?: Prisma.Decimal | null;
   fuelPrice: Prisma.Decimal | null;
   photoUrl: string | null;
+  transmission?: string | null;
   thirdPathEligible: boolean;
   fuelMaxLines?: number | null;
   fuelLevelLinesCapacity?: number | null;
@@ -76,6 +77,7 @@ function toDomain(row: {
     kmPenaltyPerKm: row.kmPenaltyPerKm != null ? Number(row.kmPenaltyPerKm) : null,
     fuelPrice: row.fuelPrice !== null ? Number(row.fuelPrice) : null,
     photoUrl: row.photoUrl,
+    transmission: (row.transmission as VehicleTransmission | null | undefined) ?? null,
     thirdPathEligible: row.thirdPathEligible,
     suitableForTrocha: (row as any).suitableForTrocha ?? false,
     rateNormal: (row as any).rateNormal !== null && (row as any).rateNormal !== undefined ? Number((row as any).rateNormal) : null,
@@ -131,6 +133,7 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
         fuelPrice:
           input.fuelPrice !== undefined && input.fuelPrice !== null ? new Prisma.Decimal(input.fuelPrice) : undefined,
         photoUrl: input.photoUrl ?? undefined,
+        transmission: input.transmission ?? undefined,
         suitableForTrocha: input.suitableForTrocha ?? false,
         rateNormal: input.rateNormal !== undefined && input.rateNormal !== null ? new Prisma.Decimal(input.rateNormal) : undefined,
         ratePlus: input.ratePlus !== undefined && input.ratePlus !== null ? new Prisma.Decimal(input.ratePlus) : undefined,
@@ -169,8 +172,8 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
     return row ? toDomain(row) : null;
   }
 
-  async findConflicts(vehicleIds: readonly string[], from: Date, to: Date) {
-    const raw = await findVehicleConflicts(this.prisma, vehicleIds, from, to);
+  async findConflicts(vehicleIds: readonly string[], from: Date, to: Date, options?: { quoteByDate?: boolean }) {
+    const raw = await findVehicleConflicts(this.prisma, vehicleIds, from, to, { quoteByDate: options?.quoteByDate });
     const mapped = new Map<string, { vehicleId: string; from: Date; to: Date; source: 'COMMITMENT' | 'RESERVATION' }>();
     for (const [vehicleId, conflict] of raw.entries()) {
       mapped.set(vehicleId, {
@@ -197,6 +200,10 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
 
     if (filters.status) {
       where.status = filters.status;
+    }
+
+    if (filters.transmission) {
+      where.transmission = filters.transmission;
     }
 
     if (filters.search) {
@@ -286,6 +293,7 @@ export class PrismaFleetVehicleRepository extends FleetVehicleRepositoryPort {
             ? new Prisma.Decimal(input.fuelPrice)
             : undefined,
         photoUrl: input.photoUrl ?? undefined,
+        transmission: input.transmission ?? undefined,
         thirdPathEligible: input.thirdPathEligible,
         suitableForTrocha: input.suitableForTrocha !== undefined ? input.suitableForTrocha : undefined,
         rateNormal:

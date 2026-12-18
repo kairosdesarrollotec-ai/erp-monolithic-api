@@ -1,3 +1,4 @@
+import { VehicleObservationRioService } from '../../../fleet/application/services/vehicle-observation-rio.service';
 import { Injectable, Optional } from '@nestjs/common';
 import { TransactionManagerPort } from '../../../../common/application/ports/transaction-manager.port';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
@@ -39,6 +40,7 @@ export class CompleteInspectionHandler {
      */
     @Optional() private readonly syncGate?: SyncClosureGatePort,
     @Optional() private readonly dashboardAlerts?: ReturnDashboardAlertPort,
+    @Optional() private readonly observationRio?: VehicleObservationRioService,
   ) {}
 
   async execute(command: CompleteInspectionCommand): Promise<ReturnRecord> {
@@ -109,6 +111,22 @@ export class CompleteInspectionHandler {
         },
         tx,
       );
+
+      // Ítem 69: solo se llena si hubo un incidente u observación; si la hay, genera su RIO.
+      await this.observationRio?.register(tx, {
+        organizationId: updated.organizationId,
+        operatingCompanyId: updated.operatingCompanyId,
+        branchId: updated.branchId,
+        vehicleId: updated.vehicleId,
+        observation: [command.notes?.trim(), command.hasDamages ? command.damagesDescription?.trim() : undefined].filter(Boolean).join(' | '),
+        sourceFormatType: 'DEVOLUCION_INSPECCION',
+        sourceRecordId: updated.id,
+        sourceZone: 'INSPECCION',
+        processType: 'RETURN',
+        processId: updated.id,
+        performedBy: command.firebaseUid,
+        performedAt: now,
+      });
 
       await this.auditRepository.recordRentalEvent(
         {

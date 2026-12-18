@@ -57,6 +57,35 @@ export class GcsVehiclePhotoService implements VehiclePhotoStoragePort {
     return { uploadUrl, objectUrl };
   }
 
+  async generateSignedDocumentUploadUrl(params: {
+    companyId: string;
+    vehicleId: string;
+    documentType: string;
+    contentType: string;
+    extension: string;
+  }): Promise<{ uploadUrl: string; objectUrl: string }> {
+    if (!this.storage || !this.bucketName) {
+      throw new ServiceUnavailableException(
+        'GCS_BUCKET_NAME (o GCS_CLIENT_EMAIL / GCS_PRIVATE_KEY) no están configurados. Revisa las variables de entorno.',
+      );
+    }
+
+    const objectKey = `vehicle-documents/${params.companyId}/${params.vehicleId}/${params.documentType.toLowerCase()}-${crypto.randomUUID()}.${params.extension}`;
+
+    const [uploadUrl] = await this.storage
+      .bucket(this.bucketName)
+      .file(objectKey)
+      .getSignedUrl({
+        version: 'v4',
+        action: 'write',
+        expires: Date.now() + 15 * 60 * 1000,
+        contentType: params.contentType,
+      });
+
+    const objectUrl = `https://storage.googleapis.com/${this.bucketName}/${objectKey}`;
+    return { uploadUrl, objectUrl };
+  }
+
   async generateSignedReadUrl(objectUrl: string): Promise<string> {
     if (!this.storage || !this.bucketName) {
       return objectUrl;

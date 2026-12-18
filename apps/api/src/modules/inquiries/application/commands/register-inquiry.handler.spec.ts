@@ -209,4 +209,16 @@ describe('RegisterInquiryHandler', () => {
       expect(matrixAuth.assertAllowed).toHaveBeenCalledWith(ORG, 'role-FRONT_OFFICE', 'INQUIRY', 'REGISTER', expect.anything());
     });
   });
+
+  it('18-dic-2026: guarda la transmisión pedida y, si no viene, la deja en null (indistinto)', async () => {
+    const withTransmission = buildInquiryRepository();
+    await new RegisterInquiryHandler(withTransmission, buildWorkContext(), buildMatrixAuth()).execute(
+      new RegisterInquiryCommand('uid-1', COMPANY, BRANCH, 'WHATSAPP', true, { ...SNAPSHOT, requestedTransmission: 'AUTOMATIC' }, undefined, PROSPECT),
+    );
+    expect(withTransmission.create).toHaveBeenCalledWith(expect.objectContaining({ requestedTransmission: 'AUTOMATIC' }));
+
+    const without = buildInquiryRepository();
+    await new RegisterInquiryHandler(without, buildWorkContext(), buildMatrixAuth()).execute(command());
+    expect(without.create).toHaveBeenCalledWith(expect.objectContaining({ requestedTransmission: null }));
+  });
 });

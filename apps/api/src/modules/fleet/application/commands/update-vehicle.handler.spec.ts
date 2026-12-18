@@ -1,5 +1,5 @@
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { UpdateVehicleHandler } from './update-vehicle.handler';
 import { UpdateVehicleCommand } from './update-vehicle.command';
 import {
@@ -411,6 +411,55 @@ describe('UpdateVehicleHandler', () => {
         from: 'https://storage.googleapis.com/test-bucket/vehicle-photos/foto.jpg',
         to: 'https://storage.googleapis.com/test-bucket/vehicle-photos/foto-nueva.jpg',
       });
+    });
+  });
+
+  describe('18-dic-2026: transmisión del vehículo', () => {
+    const cmd = (transmission?: 'MANUAL' | 'AUTOMATIC') =>
+      new UpdateVehicleCommand(
+        'uid-1', 'veh-1', COMPANY, BRANCH, 'Hyundai', 'Tucson', 2023, 'Negro', 'SUV', 190, 600, 7, 5.2, null as never,
+        undefined, undefined, undefined, undefined, undefined, undefined, 35,
+        undefined, undefined, undefined, undefined, transmission,
+      );
+
+    it('completa la transmisión de un vehículo anterior (null) con el permiso de escritura normal y audita el diff', async () => {
+      const vehicle = buildFleetVehicle({ transmission: null });
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService('CAMPO');
+      const audit = buildAudit();
+      const handler = new UpdateVehicleHandler(repository, access, audit);
+
+      const result = await handler.execute(cmd('AUTOMATIC'));
+
+      expect(repository.update).toHaveBeenCalledWith('veh-1', expect.anything(), expect.objectContaining({ transmission: 'AUTOMATIC' }));
+      expect(result.transmission).toBe('AUTOMATIC');
+      const call = audit.recordFleetEvent.mock.calls[0][0];
+      expect(call.changes).toHaveProperty('transmission', { from: null, to: 'AUTOMATIC' });
+    });
+
+    it('si no se envía transmission no cambia el valor ni aparece en el diff de auditoría', async () => {
+      const vehicle = buildFleetVehicle({ transmission: 'MANUAL' });
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService('CAMPO');
+      const audit = buildAudit();
+      const handler = new UpdateVehicleHandler(repository, access, audit);
+
+      const result = await handler.execute(cmd(undefined));
+
+      expect(result.transmission).toBe('MANUAL');
+      expect(audit.recordFleetEvent.mock.calls[0][0].changes).not.toHaveProperty('transmission');
+    });
+
+    it('rechaza con 400 VEHICLE_TRANSMISSION_INVALID un valor fuera del enum, sin actualizar', async () => {
+      const repository = buildFleetVehicleRepository(buildFleetVehicle());
+      const { access } = buildFleetAccessService('CAMPO');
+      const handler = new UpdateVehicleHandler(repository, access, buildAudit());
+
+      const error = await handler.execute(cmd('CVT' as never)).catch((e) => e);
+
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(error.getResponse()).toEqual(expect.objectContaining({ code: 'VEHICLE_TRANSMISSION_INVALID' }));
+      expect(repository.update).not.toHaveBeenCalled();
     });
   });
 });

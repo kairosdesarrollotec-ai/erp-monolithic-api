@@ -1,3 +1,4 @@
+import { VehicleObservationRioService } from '../../../fleet/application/services/vehicle-observation-rio.service';
 import { ReturnBellNotificationPort } from '../ports/return-bell-notification.port';
 import { Injectable, Optional } from '@nestjs/common';
 import { RentalRepositoryPort } from '../../../rentals/application/ports/rental-repository.port';
@@ -40,6 +41,7 @@ export class ReceiveProvisionalHandler {
     @Optional() private readonly dashboardAlerts?: ReturnDashboardAlertPort,
     @Optional() private readonly bell?: ReturnBellNotificationPort,
     @Optional() private readonly nameResolver?: UserActorNameResolverService,
+    @Optional() private readonly observationRio?: VehicleObservationRioService,
   ) {}
 
   async execute(command: ReceiveProvisionalCommand): Promise<ReturnRecord> {
@@ -134,6 +136,22 @@ export class ReceiveProvisionalHandler {
       } else {
         throw new RentalAlreadyHasActiveReturnError(command.rentalId);
       }
+
+      // Ítem 69: la observación y la nota solo se llenan si hubo un incidente u observación; si las hay, generan su RIO.
+      await this.observationRio?.register(tx, {
+        organizationId: received.organizationId,
+        operatingCompanyId: received.operatingCompanyId,
+        branchId: received.branchId,
+        vehicleId: received.vehicleId,
+        observation: [command.observation?.trim(), command.notes?.trim()].filter(Boolean).join(' | '),
+        sourceFormatType: 'DEVOLUCION_RECEPCION',
+        sourceRecordId: received.id,
+        sourceZone: 'RECEPCION',
+        processType: 'RETURN',
+        processId: received.id,
+        performedBy: command.firebaseUid,
+        performedAt: now,
+      });
 
       if (rental.status === 'ACTIVE') {
         await this.rentals.transitionStatus(

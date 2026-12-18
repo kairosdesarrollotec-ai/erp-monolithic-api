@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
+import { VEHICLE_TURNAROUND_BUFFER_MS } from '../../../../common/persistence/vehicle-overlap';
 import {
   RentalExtensionRecord,
   RequestExtensionInput,
@@ -62,8 +63,8 @@ export class PrismaRentalExtensionPersistence {
         organizationId,
         status: 'ACTIVE',
         NOT: { sourceType: excludeSourceType, sourceId: excludeSourceId },
-        startsAt: { lt: endsAt },
-        endsAt: { gt: startsAt },
+        startsAt: { lt: new Date(endsAt.getTime() + VEHICLE_TURNAROUND_BUFFER_MS) },
+        endsAt: { gt: new Date(startsAt.getTime() - VEHICLE_TURNAROUND_BUFFER_MS) },
       },
     });
     return overlap !== null;
