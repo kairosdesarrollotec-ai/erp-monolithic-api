@@ -60,6 +60,9 @@ export interface VehicleResponse {
   operationalAvailable?: boolean;
   operationalBlockReason?: string | null;
   blockingIncidentId?: string | null;
+  /** 18-dic-2026: vencimiento vigente del FIVI (ISO) o null si nunca se registró; informativo, no bloquea. */
+  fiviDueAt?: string | null;
+  fiviStatus?: 'AL_DIA' | 'VENCE_HOY' | 'VENCIDO' | 'SIN_REGISTRO';
   createdAt: string;
   updatedAt: string;
   /** H-N21 (10-dic-2026): solo incluido cuando el actor tiene AUDIT.VIEW_ACTORS (Gerencia / Admin). */

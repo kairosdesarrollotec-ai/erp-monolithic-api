@@ -226,6 +226,40 @@ describe('VehicleOperationalAvailabilityService', () => {
     expect(result.primaryMessage).toContain('; ');
   });
 
+  describe('getFiviStatusBatch (estado informativo, no bloquea)', () => {
+    it('reloj viernes 07:00 Lima: último FIVI el miércoles -> VENCE_HOY (viernes 16:00 Lima = 21:00Z); sin registros -> SIN_REGISTRO', async () => {
+      const prisma = {
+        vehicleOperationalRecord: {
+          findMany: jest.fn().mockResolvedValue([{ vehicleId: 'veh-1', performedAt: new Date('2026-11-18T10:00:00Z') }]),
+        },
+      };
+      const service = new VehicleOperationalAvailabilityService(prisma as any, clock);
+
+      const map = await service.getFiviStatusBatch(['veh-1', 'veh-2']);
+
+      expect(map.get('veh-1')).toEqual({ fiviDueAt: '2026-11-20T21:00:00.000Z', fiviStatus: 'VENCE_HOY' });
+      expect(map.get('veh-2')).toEqual({ fiviDueAt: null, fiviStatus: 'SIN_REGISTRO' });
+      expect(prisma.vehicleOperationalRecord.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('último FIVI el viernes anterior -> VENCIDO; sin ids no consulta', async () => {
+      const prisma = {
+        vehicleOperationalRecord: {
+          findMany: jest.fn().mockResolvedValue([{ vehicleId: 'veh-1', performedAt: new Date('2026-11-13T15:00:00Z') }]),
+        },
+      };
+      const service = new VehicleOperationalAvailabilityService(prisma as any, clock);
+
+      // 2026-11-13 es viernes -> vencía el lunes 2026-11-16 16:00 Lima (21:00Z); ya pasó.
+      const map = await service.getFiviStatusBatch(['veh-1']);
+      expect(map.get('veh-1')).toEqual({ fiviDueAt: '2026-11-16T21:00:00.000Z', fiviStatus: 'VENCIDO' });
+
+      prisma.vehicleOperationalRecord.findMany.mockClear();
+      expect((await service.getFiviStatusBatch([])).size).toBe(0);
+      expect(prisma.vehicleOperationalRecord.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('checkAvailabilityBatch (Batching / Sin N+1)', () => {
     const createBatchMocks = () => ({
       vehicle: {

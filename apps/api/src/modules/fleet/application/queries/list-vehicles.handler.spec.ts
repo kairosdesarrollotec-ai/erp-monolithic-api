@@ -48,6 +48,44 @@ describe('ListVehiclesHandler', () => {
     expect(result.total).toBe(1);
   });
 
+  describe('estado informativo del FIVI (fiviDueAt / fiviStatus)', () => {
+    it('agrega fiviDueAt y fiviStatus a cada ítem sin afectar operationalAvailable', async () => {
+      const vehicle = buildFleetVehicle({ id: 'veh-fivi' });
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService();
+      const operationalAvailability = {
+        checkAvailabilityBatch: jest.fn().mockResolvedValue(new Map([['veh-fivi', { available: true, blockingReasons: [], warnings: [] }]])),
+        getFiviStatusBatch: jest.fn().mockResolvedValue(new Map([['veh-fivi', { fiviDueAt: '2026-12-21T21:00:00.000Z', fiviStatus: 'VENCE_HOY' }]])),
+      } as any;
+      const handler = new ListVehiclesHandler(repository, access, operationalAvailability);
+
+      const result = await handler.execute(new ListVehiclesQuery('uid-1', COMPANY, BRANCH, undefined, undefined, undefined, 50, 0));
+
+      expect(operationalAvailability.getFiviStatusBatch).toHaveBeenCalledWith(['veh-fivi']);
+      expect(result.items[0].fiviDueAt).toBe('2026-12-21T21:00:00.000Z');
+      expect(result.items[0].fiviStatus).toBe('VENCE_HOY');
+      expect(result.items[0].operationalAvailable).toBe(true);
+    });
+
+    it('vehículo sin FIVI registrado: fiviDueAt null y SIN_REGISTRO; también con ventana de fechas', async () => {
+      const vehicle = buildFleetVehicle({ id: 'veh-nuevo' });
+      const repository = buildFleetVehicleRepository(vehicle);
+      const { access } = buildFleetAccessService();
+      const operationalAvailability = {
+        checkAvailabilityBatch: jest.fn().mockResolvedValue(new Map()),
+        getFiviStatusBatch: jest.fn().mockResolvedValue(new Map([['veh-nuevo', { fiviDueAt: null, fiviStatus: 'SIN_REGISTRO' }]])),
+      } as any;
+      const handler = new ListVehiclesHandler(repository, access, operationalAvailability);
+
+      const result = await handler.execute(
+        new ListVehiclesQuery('uid-1', COMPANY, BRANCH, undefined, undefined, undefined, 50, 0, '2026-10-20', '2026-10-25T00:00:00.000Z'),
+      );
+
+      expect(result.items[0].fiviDueAt).toBeNull();
+      expect(result.items[0].fiviStatus).toBe('SIN_REGISTRO');
+    });
+  });
+
   describe('disponibilidad por fechas (availableFrom / availableTo)', () => {
     const FROM = '2026-10-20';
     const TO = '2026-10-25T00:00:00.000Z';

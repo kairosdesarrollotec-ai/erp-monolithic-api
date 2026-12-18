@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { computeReminderDueDateLima, formatLimaDMY } from '../../../../common/time/lima-time';
-import { computeNextFiviDueDate, fiviBlockingStartsAt } from '../../domain/fivi-schedule';
+import { computeFiviStatus, computeNextFiviDueDate, fiviBlockingStartsAt, FiviStatus } from '../../domain/fivi-schedule';
 
 export interface PendingRioItem {
   id: string;
@@ -170,6 +170,32 @@ export class VehicleOperationalAvailabilityService {
       blockingIncidentId,
       primaryMessage: blockingReasons.length > 0 ? blockingReasons.join('; ') : undefined,
     };
+  }
+
+  /**
+   * Estado informativo del FIVI por vehículo (1 query): vencimiento vigente (siguiente día de FIVI tras el último
+   * registro, 16:00 Lima) y estado AL_DIA / VENCE_HOY / VENCIDO / SIN_REGISTRO. VENCIDO coincide con el bloqueo de
+   * checkAvailability (desde las 16:00 del día de vencimiento).
+   */
+  async getFiviStatusBatch(vehicleIds: string[]): Promise<Map<string, { fiviDueAt: string | null; fiviStatus: FiviStatus }>> {
+    const result = new Map<string, { fiviDueAt: string | null; fiviStatus: FiviStatus }>();
+    const uniqueIds = Array.from(new Set(vehicleIds ?? []));
+    if (uniqueIds.length === 0) return result;
+    const now = this.clock.now();
+    const records = await this.prisma.vehicleOperationalRecord.findMany({
+      where: { vehicleId: { in: uniqueIds }, formatType: 'FORMATO_01_FIVI' },
+      orderBy: { performedAt: 'desc' },
+      select: { vehicleId: true, performedAt: true },
+    });
+    const lastByVehicle = new Map<string, Date>();
+    for (const r of records) {
+      if (!lastByVehicle.has(r.vehicleId)) lastByVehicle.set(r.vehicleId, r.performedAt);
+    }
+    for (const id of uniqueIds) {
+      const { fiviDueAt, fiviStatus } = computeFiviStatus(lastByVehicle.get(id) ?? null, now);
+      result.set(id, { fiviDueAt: fiviDueAt ? fiviDueAt.toISOString() : null, fiviStatus });
+    }
+    return result;
   }
 
   /** API-1 / A6: lista los ítems RIO pendientes de un vehículo para mostrar en el modal de bloqueo de entrega. */
