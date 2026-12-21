@@ -24,6 +24,8 @@ import { GcsReservationDocumentService } from './infrastructure/storage/gcs-rese
 import { RequestReservationDocumentUploadSessionHandler } from './application/commands/request-reservation-document-upload-session.handler';
 import { RecordReservationDocumentHandler } from './application/commands/record-reservation-document.handler';
 import { ListReservationDocumentsHandler } from './application/queries/list-reservation-documents.handler';
+import { GetReservationContractDocumentHandler } from './application/queries/get-reservation-contract-document.handler';
+import { TemplatesModule } from '../templates/templates.module';
 import { UsersModule } from '../users/users.module';
 import { AuditModule } from '../audit/audit.module';
 import { OutboxModule } from '../outbox/outbox.module';
@@ -44,7 +46,7 @@ import { PrismaAirportServiceRepository } from './infrastructure/persistence/pri
  * aplicar la matriz de roles y permisos versionada (ADM-02).
  */
 @Module({
-  imports: [UsersModule, AuditModule, OutboxModule, AuthorizationModule],
+  imports: [UsersModule, AuditModule, OutboxModule, AuthorizationModule, TemplatesModule],
   controllers: [ReservationsController],
   providers: [
     CreateReservationHandler,
@@ -59,6 +61,7 @@ import { PrismaAirportServiceRepository } from './infrastructure/persistence/pri
     ReservationHoldPurgeScheduler,
     SaleAlternativeVehicleGuard,
     GetReservationHandler,
+    GetReservationContractDocumentHandler,
     ListReservationsHandler,
     RequestReservationDocumentUploadSessionHandler,
     RecordReservationDocumentHandler,

@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { EvidenceCaptureMetadata } from '../../../../common/domain/evidence-capture';
 import {
   ReturnStatus,
   CustodyHolder,
@@ -54,6 +55,8 @@ export interface ReturnEvidenceRecord {
   durationSeconds?: number | null;
   uploadedBy: string;
   uploadedAt: Date;
+  /** Metadatos de captura con cámara (null si no hay). */
+  capture?: EvidenceCaptureMetadata | null;
 }
 
 /** DEV-01 / BR-DEV-004: recordatorio previo 3 h antes de la hora pactada (envío manual-asistido). */
@@ -348,6 +351,7 @@ export interface AddEvidenceInput {
   objectUrl: string;
   durationSeconds?: number | null;
   uploadedBy: string;
+  capture?: EvidenceCaptureMetadata | null;
 }
 
 export interface ReturnEvidenceCounts {

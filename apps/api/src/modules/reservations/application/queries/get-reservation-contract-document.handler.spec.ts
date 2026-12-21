@@ -1,0 +1,80 @@
+import { NotFoundException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { PDFDocument } from 'pdf-lib';
+import { GetReservationContractDocumentHandler } from './get-reservation-contract-document.handler';
+import { GetReservationQuery } from './get-reservation.query';
+
+async function blankPdf(withField: boolean): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595, 842]);
+  if (withField) {
+    const field = doc.getForm().createTextField('cliente');
+    field.addToPage(page, { x: 50, y: 700, width: 300, height: 20 });
+  }
+  return Buffer.from(await doc.save());
+}
+
+function build(opts: { reservation?: unknown; template?: unknown; pdf?: Buffer } = {}) {
+  const prisma = {
+    reservation: {
+      findFirst: jest.fn().mockResolvedValue(
+        'reservation' in opts
+          ? opts.reservation
+          : {
+              id: 'aaaaaaaa-1111-2222-3333-444444444444',
+              requiredPaymentAmount: 300,
+              currency: 'PEN',
+              startAt: new Date('2026-12-24T15:00:00Z'),
+              endAt: new Date('2026-12-26T15:00:00Z'),
+              customer: { fullName: 'CLIENTE PRUEBA_RUSSBEL', documentNumber: '99000001', address: 'Av. Prueba 1', phone: '999' },
+              vehicle: { plate: 'PRB-001', brand: 'Toyota', model: 'Yaris' },
+              branch: { name: 'Sede Ayacucho' },
+            },
+      ),
+    },
+  };
+  const workContext = { authorize: jest.fn().mockResolvedValue({ organizationId: 'org-1', roleId: 'r', companyId: 'c1', branchId: 'b1' }) };
+  const matrixAuth = { assertAllowed: jest.fn().mockResolvedValue(undefined) };
+  const templates = {
+    findActive: jest
+      .fn()
+      .mockResolvedValue('template' in opts ? opts.template : { id: 't1', documentUrl: 'https://storage.googleapis.com/b/t.pdf', documentFormat: 'PDF' }),
+  };
+  const storage = { downloadObject: jest.fn().mockResolvedValue(opts.pdf) };
+  const handler = new GetReservationContractDocumentHandler(prisma as any, workContext as any, matrixAuth as any, templates as any, storage as any);
+  return { handler, prisma, matrixAuth, templates };
+}
+
+const query = new GetReservationQuery('aaaaaaaa-1111-2222-3333-444444444444', 'uid', 'c1', 'b1');
+
+describe('GetReservationContractDocumentHandler', () => {
+  it('genera el PDF con los datos de la reserva y exige RESERVATION.READ_DETAIL', async () => {
+    const { handler, matrixAuth, templates } = build({ pdf: await blankPdf(false) });
+    const result = await handler.execute(query);
+    expect(result.buffer.subarray(0, 4).toString()).toBe('%PDF');
+    expect(result.pageCount).toBe(1);
+    expect(result.filename).toBe('contrato-reserva-RES-AAAAAAAA.pdf');
+    expect(matrixAuth.assertAllowed).toHaveBeenCalledWith('org-1', 'r', 'RESERVATION', 'READ_DETAIL', { companyId: 'c1', branchId: 'b1' });
+    expect(templates.findActive).toHaveBeenCalledWith('c1', 'RESERVATION_CONTRACT', 'org-1');
+  });
+
+  it('rellena los campos AcroForm de la plantilla cuando existen', async () => {
+    const { handler } = build({ pdf: await blankPdf(true) });
+    const result = await handler.execute(query);
+    expect(result.acroFormFieldsFilled).toEqual(['cliente']);
+  });
+
+  it('404 si la reserva no existe en el alcance de la sede', async () => {
+    const { handler } = build({ reservation: null });
+    await expect(handler.execute(query)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('404 NO_ACTIVE_RESERVATION_CONTRACT_TEMPLATE si no hay plantilla activa', async () => {
+    const { handler } = build({ template: null });
+    await expect(handler.execute(query)).rejects.toMatchObject({ response: { code: 'NO_ACTIVE_RESERVATION_CONTRACT_TEMPLATE' } });
+  });
+
+  it('415 si la plantilla es DOCX', async () => {
+    const { handler } = build({ template: { id: 't1', documentUrl: 'https://x/t.docx', documentFormat: 'DOCX' } });
+    await expect(handler.execute(query)).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
+  });
+});

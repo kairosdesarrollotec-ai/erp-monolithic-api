@@ -684,6 +684,30 @@ paths:
         '403': { description: 'ROLE_NOT_ALLOWED - exige permiso AUDIT.VIEW_ACTORS' }
         '404': { description: 'RESERVATION_NOT_FOUND' }
 
+  /reservations/{id}/contract/document:
+    get:
+      operationId: getReservationContractDocument
+      summary: PDF imprimible del contrato de reserva con los datos de la reserva ya llenos
+      description: >
+        Reunión 21-dic-2026. Toma la plantilla activa RESERVATION_CONTRACT (PDF) de la empresa, rellena los campos AcroForm
+        (cliente, documento, vehículo, placa, fechas, sede, monto) y estampa siempre un bloque «Datos de la reserva» en la
+        primera página. Solo lectura: no consume correlativos ni cambia el estado. Exige RESERVATION.READ_DETAIL.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: companyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: PDF del contrato de reserva
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '403': { description: 'ROLE_NOT_ALLOWED - exige permiso RESERVATION.READ_DETAIL' }
+        '404': { description: 'RESERVATION_NOT_FOUND o NO_ACTIVE_RESERVATION_CONTRACT_TEMPLATE' }
+        '415': { description: 'CONTRACT_TEMPLATE_FORMAT_UNSUPPORTED (plantilla DOCX)' }
+        '502': { description: 'CONTRACT_TEMPLATE_STORAGE_ERROR (retryable)' }
+
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: 'Firebase ID token' }

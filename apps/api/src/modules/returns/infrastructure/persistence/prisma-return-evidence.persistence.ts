@@ -13,6 +13,7 @@ import {
   ReturnVideoLimitReachedError,
 } from '../../domain/return-errors';
 import { toReturnEvidenceRecord } from './return-persistence.mapper';
+import { captureToColumns } from '../../../../common/domain/evidence-capture';
 
 function evidenceScopeWhere(returnId: string, scope: ReturnScope): Prisma.ReturnEvidenceWhereInput {
   return {
@@ -39,6 +40,7 @@ export class PrismaReturnEvidencePersistence {
         objectUrl: input.objectUrl,
         durationSeconds: input.durationSeconds ?? null,
         uploadedBy: input.uploadedBy,
+        ...captureToColumns(input.capture),
       },
     });
     return toReturnEvidenceRecord(row);

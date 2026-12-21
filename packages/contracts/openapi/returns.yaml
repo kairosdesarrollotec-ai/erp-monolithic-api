@@ -1756,6 +1756,18 @@ components:
         objectUrl: { type: string, format: uri }
         expiresAt: { type: string, format: date-time }
 
+    EvidenceCapture:
+      type: object
+      description: >
+        Metadatos de captura con la cámara del dispositivo (reunión 21-dic-2026). Todos los campos son opcionales;
+        si se envía latitude debe enviarse longitude y viceversa. capturedAt no puede estar más de 5 minutos en el futuro (400).
+      properties:
+        capturedAt: { type: string, format: date-time, nullable: true }
+        latitude: { type: number, minimum: -90, maximum: 90, nullable: true }
+        longitude: { type: number, minimum: -180, maximum: 180, nullable: true }
+        accuracyMeters: { type: number, minimum: 0, nullable: true }
+        source: { type: string, enum: [CAMERA, GALLERY], nullable: true }
+
     RecordReturnEvidenceRequest:
       type: object
       required: [companyId, branchId, type, zone, objectUrl]
@@ -1774,6 +1786,7 @@ components:
             Duración del video en segundos declarada por el cliente (opcional por compatibilidad transitoria).
             Si type=VIDEO y zone != ALCOHOL_TEST y se envía un valor menor a 300 s (5 minutos, configurable via MIN_CHECKLIST_VIDEO_SECONDS),
             el servidor rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT. Nota: es un valor declarado por el cliente, no inspeccionado del archivo binario en servidor.
+        capture: { $ref: '#/components/schemas/EvidenceCapture' }
 
     ReturnEvidenceResponse:
       type: object
@@ -1795,6 +1808,9 @@ components:
           minimum: 0
           description: Duración declarada del video en segundos (null si no se envió o es foto).
         createdAt: { type: string, format: date-time }
+        capture:
+          allOf: [{ $ref: '#/components/schemas/EvidenceCapture' }]
+          nullable: true
 
     ReturnDamageResponse:
       type: object
