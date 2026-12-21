@@ -194,6 +194,14 @@ export interface QuoteInquiryInput extends InquiryScope {
   validUntil: Date;
 }
 
+export interface StaleInquiryRecord extends InquiryScope {
+  id: string;
+  version: number;
+  channel: InquiryChannel | null;
+  customerId: string | null;
+  createdAt: Date;
+}
+
 export interface CloseInquiryInput extends InquiryScope {
   interaction?: InteractionInput;
   id: string;
@@ -260,6 +268,12 @@ export abstract class InquiryRepositoryPort {
   abstract createCustomer(input: CreateCustomerInput): Promise<CustomerRecord>;
 
   abstract quote(input: QuoteInquiryInput, fromStatuses: InquiryStatus[]): Promise<InquiryRecord>;
+
+  /**
+   * Reunión 21-dic-2026: consultas abiertas (REGISTRADA/COTIZADA) registradas antes de `cutoff` que NO tienen reserva ni
+   * alquiler asociados; candidatas al cierre automático. Recorre todas las organizaciones (la usa solo el job del sistema).
+   */
+  abstract findStaleOpenInquiries(cutoff: Date, limit: number): Promise<StaleInquiryRecord[]>;
 
   abstract close(
     input: CloseInquiryInput,
