@@ -34,6 +34,7 @@ import {
 } from '../../../../common/domain/checklist-evidence';
 import { RecordEvidenceCommand } from './record-evidence.command';
 import { isTrustedObjectUrl } from '../../../../common/storage/local-dev-storage';
+import { EvidenceCaptureInvalidError, normalizeEvidenceCapture } from '../../../../common/domain/evidence-capture';
 
 /**
  * ALQ-09 / BR-INS-003 / BR-INS-004 - registra en BD la evidencia que el
@@ -121,6 +122,16 @@ export class RecordEvidenceHandler {
       }
     }
 
+    let capture;
+    try {
+      capture = normalizeEvidenceCapture(command.capture, new Date());
+    } catch (err) {
+      if (err instanceof EvidenceCaptureInvalidError) {
+        throw new BadRequestException({ code: 'INVALID_EVIDENCE_CAPTURE', detail: err.detail, retryable: false });
+      }
+      throw err;
+    }
+
     const maxPhotos = getMaxChecklistPhotos();
     const maxVideos = getMaxChecklistVideos();
     const recordInput = {
@@ -132,6 +143,7 @@ export class RecordEvidenceHandler {
       videoTag: command.videoTag,
       durationSeconds: command.durationSeconds,
       uploadedBy: command.firebaseUid,
+      capture,
     };
 
     // API-1 / A1 + A9: conteo bloqueante + idempotencia con reintento acotado ante contención transitoria de BD.

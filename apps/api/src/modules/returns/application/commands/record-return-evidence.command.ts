@@ -1,4 +1,5 @@
 import { ReturnEvidenceType } from '../../domain/return-status';
+import type { EvidenceCaptureInput } from '../../../../common/domain/evidence-capture';
 
 export class RecordReturnEvidenceCommand {
   constructor(
@@ -10,5 +11,6 @@ export class RecordReturnEvidenceCommand {
     public readonly zone: string,
     public readonly objectUrl: string,
     public readonly durationSeconds?: number,
+    public readonly capture?: EvidenceCaptureInput,
   ) {}
 }

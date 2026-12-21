@@ -31,6 +31,7 @@ import { EvidenceUploadSessionResponse } from './dto/evidence-upload-session.res
 import { RecordEvidenceDto } from './dto/record-evidence.dto';
 import { RentalEvidenceResponse } from './dto/rental-evidence.response';
 import { evidenceZoneLabel } from '../../../../common/domain/checklist-evidence';
+import { captureToResponse } from '../../../../common/domain/evidence-capture';
 
 @Controller('rentals')
 @UseGuards(FirebaseAuthGuard)
@@ -83,6 +84,7 @@ export class RentalsEvidenceController {
         dto.objectUrl,
         dto.videoTag,
         dto.durationSeconds,
+        dto.capture,
       ),
     );
     return {
@@ -96,6 +98,7 @@ export class RentalsEvidenceController {
       durationSeconds: record.durationSeconds ?? null,
       uploadedBy: record.uploadedBy,
       uploadedAt: record.uploadedAt.toISOString(),
+      capture: captureToResponse(record.capture),
     };
   }
 
@@ -120,6 +123,7 @@ export class RentalsEvidenceController {
       durationSeconds: record.durationSeconds ?? null,
       uploadedBy: record.uploadedBy,
       uploadedAt: record.uploadedAt.toISOString(),
+      capture: captureToResponse(record.capture),
     }));
   }
 

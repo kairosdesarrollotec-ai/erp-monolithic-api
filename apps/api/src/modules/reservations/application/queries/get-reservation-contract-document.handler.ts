@@ -1,0 +1,214 @@
+import { BadGatewayException, Injectable, Logger, NotFoundException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { PDFDocument, PDFTextField, StandardFonts, rgb } from 'pdf-lib';
+import { PrismaService } from '../../../../common/persistence/prisma.service';
+import { formatLimaDMY, formatLimaDateTime } from '../../../../common/time/lima-time';
+import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
+import { MatrixAuthorizationService } from '../../../authorization/matrix-authorization.service';
+import { TemplateRepositoryPort } from '../../../templates/application/ports/template-repository.port';
+import { TemplateStoragePort } from '../../../templates/application/ports/template-storage.port';
+import { GetReservationQuery } from './get-reservation.query';
+
+export interface ReservationContractDocumentResult {
+  buffer: Buffer;
+  filename: string;
+  pageCount: number;
+  acroFormFieldsFilled: string[];
+}
+
+const RESERVATION_CONTRACT_TEMPLATE_TYPE = 'RESERVATION_CONTRACT';
+
+function normalizeAcroFieldName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toLowerCase();
+}
+
+/** pdf-lib StandardFonts (WinAnsi) no admite todos los caracteres; se reemplazan los problemáticos. */
+function pdfSafe(text: string): string {
+  return text.replace(/[\u2212\u2013\u2014]/g, '-').replace(/[^\x20-\x7E\u00A0-\u00FF]/g, '?');
+}
+
+/**
+ * Reunión 21-dic-2026 (urgente): genera el PDF imprimible del CONTRATO DE RESERVA con los datos de la reserva ya llenos
+ * (`GET /reservations/{id}/contract/document`). Mismo patrón que el contrato de alquiler (`GetRentalContractDocumentHandler`):
+ *
+ * - Plantilla activa `RESERVATION_CONTRACT` de la empresa (PDF). Sin plantilla -> 404 `NO_ACTIVE_RESERVATION_CONTRACT_TEMPLATE`.
+ * - Plantilla DOCX -> 415 `CONTRACT_TEMPLATE_FORMAT_UNSUPPORTED`.
+ * - Si el PDF tiene campos AcroForm de texto, los rellena y aplana; además estampa SIEMPRE un bloque «Datos de la reserva»
+ *   al pie de la primera página, para que el documento salga con los datos aunque la plantilla no tenga campos.
+ * - Solo lectura: no consume correlativos ni cambia el estado de la reserva. Permiso `RESERVATION.READ_DETAIL`.
+ */
+@Injectable()
+export class GetReservationContractDocumentHandler {
+  private readonly logger = new Logger(GetReservationContractDocumentHandler.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly workContext: WorkContextAuthorizationService,
+    private readonly matrixAuth: MatrixAuthorizationService,
+    private readonly templates: TemplateRepositoryPort,
+    private readonly templateStorage: TemplateStoragePort,
+  ) {}
+
+  async execute(query: GetReservationQuery): Promise<ReservationContractDocumentResult> {
+    const context = await this.workContext.authorize({
+      firebaseUid: query.firebaseUid,
+      companyId: query.companyId,
+      branchId: query.branchId,
+    });
+    await this.matrixAuth.assertAllowed(context.organizationId, context.roleId, 'RESERVATION', 'READ_DETAIL', {
+      companyId: context.companyId,
+      branchId: context.branchId,
+    });
+
+    const reservation = await this.prisma.reservation.findFirst({
+      where: {
+        id: query.id,
+        organizationId: context.organizationId,
+        operatingCompanyId: context.companyId,
+        branchId: context.branchId,
+      },
+      include: { customer: true, vehicle: true, branch: true },
+    });
+    if (!reservation) {
+      throw new NotFoundException('Reserva no encontrada.');
+    }
+
+    const template = await this.templates.findActive(context.companyId, RESERVATION_CONTRACT_TEMPLATE_TYPE, context.organizationId);
+    if (!template || !template.documentUrl) {
+      throw new NotFoundException({
+        code: 'NO_ACTIVE_RESERVATION_CONTRACT_TEMPLATE',
+        detail: 'No existe una plantilla activa de contrato de reserva para esta empresa.',
+      });
+    }
+    const format = template.documentFormat?.toUpperCase();
+    if (format === 'DOCX' || /\.docx(\?.*)?$/i.test(template.documentUrl)) {
+      throw new UnsupportedMediaTypeException({
+        code: 'CONTRACT_TEMPLATE_FORMAT_UNSUPPORTED',
+        detail: 'La plantilla del contrato de reserva está en DOCX. Sube una plantilla en formato PDF para generar el documento imprimible.',
+      });
+    }
+
+    let templateBytes: Buffer;
+    try {
+      templateBytes = await this.templateStorage.downloadObject(template.documentUrl);
+    } catch (err) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'reservation_contract_template_download_failed',
+          reservationId: reservation.id,
+          templateId: template.id,
+          errorMessage: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      throw new BadGatewayException({
+        code: 'CONTRACT_TEMPLATE_STORAGE_ERROR',
+        detail: 'No se pudo obtener la plantilla del contrato de reserva. Intenta nuevamente en unos segundos.',
+        retryable: true,
+      });
+    }
+
+    let pdfDoc: PDFDocument;
+    try {
+      pdfDoc = await PDFDocument.load(templateBytes, { ignoreEncryption: true });
+    } catch {
+      throw new BadGatewayException({
+        code: 'CONTRACT_TEMPLATE_STORAGE_ERROR',
+        detail: 'La plantilla de contrato de reserva recuperada no es un PDF válido.',
+        retryable: false,
+      });
+    }
+
+    const reservationCode = `RES-${reservation.id.slice(0, 8).toUpperCase()}`;
+    const printDate = formatLimaDateTime(new Date());
+    const amount = `${Number(reservation.requiredPaymentAmount).toFixed(2)} ${reservation.currency}`;
+    const values: Record<string, string> = {
+      reservationcode: reservationCode,
+      codigoreserva: reservationCode,
+      numeroreserva: reservationCode,
+      printdate: printDate,
+      fechaimpresion: printDate,
+      customername: reservation.customer?.fullName ?? '',
+      cliente: reservation.customer?.fullName ?? '',
+      nombrecliente: reservation.customer?.fullName ?? '',
+      customerdocument: reservation.customer?.documentNumber ?? '',
+      dni: reservation.customer?.documentNumber ?? '',
+      documentocliente: reservation.customer?.documentNumber ?? '',
+      customeraddress: reservation.customer?.address ?? '',
+      direccion: reservation.customer?.address ?? '',
+      customerphone: reservation.customer?.phone ?? '',
+      telefono: reservation.customer?.phone ?? '',
+      vehicleplate: reservation.vehicle?.plate ?? '',
+      placa: reservation.vehicle?.plate ?? '',
+      vehiclebrand: reservation.vehicle?.brand ?? '',
+      marca: reservation.vehicle?.brand ?? '',
+      vehiclemodel: reservation.vehicle?.model ?? '',
+      modelo: reservation.vehicle?.model ?? '',
+      branchname: reservation.branch?.name ?? '',
+      sede: reservation.branch?.name ?? '',
+      startat: formatLimaDMY(reservation.startAt),
+      fechainicio: formatLimaDMY(reservation.startAt),
+      endat: formatLimaDMY(reservation.endAt),
+      fechafin: formatLimaDMY(reservation.endAt),
+      reservationamount: amount,
+      montoreserva: amount,
+      monto: amount,
+    };
+
+    const acroFormFieldsFilled: string[] = [];
+    try {
+      const form = pdfDoc.getForm();
+      const fields = form.getFields();
+      for (const field of fields) {
+        const normalized = normalizeAcroFieldName(field.getName());
+        if (normalized in values && field instanceof PDFTextField) {
+          field.setText(pdfSafe(values[normalized]));
+          acroFormFieldsFilled.push(field.getName());
+        }
+      }
+      if (acroFormFieldsFilled.length > 0) {
+        form.flatten();
+      }
+    } catch {
+      // Plantilla sin AcroForm válido: se continúa con el bloque de datos estampado.
+    }
+
+    const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const pages = pdfDoc.getPages();
+    const totalPages = pages.length;
+    const dataLines = [
+      `Cliente: ${values.customername} | Doc.: ${values.customerdocument}`,
+      `Vehiculo: ${values.vehiclebrand} ${values.vehiclemodel} | Placa: ${values.vehicleplate}`,
+      `Periodo: ${values.startat} al ${values.endat} | Sede: ${values.branchname} | Monto de reserva: ${amount}`,
+    ].map(pdfSafe);
+
+    for (let i = 0; i < totalPages; i++) {
+      const page = pages[i];
+      const { width, height } = page.getSize();
+      page.drawText(`Reserva: ${reservationCode}`, { x: 36, y: height - 24, size: 9, font: fontBold, color: rgb(0.15, 0.15, 0.15) });
+      const dateLabel = `Fecha impresion: ${printDate}`;
+      const dateWidth = fontRegular.widthOfTextAtSize(dateLabel, 8);
+      page.drawText(dateLabel, { x: Math.max(36, width - dateWidth - 36), y: height - 24, size: 8, font: fontRegular, color: rgb(0.3, 0.3, 0.3) });
+      if (i === 0) {
+        page.drawText('Datos de la reserva', { x: 36, y: 62, size: 8, font: fontBold, color: rgb(0.2, 0.2, 0.2) });
+        dataLines.forEach((line, idx) => {
+          page.drawText(line, { x: 36, y: 50 - idx * 10, size: 7.5, font: fontRegular, color: rgb(0.2, 0.2, 0.2) });
+        });
+      }
+      const pageLabel = `Pagina ${i + 1} de ${totalPages}`;
+      const labelWidth = fontRegular.widthOfTextAtSize(pageLabel, 8.5);
+      page.drawText(pageLabel, { x: Math.max(36, (width - labelWidth) / 2), y: 14, size: 8.5, font: fontRegular, color: rgb(0.25, 0.25, 0.25) });
+    }
+
+    const bytes = await pdfDoc.save();
+    return {
+      buffer: Buffer.from(bytes),
+      filename: `contrato-reserva-${reservationCode}.pdf`,
+      pageCount: totalPages,
+      acroFormFieldsFilled,
+    };
+  }
+}

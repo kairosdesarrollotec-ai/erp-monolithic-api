@@ -12,9 +12,13 @@ import {
   Post,
   Query,
   Req,
+  Res,
+  StreamableFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { GetReservationContractDocumentHandler } from '../../application/queries/get-reservation-contract-document.handler';
 import {
   AuthenticatedRequest,
   FirebaseAuthGuard,
@@ -101,6 +105,7 @@ export class ReservationsController {
     private readonly changeReservationVehicle: ChangeReservationVehicleHandler,
     private readonly extendReservationHold: ExtendReservationHoldHandler,
     private readonly getReservation: GetReservationHandler,
+    private readonly getReservationContractDocument: GetReservationContractDocumentHandler,
     private readonly listReservations: ListReservationsHandler,
     private readonly requestDocumentUploadSession: RequestReservationDocumentUploadSessionHandler,
     private readonly recordDocument: RecordReservationDocumentHandler,
@@ -218,6 +223,22 @@ export class ReservationsController {
         ? await this.actorNameResolver.resolveActors([record.createdBy], query.companyId)
         : undefined;
     return toReservationResponse(record, { saleResolution, canViewActors, actorsMap });
+  }
+
+  /** Reunión 21-dic-2026: PDF del contrato de reserva con los datos ya llenos (solo lectura, sin correlativo). */
+  @Get(':id/contract/document')
+  async contractDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: GetReservationQueryDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const doc = await this.getReservationContractDocument.execute(
+      new GetReservationQuery(id, req.firebaseUid!, query.companyId, query.branchId),
+    );
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${doc.filename}"`);
+    return new StreamableFile(doc.buffer);
   }
 
   @Get(':id/timeline')

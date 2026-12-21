@@ -1,4 +1,5 @@
 import type { RecordZoneMarksResult } from '../../application/commands/record-zone-marks.handler';
+import { captureToResponse } from '../../../../common/domain/evidence-capture';
 import type { ReturnZoneMarksResponse } from './dto/return.response';
 import {
   resolveActorFields,
@@ -90,6 +91,7 @@ export function toReturnEvidenceResponse(record: ReturnEvidenceRecord): ReturnEv
     objectUrl: record.objectUrl,
     durationSeconds: record.durationSeconds ?? null,
     createdAt: record.uploadedAt.toISOString(),
+    capture: captureToResponse(record.capture),
   };
 }
 

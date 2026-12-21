@@ -117,7 +117,7 @@ describe('ReturnPersistenceMapper', () => {
       uploadedAt: now,
     };
     const { videoTag: _ignored, ...expected } = row;
-    expect(toReturnEvidenceRecord(row)).toEqual(expected);
+    expect(toReturnEvidenceRecord(row)).toEqual({ ...expected, capture: null });
   });
 
   it('toReturnRecord aplana placa/cliente, importes y subentidades', () => {

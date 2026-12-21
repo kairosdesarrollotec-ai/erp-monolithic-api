@@ -19,6 +19,7 @@ import {
   RETURN_EVIDENCE_ALLOWED_STATUSES,
 } from '../../domain/return-evidence-requirements';
 import { getMinChecklistVideoSeconds } from '../../../../common/domain/video-duration';
+import { EvidenceCaptureInvalidError, normalizeEvidenceCapture } from '../../../../common/domain/evidence-capture';
 import {
   getMaxChecklistPhotos,
   getMaxChecklistVideos,
@@ -79,6 +80,16 @@ export class RecordReturnEvidenceHandler {
       }
     }
 
+    let capture;
+    try {
+      capture = normalizeEvidenceCapture(command.capture, new Date());
+    } catch (err) {
+      if (err instanceof EvidenceCaptureInvalidError) {
+        throw new InvalidReturnEvidenceError(err.detail);
+      }
+      throw err;
+    }
+
     const maxPhotos = getMaxChecklistPhotos();
     const maxVideos = getMaxChecklistVideos();
     const input = {
@@ -90,6 +101,7 @@ export class RecordReturnEvidenceHandler {
       objectUrl: command.objectUrl,
       durationSeconds: command.durationSeconds,
       uploadedBy: command.firebaseUid,
+      capture,
     };
 
     // API-1 / A1 + A9: inserción atómica con bloqueo FOR UPDATE y reintento acotado ante contención transitoria de BD.

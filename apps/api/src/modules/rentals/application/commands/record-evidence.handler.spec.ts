@@ -65,8 +65,52 @@ describe('RecordEvidenceHandler', () => {
       zone: 'FRONTAL',
       objectUrl: 'https://storage.googleapis.com/bucket/rental-evidence/rent-1/photo/frontal/uuid.jpg',
       uploadedBy: 'uid-1',
+      capture: null,
     });
     expect(result.id).toBe('ev-1');
+  });
+
+  it('guarda los metadatos de captura de la cámara (fecha, ubicación, origen)', async () => {
+    const evidence = buildEvidencePort();
+    const rentals = buildRentalsPort();
+    const handler = new RecordEvidenceHandler(evidence as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any);
+    const capturedAt = new Date(Date.now() - 60_000);
+
+    await handler.execute(
+      new RecordEvidenceCommand(
+        'rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL',
+        'https://storage.googleapis.com/bucket/rental-evidence/rent-1/photo/frontal/uuid.jpg',
+        undefined, undefined,
+        { capturedAt, latitude: -13.16, longitude: -74.22, accuracyMeters: 12, source: 'CAMERA' },
+      ),
+    );
+
+    expect(evidence.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capture: { capturedAt, latitude: -13.16, longitude: -74.22, accuracyMeters: 12, source: 'CAMERA' },
+      }),
+    );
+  });
+
+  it('rechaza ubicación incompleta o fecha de captura futura', async () => {
+    const evidence = buildEvidencePort();
+    const rentals = buildRentalsPort();
+    const handler = new RecordEvidenceHandler(evidence as any, rentals as any, buildWorkContext() as any, buildMatrixAuth() as any);
+    const url = 'https://storage.googleapis.com/bucket/rental-evidence/rent-1/photo/frontal/uuid.jpg';
+
+    await expect(
+      handler.execute(
+        new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', url, undefined, undefined, { latitude: -13.1 }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      handler.execute(
+        new RecordEvidenceCommand('rent-1', 'uid-1', 'comp-1', 'branch-1', 'PHOTO', 'FRONTAL', url, undefined, undefined, {
+          capturedAt: new Date(Date.now() + 3_600_000),
+        }),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(evidence.record).not.toHaveBeenCalled();
   });
 
   it('rechaza con BadRequestException si objectUrl no es de GCS', async () => {

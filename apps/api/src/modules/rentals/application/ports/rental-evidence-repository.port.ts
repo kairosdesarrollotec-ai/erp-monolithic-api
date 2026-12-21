@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { RentalScope } from './rental-repository.port';
+import type { EvidenceCaptureMetadata } from '../../../../common/domain/evidence-capture';
 
 export type RentalEvidenceKind = 'PHOTO' | 'VIDEO';
 
@@ -13,6 +14,8 @@ export interface RentalEvidenceRecord {
   durationSeconds?: number | null;
   uploadedBy: string;
   uploadedAt: Date;
+  /** Metadatos de captura con cámara (null si no hay). */
+  capture?: EvidenceCaptureMetadata | null;
 }
 
 export interface RecordRentalEvidenceInput {
@@ -24,6 +27,7 @@ export interface RecordRentalEvidenceInput {
   videoTag?: string | null;
   durationSeconds?: number | null;
   uploadedBy: string;
+  capture?: EvidenceCaptureMetadata | null;
 }
 
 export interface RentalEvidenceCounts {
