@@ -276,7 +276,7 @@ describe('Ronda 4 (11-dic-2026) — Pruebas unitarias C1, C2, C4, C5', () => {
       });
       const controller = new FleetController(
         {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
-        {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
+        {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
         undefined,
         { authorize } as any,
         { getCurrent } as any,
