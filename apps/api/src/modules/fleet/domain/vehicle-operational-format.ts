@@ -65,6 +65,17 @@ export const SEVERITY_GRADES = [
 
 export type SeverityGrade = (typeof SEVERITY_GRADES)[number];
 
+/** Gravedades que una persona puede asignar a un RIO pendiente (PENDIENTE_CLASIFICAR es solo el punto de partida). */
+export const CLASSIFIABLE_SEVERITY_GRADES = ['LEVE', 'MODERADA', 'GRAVE'] as const;
+
+/**
+ * Un RIO pendiente bloquea el alquiler y la reserva solo si es GRAVE o si todavía no se clasificó:
+ * una observación leve o moderada se muestra como advertencia pero no impide operar.
+ */
+export function rioBlocksVehicle(severityGrade: string | null | undefined): boolean {
+  return severityGrade !== 'LEVE' && severityGrade !== 'MODERADA';
+}
+
 export function isValidSeverityGrade(val: string): val is SeverityGrade {
   return SEVERITY_GRADES.includes(val as SeverityGrade);
 }

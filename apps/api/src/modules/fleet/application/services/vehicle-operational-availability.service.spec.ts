@@ -12,6 +12,7 @@ describe('VehicleOperationalAvailabilityService', () => {
     },
     vehicleOperationalRecord: {
       findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     vehicleFormatReminder: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -123,11 +124,14 @@ describe('VehicleOperationalAvailabilityService', () => {
       createdAt: new Date('2026-11-19T10:00:00Z'),
       status: 'AVAILABLE',
     });
-    prisma.vehicleOperationalRecord.findFirst.mockResolvedValueOnce({
-      id: 'rio-1',
-      observations: 'Falla en freno de mano',
-      performedAt: new Date('2026-11-18T10:00:00Z'),
-    });
+    prisma.vehicleOperationalRecord.findMany.mockResolvedValueOnce([
+      {
+        id: 'rio-1',
+        observations: 'Falla en freno de mano',
+        performedAt: new Date('2026-11-18T10:00:00Z'),
+        severityGrade: 'GRAVE',
+      },
+    ]);
     prisma.vehicleFormatReminder.findFirst
       .mockResolvedValueOnce({ dueDate: new Date('2026-11-21T04:59:59.999Z') })
       .mockResolvedValueOnce({ dueDate: new Date('2026-12-19T04:59:59.999Z') });
@@ -202,14 +206,14 @@ describe('VehicleOperationalAvailabilityService', () => {
       status: 'AVAILABLE',
     });
     // Formato 05 pendiente
-    prisma.vehicleOperationalRecord.findFirst
-      .mockResolvedValueOnce({
+    prisma.vehicleOperationalRecord.findMany.mockResolvedValueOnce([
+      {
         id: 'rio-1',
         observations: 'Luces quemadas',
         performedAt: new Date('2026-11-18T10:00:00Z'),
-      })
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null);
+        severityGrade: 'PENDIENTE_CLASIFICAR',
+      },
+    ]);
 
     // Open FIVI overdue
     prisma.vehicleFormatReminder.findFirst
@@ -224,6 +228,58 @@ describe('VehicleOperationalAvailabilityService', () => {
     expect(result.primaryMessage).toContain('Formato 05 (RIO) con observación pendiente');
     expect(result.primaryMessage).toContain('Formato 01 (FIVI) vencido desde');
     expect(result.primaryMessage).toContain('; ');
+  });
+
+  describe('gravedad del RIO pendiente', () => {
+    const buildVehicleMocks = () => {
+      const prisma = createMocks();
+      prisma.vehicle.findUnique.mockResolvedValue({
+        id: 'veh-1',
+        createdAt: new Date('2026-11-19T10:00:00Z'),
+        status: 'AVAILABLE',
+      });
+      prisma.vehicleFormatReminder.findFirst
+        .mockResolvedValueOnce({ dueDate: new Date('2026-11-21T04:59:59.999Z') })
+        .mockResolvedValueOnce({ dueDate: new Date('2026-12-19T04:59:59.999Z') });
+      return prisma;
+    };
+
+    it.each(['LEVE', 'MODERADA'])('un RIO %s pendiente no bloquea y queda como advertencia', async (severityGrade) => {
+      const prisma = buildVehicleMocks();
+      prisma.vehicleOperationalRecord.findMany.mockResolvedValueOnce([
+        { id: 'rio-1', observations: 'Rayón', performedAt: new Date('2026-11-18T10:00:00Z'), severityGrade },
+      ]);
+
+      const result = await new VehicleOperationalAvailabilityService(prisma as any, clock).checkAvailability('veh-1');
+
+      expect(result.available).toBe(true);
+      expect(result.blockingReasons).toHaveLength(0);
+      expect(result.warnings.some((w) => w.includes('RIO'))).toBe(true);
+    });
+
+    it('un RIO GRAVE pendiente bloquea aunque haya otros leves', async () => {
+      const prisma = buildVehicleMocks();
+      prisma.vehicleOperationalRecord.findMany.mockResolvedValueOnce([
+        { id: 'rio-1', observations: 'Rayón', performedAt: new Date('2026-11-18T10:00:00Z'), severityGrade: 'LEVE' },
+        { id: 'rio-2', observations: 'Freno', performedAt: new Date('2026-11-18T11:00:00Z'), severityGrade: 'GRAVE' },
+      ]);
+
+      const result = await new VehicleOperationalAvailabilityService(prisma as any, clock).checkAvailability('veh-1');
+
+      expect(result.available).toBe(false);
+      expect(result.blockingReasons).toContain('No disponible: Formato 05 (RIO) con observación pendiente de subsanación');
+    });
+
+    it('un RIO sin clasificar sigue bloqueando hasta que Gerencia lo clasifique', async () => {
+      const prisma = buildVehicleMocks();
+      prisma.vehicleOperationalRecord.findMany.mockResolvedValueOnce([
+        { id: 'rio-1', observations: 'Algo', performedAt: new Date('2026-11-18T10:00:00Z'), severityGrade: null },
+      ]);
+
+      const result = await new VehicleOperationalAvailabilityService(prisma as any, clock).checkAvailability('veh-1');
+
+      expect(result.available).toBe(false);
+    });
   });
 
   describe('getFiviStatusBatch (estado informativo, no bloquea)', () => {
@@ -351,7 +407,6 @@ describe('VehicleOperationalAvailabilityService', () => {
       // Configuración individual para veh-ok
       prismaIndividual.vehicle.findUnique.mockResolvedValueOnce(vehOk);
       prismaIndividual.incident.findMany.mockResolvedValueOnce([]);
-      prismaIndividual.vehicleOperationalRecord.findFirst.mockResolvedValueOnce(null); // RIO
       prismaIndividual.vehicleFormatReminder.findFirst
         .mockResolvedValueOnce({ dueDate: new Date('2026-11-21T04:59:59.999Z') }) // FIVI
         .mockResolvedValueOnce({ dueDate: new Date('2026-12-19T04:59:59.999Z') }); // FITVM
@@ -364,7 +419,6 @@ describe('VehicleOperationalAvailabilityService', () => {
       prismaIndividual.incident.findMany.mockResolvedValueOnce([
         { id: 'inc-1', severity: 'GRAVE', status: 'ABIERTA', description: 'Choque múltiple' },
       ]);
-      prismaIndividual.vehicleOperationalRecord.findFirst.mockResolvedValueOnce(null); // RIO
       prismaIndividual.vehicleFormatReminder.findFirst
         .mockResolvedValueOnce({ dueDate: new Date('2026-11-21T04:59:59.999Z') })
         .mockResolvedValueOnce({ dueDate: new Date('2026-12-19T04:59:59.999Z') });
@@ -374,10 +428,9 @@ describe('VehicleOperationalAvailabilityService', () => {
       // Configuración individual para veh-rio
       prismaIndividual.vehicle.findUnique.mockResolvedValueOnce(vehRio);
       prismaIndividual.incident.findMany.mockResolvedValueOnce([]);
-      prismaIndividual.vehicleOperationalRecord.findFirst
-        .mockResolvedValueOnce({ id: 'rio-1', observations: 'Fuga de aceite' }) // RIO pendiente
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(null);
+      prismaIndividual.vehicleOperationalRecord.findMany.mockResolvedValueOnce([
+        { id: 'rio-1', observations: 'Fuga de aceite', severityGrade: 'GRAVE' }, // RIO pendiente grave
+      ]);
       prismaIndividual.vehicleFormatReminder.findFirst
         .mockResolvedValueOnce({ dueDate: new Date('2026-11-21T04:59:59.999Z') })
         .mockResolvedValueOnce({ dueDate: new Date('2026-12-19T04:59:59.999Z') });
@@ -390,7 +443,7 @@ describe('VehicleOperationalAvailabilityService', () => {
         { id: 'inc-1', severity: 'GRAVE', status: 'ABIERTA', description: 'Choque múltiple', rental: { vehicleId: 'veh-grave' } },
       ]);
       prismaBatch.vehicleOperationalRecord.findMany
-        .mockResolvedValueOnce([{ vehicleId: 'veh-rio', id: 'rio-1', observations: 'Fuga de aceite' }]) // RIO query
+        .mockResolvedValueOnce([{ vehicleId: 'veh-rio', id: 'rio-1', observations: 'Fuga de aceite', severityGrade: 'GRAVE' }]) // RIO query
         .mockResolvedValueOnce([]); // past records query
       prismaBatch.vehicleFormatReminder.findMany.mockResolvedValue([
         { vehicleId: 'veh-ok', formatType: 'FORMATO_01_FIVI', dueDate: new Date('2026-11-21T04:59:59.999Z') },

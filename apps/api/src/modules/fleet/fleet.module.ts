@@ -19,6 +19,7 @@ import { OutboxModule } from '../outbox/outbox.module';
 import { ParametersModule } from '../parameters/parameters.module';
 
 import { RecordVehicleOperationalFormatHandler } from './application/commands/record-vehicle-operational-format.handler';
+import { ClassifyOperationalObservationHandler } from './application/commands/classify-operational-observation.handler';
 import { SubsanateOperationalObservationHandler } from './application/commands/subsanate-operational-observation.handler';
 import { ListVehicleOperationalRecordsHandler } from './application/queries/list-vehicle-operational-records.handler';
 import { ListVehicleRioHandler } from './application/queries/list-vehicle-rio.handler';
@@ -49,6 +50,7 @@ import { FiviAlertScheduler } from './infrastructure/scheduling/fivi-alert.sched
     RequestPhotoUploadSessionHandler,
     RecordVehicleOperationalFormatHandler,
     SubsanateOperationalObservationHandler,
+    ClassifyOperationalObservationHandler,
     ListVehicleOperationalRecordsHandler,
     ListVehicleRioHandler,
     GetVehicleOperationalRecordDocumentHandler,
