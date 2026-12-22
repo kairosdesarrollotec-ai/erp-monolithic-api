@@ -850,6 +850,58 @@ paths:
               schema:
                 $ref: '#/components/schemas/KairosErrorResponse'
 
+  /fleet/operational-records/{id}/commands/classify:
+    post:
+      operationId: classifyOperationalObservation
+      summary: Clasificar la gravedad de una observación pendiente de Formato 05 (RIO)
+      description: >-
+        Solo la gravedad GRAVE (o la observación aún sin clasificar) bloquea el alquiler y la reserva del vehículo;
+        LEVE y MODERADA quedan como advertencia.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: UUID de la ficha operativa (Formato 05 RIO)
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassifyOperationalObservationRequest'
+      responses:
+        '200':
+          description: Gravedad registrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClassifyOperationalObservationResponse'
+        '400':
+          description: Solicitud inválida (gravedad no permitida, ficha que no es RIO o RIO ya subsanado)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
+        '401':
+          description: Token de autenticación ausente o inválido
+        '403':
+          description: Permiso insuficiente (solo Gerencia y Platform Admin)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
+        '404':
+          description: Ficha operativa no encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KairosErrorResponse'
+
   /fleet/operational-reminders:
     get:
       operationId: listVehicleOperationalReminders
@@ -1581,6 +1633,43 @@ components:
           format: uri
           nullable: true
           description: URL firmada del documento adjunto (si el formato incluye archivo adjunto)
+
+    ClassifyOperationalObservationRequest:
+      type: object
+      required:
+        - companyId
+        - branchId
+        - severityGrade
+      properties:
+        companyId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        severityGrade:
+          type: string
+          enum: [LEVE, MODERADA, GRAVE]
+
+    ClassifyOperationalObservationResponse:
+      type: object
+      required:
+        - id
+        - vehicleId
+        - severityGrade
+      properties:
+        id:
+          type: string
+          format: uuid
+        vehicleId:
+          type: string
+          format: uuid
+        observationStatus:
+          type: string
+          nullable: true
+        severityGrade:
+          type: string
+          enum: [LEVE, MODERADA, GRAVE, PENDIENTE_CLASIFICAR]
 
     SubsanateOperationalObservationRequest:
       type: object

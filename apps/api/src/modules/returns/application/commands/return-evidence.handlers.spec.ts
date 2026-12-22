@@ -113,6 +113,7 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
         zone: 'capot',
         objectUrl: goodUrl,
         uploadedBy: 'uid-1',
+        capture: null,
       });
     });
 

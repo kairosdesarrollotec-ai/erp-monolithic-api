@@ -69,7 +69,7 @@ describe('VehicleOperationalAvailabilityService + documentos', () => {
   const prisma = {
     vehicle: { findUnique: jest.fn().mockResolvedValue({ id: 'v1', createdAt: new Date('2026-12-17T10:00:00Z'), status: 'AVAILABLE' }) },
     incident: { findMany: jest.fn().mockResolvedValue([]) },
-    vehicleOperationalRecord: { findFirst: jest.fn().mockResolvedValue(null) },
+    vehicleOperationalRecord: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     vehicleFormatReminder: {
       findFirst: jest
         .fn()

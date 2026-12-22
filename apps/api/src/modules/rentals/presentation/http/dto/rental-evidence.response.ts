@@ -1,3 +1,5 @@
+import type { EvidenceCaptureResponse } from '../../../../../common/domain/evidence-capture';
+
 export class RentalEvidenceResponse {
   id!: string;
   rentalId!: string;
@@ -10,4 +12,6 @@ export class RentalEvidenceResponse {
   durationSeconds?: number | null;
   uploadedBy!: string;
   uploadedAt!: string;
+  /** Metadatos de captura con cámara; null si no hay. */
+  capture!: EvidenceCaptureResponse | null;
 }

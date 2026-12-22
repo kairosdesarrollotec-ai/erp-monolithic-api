@@ -14,6 +14,7 @@ import {
   ListInquiriesFilter,
   QuoteInquiryInput,
   CloseInquiryInput,
+  StaleInquiryRecord,
   ConvertToReservationInput,
   ConvertToRentalInput,
   CustomerRecord,
@@ -489,6 +490,40 @@ export class PrismaInquiryRepository implements InquiryRepositoryPort {
       });
       return toRecord(updated);
     });
+  }
+
+  async findStaleOpenInquiries(cutoff: Date, limit: number): Promise<StaleInquiryRecord[]> {
+    const rows = await this.prisma.inquiry.findMany({
+      where: {
+        status: { in: ['REGISTRADA', 'COTIZADA'] },
+        createdAt: { lt: cutoff },
+        // Una consulta con reserva (aunque sea borrador) o alquiler sigue viva: no se cierra sola.
+        reservations: { none: {} },
+        rentals: { none: {} },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: limit,
+      select: {
+        id: true,
+        organizationId: true,
+        operatingCompanyId: true,
+        branchId: true,
+        version: true,
+        channel: true,
+        customerId: true,
+        createdAt: true,
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      organizationId: row.organizationId,
+      operatingCompanyId: row.operatingCompanyId,
+      branchId: row.branchId,
+      version: row.version,
+      channel: row.channel as StaleInquiryRecord['channel'],
+      customerId: row.customerId,
+      createdAt: row.createdAt,
+    }));
   }
 
   async close(

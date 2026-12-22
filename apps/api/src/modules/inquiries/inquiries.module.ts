@@ -10,6 +10,8 @@ import { QuoteHandler } from './application/commands/quote.handler';
 import { CloseInquiryHandler } from './application/commands/close-inquiry.handler';
 import { ConvertToReservationHandler } from './application/commands/convert-to-reservation.handler';
 import { ConvertToRentalHandler } from './application/commands/convert-to-rental.handler';
+import { AutoCloseStaleInquiriesHandler } from './application/commands/auto-close-stale-inquiries.handler';
+import { InquiryAutoCloseScheduler } from './infrastructure/scheduling/inquiry-auto-close.scheduler';
 import { GetInquiryHandler } from './application/queries/get-inquiry.handler';
 import { ListInquiriesHandler } from './application/queries/list-inquiries.handler';
 import { InquiryRepositoryPort } from './application/ports/inquiry-repository.port';
@@ -59,6 +61,8 @@ import { FleetModule } from '../fleet/fleet.module';
     CompleteQuickInquiryHandler,
     QuoteHandler,
     CloseInquiryHandler,
+    AutoCloseStaleInquiriesHandler,
+    InquiryAutoCloseScheduler,
     ConvertToReservationHandler,
     ConvertToRentalHandler,
     GetInquiryHandler,

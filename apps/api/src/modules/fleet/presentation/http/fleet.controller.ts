@@ -49,6 +49,9 @@ import { GetVehicleOperationalRecordDocumentHandler } from '../../application/qu
 import { ListVehicleOperationalRemindersHandler } from '../../application/queries/list-vehicle-operational-reminders.handler';
 import { ListVehicleRioQueryDto } from './dto/list-vehicle-rio-query.dto';
 import { RecordVehicleOperationalFormatDto } from './dto/record-vehicle-operational-format.dto';
+import { ClassifyOperationalObservationDto } from './dto/classify-operational-observation.dto';
+import { ClassifyOperationalObservationCommand } from '../../application/commands/classify-operational-observation.command';
+import { ClassifyOperationalObservationHandler } from '../../application/commands/classify-operational-observation.handler';
 import { SubsanateOperationalObservationDto } from './dto/subsanate-operational-observation.dto';
 import { resolveOperationalPerformedBy } from './operational-performed-by';
 import { SubsanateOperationalObservationCommand } from '../../application/commands/subsanate-operational-observation.command';
@@ -79,6 +82,7 @@ export class FleetController {
     private readonly getVehicleOperationalRecordDocumentHandler: GetVehicleOperationalRecordDocumentHandler,
     private readonly listVehicleOperationalRemindersHandler: ListVehicleOperationalRemindersHandler,
     private readonly subsanateOperationalObservationHandler: SubsanateOperationalObservationHandler,
+    private readonly classifyOperationalObservationHandler: ClassifyOperationalObservationHandler,
     @Optional() private readonly registeredByAudit?: RegisteredByAuditService,
     @Optional() private readonly fleetAccess?: FleetAccessService,
     @Optional() private readonly reservationDepositPolicy?: ReservationDepositPolicyPort,
@@ -527,6 +531,19 @@ export class FleetController {
         dto.subsanacionAction,
         dto.actorName,
       ),
+    );
+  }
+
+  @Post('operational-records/:id/commands/classify')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(IdempotencyInterceptor)
+  async classifyOperationalObservation(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ClassifyOperationalObservationDto,
+  ) {
+    return this.classifyOperationalObservationHandler.execute(
+      new ClassifyOperationalObservationCommand(req.firebaseUid!, dto.companyId, dto.branchId, id, dto.severityGrade),
     );
   }
 

@@ -87,6 +87,7 @@ export class ReturnEvidenceController {
         dto.zone,
         dto.objectUrl,
         dto.durationSeconds,
+        dto.capture,
       ),
     );
     return toReturnEvidenceResponse(record);

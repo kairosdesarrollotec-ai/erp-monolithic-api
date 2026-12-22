@@ -1,4 +1,5 @@
 import { RentalEvidenceKind } from '../ports/rental-evidence-repository.port';
+import type { EvidenceCaptureInput } from '../../../../common/domain/evidence-capture';
 
 export class RecordEvidenceCommand {
   constructor(
@@ -11,5 +12,6 @@ export class RecordEvidenceCommand {
     public readonly objectUrl: string,
     public readonly videoTag?: string,
     public readonly durationSeconds?: number,
+    public readonly capture?: EvidenceCaptureInput,
   ) {}
 }
