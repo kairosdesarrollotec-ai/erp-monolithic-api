@@ -14,6 +14,11 @@ import {
   EvidenceVideoLimitReachedError,
 } from '../../domain/rental-errors';
 import { RentalScope } from '../../application/ports/rental-repository.port';
+import {
+  captureFromColumns,
+  captureToColumns,
+  EvidenceCaptureColumns,
+} from '../../../../common/domain/evidence-capture';
 
 function toRecord(row: {
   id: string;
@@ -25,7 +30,7 @@ function toRecord(row: {
   durationSeconds?: number | null;
   uploadedBy: string;
   uploadedAt: Date;
-}): RentalEvidenceRecord {
+} & Partial<EvidenceCaptureColumns>): RentalEvidenceRecord {
   return {
     id: row.id,
     rentalId: row.rentalId,
@@ -36,6 +41,7 @@ function toRecord(row: {
     durationSeconds: row.durationSeconds ?? null,
     uploadedBy: row.uploadedBy,
     uploadedAt: row.uploadedAt,
+    capture: captureFromColumns(row),
   };
 }
 
@@ -59,6 +65,7 @@ export class PrismaRentalEvidenceRepository implements RentalEvidenceRepositoryP
         videoTag: input.videoTag ?? null,
         durationSeconds: input.durationSeconds ?? null,
         uploadedBy: input.uploadedBy,
+        ...captureToColumns(input.capture),
       },
     });
     return toRecord(row);

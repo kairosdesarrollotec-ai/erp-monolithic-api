@@ -69,7 +69,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       },
       vehicleFormatReminder: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        create: jest.fn().mockResolvedValue({ id: 'rem-next' }),
+        upsert: jest.fn().mockResolvedValue({ id: 'rem-next' }),
       },
     };
 
@@ -582,7 +582,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
           }),
           findFirst: jest.fn().mockResolvedValue(null),
         },
-        vehicleFormatReminder: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), create: jest.fn().mockResolvedValue({ id: 'rem-1' }) },
+        vehicleFormatReminder: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), upsert: jest.fn().mockResolvedValue({ id: 'rem-1' }) },
       };
       const prisma = {
         vehicle: { findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123' }) },
@@ -767,7 +767,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       },
       vehicleFormatReminder: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        create: jest.fn().mockResolvedValue({ id: 'rem-next-fivi' }),
+        upsert: jest.fn().mockResolvedValue({ id: 'rem-next-fivi' }),
       },
     };
     const prisma = {
@@ -802,8 +802,11 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     });
 
     // 2026-10-23T10:00:00Z es viernes en Lima -> el siguiente día de FIVI es el lunes 2026-10-26 a las 16:00 Lima -> 2026-10-26T21:00:00.000Z
-    expect(txMock.vehicleFormatReminder.create).toHaveBeenCalledWith({
-      data: {
+    expect(txMock.vehicleFormatReminder.upsert).toHaveBeenCalledWith({
+      where: {
+        vehicleId_formatType_dueDate: { vehicleId: 'veh-1', formatType: 'FORMATO_01_FIVI', dueDate: new Date('2026-10-26T21:00:00.000Z') },
+      },
+      create: {
         organizationId: ORG,
         operatingCompanyId: COMPANY,
         branchId: BRANCH,
@@ -812,7 +815,44 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
         dueDate: new Date('2026-10-26T21:00:00.000Z'),
         status: 'PENDING',
       },
+      update: { status: 'PENDING', completedRecordId: null, completedAt: null },
     });
+  });
+
+  it('FIVI cuyo siguiente vencimiento ya tiene recordatorio (mismo vehiculo, formato y fecha) no lo duplica: lo reabre como PENDING', async () => {
+    const { access } = buildFleetAccessService('CAMPO');
+    const txMock = {
+      vehicleOperationalRecord: {
+        create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: 'rec-fivi-2', ...data, createdAt: new Date() })),
+      },
+      vehicleFormatReminder: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn(),
+        upsert: jest.fn().mockResolvedValue({ id: 'rem-existente' }),
+      },
+    };
+    const prisma = {
+      vehicle: { findFirst: jest.fn().mockResolvedValue({ id: 'veh-1', plate: 'ABC-123', branchId: BRANCH }) },
+      $transaction: jest.fn((callback) => callback(txMock)),
+    } as any;
+
+    const handler = new RecordVehicleOperationalFormatHandler(access, prisma, clock);
+    await handler.execute({
+      firebaseUid: 'uid-1',
+      companyId: COMPANY,
+      branchId: BRANCH,
+      vehicleId: 'veh-1',
+      formatType: 'FORMATO_01_FIVI',
+      performedBy: 'Técnico Campo',
+      data: { checklist: 'OK', odometerPhotoUrl: 'https://storage.test/odo.jpg', fuelPhotoUrl: 'https://storage.test/fuel.jpg' },
+    });
+
+    // Nunca se usa create (que chocaria con uq_vehicle_format_reminders_period y respondería 500).
+    expect(txMock.vehicleFormatReminder.create).not.toHaveBeenCalled();
+    expect(txMock.vehicleFormatReminder.upsert).toHaveBeenCalledTimes(1);
+    const arg = txMock.vehicleFormatReminder.upsert.mock.calls[0][0];
+    expect(arg.update).toEqual({ status: 'PENDING', completedRecordId: null, completedAt: null });
+    expect(arg.where.vehicleId_formatType_dueDate.dueDate).toEqual(new Date('2026-10-26T21:00:00.000Z'));
   });
 
   it('creating Formato 03 (FITVM) closes open reminder and schedules next reminder at +30 days Lima 23:59:59.999', async () => {
@@ -823,7 +863,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       },
       vehicleFormatReminder: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        create: jest.fn().mockResolvedValue({ id: 'rem-next-fitvm' }),
+        upsert: jest.fn().mockResolvedValue({ id: 'rem-next-fitvm' }),
       },
     };
     const prisma = {
@@ -845,8 +885,11 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
     });
 
     // 2026-10-23T10:00:00Z -> +30 days = 2026-11-22 23:59:59.999 Lima -> 2026-11-23T04:59:59.999Z
-    expect(txMock.vehicleFormatReminder.create).toHaveBeenCalledWith({
-      data: {
+    expect(txMock.vehicleFormatReminder.upsert).toHaveBeenCalledWith({
+      where: {
+        vehicleId_formatType_dueDate: { vehicleId: 'veh-1', formatType: 'FORMATO_03_FITVM', dueDate: new Date('2026-11-23T04:59:59.999Z') },
+      },
+      create: {
         organizationId: ORG,
         operatingCompanyId: COMPANY,
         branchId: BRANCH,
@@ -855,6 +898,7 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
         dueDate: new Date('2026-11-23T04:59:59.999Z'),
         status: 'PENDING',
       },
+      update: { status: 'PENDING', completedRecordId: null, completedAt: null },
     });
   });
 

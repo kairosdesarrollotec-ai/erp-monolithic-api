@@ -1250,6 +1250,12 @@ model RentalEvidence {
   /// Cierre Ola 2 (T3): Duración declarada por el cliente en segundos (videos del checklist >= 300 s).
   durationSeconds    Int?               @map("duration_seconds")
   uploadedBy         String             @map("uploaded_by")
+  /// Reunión 21-dic-2026: metadatos de captura con cámara (fecha/hora, ubicación, origen). NULL si se subió desde galería o es anterior.
+  capturedAt         DateTime?          @map("captured_at")
+  captureLatitude    Float?             @map("capture_latitude")
+  captureLongitude   Float?             @map("capture_longitude")
+  captureAccuracyM   Float?             @map("capture_accuracy_m")
+  captureSource      String?            @map("capture_source") @db.VarChar(10)
   uploadedAt         DateTime           @default(now()) @map("uploaded_at")
 
   rental Rental @relation(fields: [rentalId, operatingCompanyId], references: [id, operatingCompanyId])
@@ -1864,6 +1870,12 @@ model ReturnEvidence {
   /// Cierre Ola 2 (T3): Duración declarada por el cliente en segundos (videos del checklist >= 300 s).
   durationSeconds    Int?               @map("duration_seconds")
   uploadedBy         String             @map("uploaded_by")
+  /// Reunión 21-dic-2026: metadatos de captura con cámara (fecha/hora, ubicación, origen). NULL si se subió desde galería o es anterior.
+  capturedAt         DateTime?          @map("captured_at")
+  captureLatitude    Float?             @map("capture_latitude")
+  captureLongitude   Float?             @map("capture_longitude")
+  captureAccuracyM   Float?             @map("capture_accuracy_m")
+  captureSource      String?            @map("capture_source") @db.VarChar(10)
   uploadedAt         DateTime           @default(now()) @map("uploaded_at")
 
   rentalReturn RentalReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)

@@ -688,8 +688,18 @@ export class RecordVehicleOperationalFormatHandler {
             const isFivi = command.formatType === 'FORMATO_01_FIVI';
             if (isFivi || cadenceDays) {
               const nextDueDate = isFivi ? computeNextFiviDueDate(performedAt) : computeReminderDueDateLima(performedAt, cadenceDays as number);
-              await tx.vehicleFormatReminder.create({
-                data: {
+              // upsert: si ya existe un recordatorio para ese mismo periodo (p. ej. el que se generó al crear el vehículo o
+              // por el scheduler, y que arriba quedó cerrado), la restricción única (vehículo, formato, vencimiento) haría
+              // fallar un create con 500. En ese caso se reabre como PENDING en lugar de duplicarlo.
+              await tx.vehicleFormatReminder.upsert({
+                where: {
+                  vehicleId_formatType_dueDate: {
+                    vehicleId: command.vehicleId,
+                    formatType: command.formatType,
+                    dueDate: nextDueDate,
+                  },
+                },
+                create: {
                   organizationId: scope.organizationId,
                   operatingCompanyId: scope.operatingCompanyId,
                   branchId: vehicle.branchId ?? scope.branchId,
@@ -697,6 +707,11 @@ export class RecordVehicleOperationalFormatHandler {
                   formatType: command.formatType,
                   dueDate: nextDueDate,
                   status: 'PENDING',
+                },
+                update: {
+                  status: 'PENDING',
+                  completedRecordId: null,
+                  completedAt: null,
                 },
               });
             }

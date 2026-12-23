@@ -64,6 +64,7 @@ export function buildInquiry(overrides: Partial<InquiryRecord> = {}): InquiryRec
 
 export function buildInquiryRepository(existing: InquiryRecord | null = buildInquiry()): jest.Mocked<InquiryRepositoryPort> {
   return {
+    findStaleOpenInquiries: jest.fn().mockResolvedValue([]),
     create: jest.fn().mockImplementation(async (input) => buildInquiry({ ...input })),
     createQuick: jest.fn().mockImplementation(async (input) =>
       buildInquiry({

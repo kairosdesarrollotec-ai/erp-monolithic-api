@@ -1,4 +1,6 @@
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, IsUrl, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, IsUrl, Min, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+import { EvidenceCaptureDto } from '../../../../../common/http/evidence-capture.dto';
 import { RENTAL_EVIDENCE_ZONES } from './request-evidence-upload-session.dto';
 import { isLocalDevStorageEnabled } from '../../../../../common/storage/local-dev-storage';
 
@@ -26,4 +28,10 @@ export class RecordEvidenceDto {
   @IsInt()
   @Min(0)
   durationSeconds?: number;
+
+  /** Metadatos de captura con cámara (fecha/hora, ubicación, origen). */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EvidenceCaptureDto)
+  capture?: EvidenceCaptureDto;
 }

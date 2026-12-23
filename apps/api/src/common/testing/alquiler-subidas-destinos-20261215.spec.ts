@@ -141,6 +141,11 @@ describe('Fixes 2026-12-15 (API): A1, A2, A3, A4, B, C y D', () => {
       expect(normalizeAndValidatePlate('DOY7O4')).toBe('DOY-704');
       expect(normalizePlateForLookup('D0Y-704')).toBe('DOY-704');
       expect(() => normalizeAndValidatePlate('123-ABC')).toThrow(InvalidVehiclePlateFormatError);
+      // Placas con prefijo alfanumérico (formato vigente en Perú)
+      expect(normalizeAndValidatePlate('P4C-151')).toBe('P4C-151');
+      expect(normalizeAndValidatePlate('p46151')).toBe('P46-151');
+      expect(normalizeAndValidatePlate('P04-151')).toBe('P04-151');
+      expect(() => normalizeAndValidatePlate('P4C-15A')).toThrow(InvalidVehiclePlateFormatError);
     });
 
     it('corrige placa con permiso FLEET.CORRECT_PLATE, audita y bloquea si existe alquiler activo o duplicado', async () => {

@@ -2,6 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { ClockPort } from '../../../../common/application/ports/clock.port';
 import { computeReminderDueDateLima, formatLimaDMY } from '../../../../common/time/lima-time';
+import { rioBlocksVehicle } from '../../domain/vehicle-operational-format';
 import { computeFiviStatus, computeNextFiviDueDate, fiviBlockingStartsAt, FiviStatus } from '../../domain/fivi-schedule';
 import { expiredDocumentBlockingReason, VehicleDocumentStatusService } from './vehicle-document-status.service';
 
@@ -86,19 +87,24 @@ export class VehicleOperationalAvailabilityService {
       }
     }
 
-    // 2. Formato 05 (RIO) con observación pendiente de subsanación
-    const pendingRio = await this.prisma.vehicleOperationalRecord.findFirst({
+    // 2. Formato 05 (RIO) con observación pendiente de subsanación. Solo la grave o la aún sin clasificar bloquea;
+    // la leve y la moderada quedan como advertencia.
+    const pendingRios = await this.prisma.vehicleOperationalRecord.findMany({
       where: {
         vehicleId,
         formatType: 'FORMATO_05_RIO',
         observationStatus: 'PENDIENTE',
       },
       orderBy: { performedAt: 'desc' },
-      select: { id: true, observations: true, performedAt: true },
+      select: { id: true, observations: true, performedAt: true, severityGrade: true },
     });
 
-    if (pendingRio) {
+    if (pendingRios.some((r) => rioBlocksVehicle(r.severityGrade))) {
       blockingReasons.push('No disponible: Formato 05 (RIO) con observación pendiente de subsanación');
+    }
+    const nonBlockingRios = pendingRios.filter((r) => !rioBlocksVehicle(r.severityGrade)).length;
+    if (nonBlockingRios > 0) {
+      warnings.push(`Advertencia: ${nonBlockingRios} observación(es) RIO leve(s) o moderada(s) pendiente(s) de subsanar`);
     }
 
     // 3. Formato 01 (FIVI - 2 días)
@@ -325,9 +331,15 @@ export class VehicleOperationalAvailabilityService {
         formatType: 'FORMATO_05_RIO',
         observationStatus: 'PENDIENTE',
       },
-      select: { vehicleId: true },
+      select: { vehicleId: true, severityGrade: true },
     });
-    const pendingRioVehicleIds = new Set(pendingRioRecords.map((r) => r.vehicleId));
+    const pendingRioVehicleIds = new Set(pendingRioRecords.filter((r) => rioBlocksVehicle(r.severityGrade)).map((r) => r.vehicleId));
+    const nonBlockingRioCount = new Map<string, number>();
+    for (const r of pendingRioRecords) {
+      if (!rioBlocksVehicle(r.severityGrade)) {
+        nonBlockingRioCount.set(r.vehicleId, (nonBlockingRioCount.get(r.vehicleId) ?? 0) + 1);
+      }
+    }
 
     // 4. Recordatorios abiertos de Formato 01 (FIVI) y Formato 03 (FITVM) (1 query)
     const openReminders = await this.prisma.vehicleFormatReminder.findMany({
@@ -404,6 +416,10 @@ export class VehicleOperationalAvailabilityService {
       // RIO
       if (pendingRioVehicleIds.has(vehicle.id)) {
         blockingReasons.push('No disponible: Formato 05 (RIO) con observación pendiente de subsanación');
+      }
+      const softRio = nonBlockingRioCount.get(vehicle.id) ?? 0;
+      if (softRio > 0) {
+        warnings.push(`Advertencia: ${softRio} observación(es) RIO leve(s) o moderada(s) pendiente(s) de subsanar`);
       }
 
       // FIVI (2 días)

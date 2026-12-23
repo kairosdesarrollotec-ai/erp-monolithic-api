@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { captureFromColumns } from '../../../../common/domain/evidence-capture';
 import {
   ImmobilizationChargeRecord,
   ReturnDamageRecord,
@@ -91,6 +92,7 @@ export function toReturnEvidenceRecord(row: ReturnEvidenceRow): ReturnEvidenceRe
     durationSeconds: row.durationSeconds ?? null,
     uploadedBy: row.uploadedBy,
     uploadedAt: row.uploadedAt,
+    capture: captureFromColumns(row),
   };
 }
 

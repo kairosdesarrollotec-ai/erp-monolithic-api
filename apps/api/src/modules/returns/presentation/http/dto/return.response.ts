@@ -1,4 +1,5 @@
 import { ReturnReminderStatus } from '../../../domain/return-reminder';
+import type { EvidenceCaptureResponse } from '../../../../../common/domain/evidence-capture';
 import { CustomerRiskStatus } from '../../../domain/customer-risk-status';
 import {
   AlcoholEscalationDecision,
@@ -323,6 +324,8 @@ export interface ReturnEvidenceResponse {
   objectUrl: string;
   durationSeconds?: number | null;
   createdAt: string;
+  /** Metadatos de captura con cámara; null si no hay. */
+  capture?: EvidenceCaptureResponse | null;
 }
 
 export interface ReturnEvidenceUploadSessionResponse {
