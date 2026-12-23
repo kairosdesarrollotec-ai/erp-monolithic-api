@@ -30,6 +30,9 @@ function pdfSafe(text: string): string {
   return text.replace(/[\u2212\u2013\u2014]/g, '-').replace(/[^\x20-\x7E\u00A0-\u00FF]/g, '?');
 }
 
+/** Distancia (pt) del borde superior a la linea base de los sellos del encabezado; evita el membrete de la plantilla. */
+const HEADER_STAMP_OFFSET = 10;
+
 const MONTHS_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 /** Días del alquiler: los estimados de la consulta de origen; sin consulta, se calculan entre inicio y fin (mínimo 1). */
@@ -233,10 +236,11 @@ export class GetReservationContractDocumentHandler {
     for (let i = 0; i < totalPages; i++) {
       const page = pages[i];
       const { width, height } = page.getSize();
-      page.drawText(`Reserva: ${reservationCode}`, { x: 36, y: height - 24, size: 9, font: fontBold, color: rgb(0.15, 0.15, 0.15) });
+      // Franja libre del borde superior: el membrete de la plantilla (logo y direccion) empieza unos 18 pt mas abajo.
+      page.drawText(`Reserva: ${reservationCode}`, { x: 36, y: height - HEADER_STAMP_OFFSET, size: 8, font: fontBold, color: rgb(0.15, 0.15, 0.15) });
       const dateLabel = `Fecha impresion: ${printDate}`;
-      const dateWidth = fontRegular.widthOfTextAtSize(dateLabel, 8);
-      page.drawText(dateLabel, { x: Math.max(36, width - dateWidth - 36), y: height - 24, size: 8, font: fontRegular, color: rgb(0.3, 0.3, 0.3) });
+      const dateWidth = fontRegular.widthOfTextAtSize(dateLabel, 7);
+      page.drawText(dateLabel, { x: Math.max(36, width - dateWidth - 36), y: height - HEADER_STAMP_OFFSET, size: 7, font: fontRegular, color: rgb(0.3, 0.3, 0.3) });
       if (i === 0) {
         page.drawText('Datos de la reserva', { x: 36, y: 62, size: 8, font: fontBold, color: rgb(0.2, 0.2, 0.2) });
         dataLines.forEach((line, idx) => {
