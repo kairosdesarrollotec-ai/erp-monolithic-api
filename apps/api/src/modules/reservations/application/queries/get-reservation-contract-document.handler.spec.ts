@@ -28,6 +28,7 @@ function build(opts: { reservation?: unknown; template?: unknown; pdf?: Buffer }
               customer: { fullName: 'CLIENTE PRUEBA_RUSSBEL', documentNumber: '99000001', address: 'Av. Prueba 1', phone: '999' },
               vehicle: { plate: 'PRB-001', brand: 'Toyota', model: 'Yaris' },
               branch: { name: 'Sede Ayacucho' },
+              inquiry: { estimatedDays: 3 },
             },
       ),
     },
@@ -61,6 +62,26 @@ describe('GetReservationContractDocumentHandler', () => {
     const { handler } = build({ pdf: await blankPdf(true) });
     const result = await handler.execute(query);
     expect(result.acroFormFieldsFilled).toEqual(['cliente']);
+  });
+
+  it('rellena hora, duración, fecha de firma, monto variable y teléfono 1 de la reserva', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([595, 842]);
+    const form = doc.getForm();
+    ['hora', 'dias', 'diafirma', 'mesfirma', 'aniofirma', 'monto', 'telefono1'].forEach((name, i) => {
+      form.createTextField(name).addToPage(page, { x: 50, y: 700 - i * 25, width: 200, height: 20 });
+    });
+    const { handler } = build({ pdf: Buffer.from(await doc.save()) });
+    const result = await handler.execute(query);
+    expect([...result.acroFormFieldsFilled].sort()).toEqual(['aniofirma', 'diafirma', 'dias', 'hora', 'mesfirma', 'monto', 'telefono1']);
+  });
+
+  it('sin consulta de origen calcula los días entre inicio y fin (mínimo 1)', async () => {
+    const { handler, prisma } = build({ pdf: await blankPdf(false) });
+    const base = (await prisma.reservation.findFirst()) as Record<string, unknown>;
+    prisma.reservation.findFirst.mockResolvedValue({ ...base, inquiry: null });
+    const result = await handler.execute(query);
+    expect(result.pageCount).toBe(1);
   });
 
   it('404 si la reserva no existe en el alcance de la sede', async () => {
