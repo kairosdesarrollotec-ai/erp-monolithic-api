@@ -39,7 +39,7 @@ function resolveDurationDays(estimatedDays: number | null | undefined, startAt: 
   return Math.max(1, Math.ceil(diffMs / 86_400_000));
 }
 
-/** Fecha de firma = fecha de impresión en hora de Lima (dd/mm/aaaa). */
+/** Partes de una fecha en hora de Lima (día, mes en palabras, año y dd/mm/aaaa). Sirve para la firma y para la fecha de inicio. */
 function signingDateParts(now: Date): { day: string; month: string; year: string; full: string } {
   const [dd, mm, yyyy] = formatLimaDMY(now).split('/');
   return { day: String(Number(dd)), month: MONTHS_ES[Number(mm) - 1] ?? mm, year: yyyy, full: `${dd}/${mm}/${yyyy}` };
@@ -143,6 +143,7 @@ export class GetReservationContractDocumentHandler {
     const startTime = formatLimaDateTime(reservation.startAt).split(' ')[1] ?? '';
     const durationDays = String(resolveDurationDays(reservation.inquiry?.estimatedDays, reservation.startAt, reservation.endAt));
     const signing = signingDateParts(new Date());
+    const startParts = signingDateParts(reservation.startAt);
     const values: Record<string, string> = {
       reservationcode: reservationCode,
       codigoreserva: reservationCode,
@@ -160,6 +161,14 @@ export class GetReservationContractDocumentHandler {
       customerphone: reservation.customer?.phone ?? '',
       telefono: reservation.customer?.phone ?? '',
       telefono1: reservation.customer?.phone ?? '',
+      diainicio: startParts.day,
+      mesinicio: startParts.month,
+      anioinicio: startParts.year.slice(-2),
+      dnicontratante: reservation.customer?.documentNumber ?? '',
+      diafirmapropietario: signing.day,
+      mesfirmapropietario: signing.month,
+      diafirmacontratante: signing.day,
+      mesfirmacontratante: signing.month,
       starttime: startTime,
       hora: startTime,
       horareserva: startTime,

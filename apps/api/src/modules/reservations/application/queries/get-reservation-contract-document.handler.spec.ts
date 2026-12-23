@@ -68,12 +68,12 @@ describe('GetReservationContractDocumentHandler', () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([595, 842]);
     const form = doc.getForm();
-    ['hora', 'dias', 'diafirma', 'mesfirma', 'aniofirma', 'monto', 'telefono1'].forEach((name, i) => {
+    ['hora', 'dias', 'diafirma', 'mesfirma', 'aniofirma', 'monto', 'telefono1', 'diainicio', 'mesinicio', 'anioinicio', 'dnicontratante', 'diafirmapropietario', 'mesfirmapropietario', 'diafirmacontratante', 'mesfirmacontratante'].forEach((name, i) => {
       form.createTextField(name).addToPage(page, { x: 50, y: 700 - i * 25, width: 200, height: 20 });
     });
     const { handler } = build({ pdf: Buffer.from(await doc.save()) });
     const result = await handler.execute(query);
-    expect([...result.acroFormFieldsFilled].sort()).toEqual(['aniofirma', 'diafirma', 'dias', 'hora', 'mesfirma', 'monto', 'telefono1']);
+    expect([...result.acroFormFieldsFilled].sort()).toEqual(['aniofirma', 'anioinicio', 'diafirma', 'diafirmacontratante', 'diafirmapropietario', 'diainicio', 'dias', 'dnicontratante', 'hora', 'mesfirma', 'mesfirmacontratante', 'mesfirmapropietario', 'mesinicio', 'monto', 'telefono1']);
   });
 
   it('sin consulta de origen calcula los días entre inicio y fin (mínimo 1)', async () => {
