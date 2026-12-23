@@ -30,6 +30,21 @@ function pdfSafe(text: string): string {
   return text.replace(/[\u2212\u2013\u2014]/g, '-').replace(/[^\x20-\x7E\u00A0-\u00FF]/g, '?');
 }
 
+const MONTHS_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** Días del alquiler: los estimados de la consulta de origen; sin consulta, se calculan entre inicio y fin (mínimo 1). */
+function resolveDurationDays(estimatedDays: number | null | undefined, startAt: Date, endAt: Date): number {
+  if (typeof estimatedDays === 'number' && estimatedDays > 0) return estimatedDays;
+  const diffMs = endAt.getTime() - startAt.getTime();
+  return Math.max(1, Math.ceil(diffMs / 86_400_000));
+}
+
+/** Fecha de firma = fecha de impresión en hora de Lima (dd/mm/aaaa). */
+function signingDateParts(now: Date): { day: string; month: string; year: string; full: string } {
+  const [dd, mm, yyyy] = formatLimaDMY(now).split('/');
+  return { day: String(Number(dd)), month: MONTHS_ES[Number(mm) - 1] ?? mm, year: yyyy, full: `${dd}/${mm}/${yyyy}` };
+}
+
 /**
  * Reunión 21-dic-2026 (urgente): genera el PDF imprimible del CONTRATO DE RESERVA con los datos de la reserva ya llenos
  * (`GET /reservations/{id}/contract/document`). Mismo patrón que el contrato de alquiler (`GetRentalContractDocumentHandler`):
@@ -70,7 +85,7 @@ export class GetReservationContractDocumentHandler {
         operatingCompanyId: context.companyId,
         branchId: context.branchId,
       },
-      include: { customer: true, vehicle: true, branch: true },
+      include: { customer: true, vehicle: true, branch: true, inquiry: { select: { estimatedDays: true } } },
     });
     if (!reservation) {
       throw new NotFoundException('Reserva no encontrada.');
@@ -123,7 +138,11 @@ export class GetReservationContractDocumentHandler {
 
     const reservationCode = `RES-${reservation.id.slice(0, 8).toUpperCase()}`;
     const printDate = formatLimaDateTime(new Date());
+    // Monto variable: sale del dato de la reserva (política vigente), nunca de un valor fijo.
     const amount = `${Number(reservation.requiredPaymentAmount).toFixed(2)} ${reservation.currency}`;
+    const startTime = formatLimaDateTime(reservation.startAt).split(' ')[1] ?? '';
+    const durationDays = String(resolveDurationDays(reservation.inquiry?.estimatedDays, reservation.startAt, reservation.endAt));
+    const signing = signingDateParts(new Date());
     const values: Record<string, string> = {
       reservationcode: reservationCode,
       codigoreserva: reservationCode,
@@ -140,6 +159,22 @@ export class GetReservationContractDocumentHandler {
       direccion: reservation.customer?.address ?? '',
       customerphone: reservation.customer?.phone ?? '',
       telefono: reservation.customer?.phone ?? '',
+      telefono1: reservation.customer?.phone ?? '',
+      starttime: startTime,
+      hora: startTime,
+      horareserva: startTime,
+      horainicio: startTime,
+      durationdays: durationDays,
+      dias: durationDays,
+      diasalquiler: durationDays,
+      duraciondias: durationDays,
+      signday: signing.day,
+      diafirma: signing.day,
+      signmonth: signing.month,
+      mesfirma: signing.month,
+      signyear: signing.year,
+      aniofirma: signing.year,
+      fechafirma: signing.full,
       vehicleplate: reservation.vehicle?.plate ?? '',
       placa: reservation.vehicle?.plate ?? '',
       vehiclebrand: reservation.vehicle?.brand ?? '',
@@ -182,7 +217,8 @@ export class GetReservationContractDocumentHandler {
     const dataLines = [
       `Cliente: ${values.customername} | Doc.: ${values.customerdocument}`,
       `Vehiculo: ${values.vehiclebrand} ${values.vehiclemodel} | Placa: ${values.vehicleplate}`,
-      `Periodo: ${values.startat} al ${values.endat} | Sede: ${values.branchname} | Monto de reserva: ${amount}`,
+      `Periodo: ${values.startat} ${startTime} al ${values.endat} | Duracion: ${durationDays} dia(s) | Sede: ${values.branchname}`,
+      `Monto de reserva: ${amount}`,
     ].map(pdfSafe);
 
     for (let i = 0; i < totalPages; i++) {
