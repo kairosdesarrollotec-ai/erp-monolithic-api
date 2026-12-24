@@ -30,6 +30,24 @@ function pdfSafe(text: string): string {
   return text.replace(/[\u2212\u2013\u2014]/g, '-').replace(/[^\x20-\x7E\u00A0-\u00FF]/g, '?');
 }
 
+/** Distancia (pt) del borde superior a la linea base de los sellos del encabezado; evita el membrete de la plantilla. */
+const HEADER_STAMP_OFFSET = 10;
+
+const MONTHS_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** Días del alquiler: los estimados de la consulta de origen; sin consulta, se calculan entre inicio y fin (mínimo 1). */
+function resolveDurationDays(estimatedDays: number | null | undefined, startAt: Date, endAt: Date): number {
+  if (typeof estimatedDays === 'number' && estimatedDays > 0) return estimatedDays;
+  const diffMs = endAt.getTime() - startAt.getTime();
+  return Math.max(1, Math.ceil(diffMs / 86_400_000));
+}
+
+/** Partes de una fecha en hora de Lima (día, mes en palabras, año y dd/mm/aaaa). Sirve para la firma y para la fecha de inicio. */
+function signingDateParts(now: Date): { day: string; month: string; year: string; full: string } {
+  const [dd, mm, yyyy] = formatLimaDMY(now).split('/');
+  return { day: String(Number(dd)), month: MONTHS_ES[Number(mm) - 1] ?? mm, year: yyyy, full: `${dd}/${mm}/${yyyy}` };
+}
+
 /**
  * Reunión 21-dic-2026 (urgente): genera el PDF imprimible del CONTRATO DE RESERVA con los datos de la reserva ya llenos
  * (`GET /reservations/{id}/contract/document`). Mismo patrón que el contrato de alquiler (`GetRentalContractDocumentHandler`):
@@ -70,7 +88,7 @@ export class GetReservationContractDocumentHandler {
         operatingCompanyId: context.companyId,
         branchId: context.branchId,
       },
-      include: { customer: true, vehicle: true, branch: true },
+      include: { customer: true, vehicle: true, branch: true, inquiry: { select: { estimatedDays: true } } },
     });
     if (!reservation) {
       throw new NotFoundException('Reserva no encontrada.');
@@ -123,7 +141,12 @@ export class GetReservationContractDocumentHandler {
 
     const reservationCode = `RES-${reservation.id.slice(0, 8).toUpperCase()}`;
     const printDate = formatLimaDateTime(new Date());
+    // Monto variable: sale del dato de la reserva (política vigente), nunca de un valor fijo.
     const amount = `${Number(reservation.requiredPaymentAmount).toFixed(2)} ${reservation.currency}`;
+    const startTime = formatLimaDateTime(reservation.startAt).split(' ')[1] ?? '';
+    const durationDays = String(resolveDurationDays(reservation.inquiry?.estimatedDays, reservation.startAt, reservation.endAt));
+    const signing = signingDateParts(new Date());
+    const startParts = signingDateParts(reservation.startAt);
     const values: Record<string, string> = {
       reservationcode: reservationCode,
       codigoreserva: reservationCode,
@@ -140,6 +163,30 @@ export class GetReservationContractDocumentHandler {
       direccion: reservation.customer?.address ?? '',
       customerphone: reservation.customer?.phone ?? '',
       telefono: reservation.customer?.phone ?? '',
+      telefono1: reservation.customer?.phone ?? '',
+      diainicio: startParts.day,
+      mesinicio: startParts.month,
+      anioinicio: startParts.year.slice(-2),
+      dnicontratante: reservation.customer?.documentNumber ?? '',
+      diafirmapropietario: signing.day,
+      mesfirmapropietario: signing.month,
+      diafirmacontratante: signing.day,
+      mesfirmacontratante: signing.month,
+      starttime: startTime,
+      hora: startTime,
+      horareserva: startTime,
+      horainicio: startTime,
+      durationdays: durationDays,
+      dias: durationDays,
+      diasalquiler: durationDays,
+      duraciondias: durationDays,
+      signday: signing.day,
+      diafirma: signing.day,
+      signmonth: signing.month,
+      mesfirma: signing.month,
+      signyear: signing.year,
+      aniofirma: signing.year,
+      fechafirma: signing.full,
       vehicleplate: reservation.vehicle?.plate ?? '',
       placa: reservation.vehicle?.plate ?? '',
       vehiclebrand: reservation.vehicle?.brand ?? '',
@@ -182,16 +229,18 @@ export class GetReservationContractDocumentHandler {
     const dataLines = [
       `Cliente: ${values.customername} | Doc.: ${values.customerdocument}`,
       `Vehiculo: ${values.vehiclebrand} ${values.vehiclemodel} | Placa: ${values.vehicleplate}`,
-      `Periodo: ${values.startat} al ${values.endat} | Sede: ${values.branchname} | Monto de reserva: ${amount}`,
+      `Periodo: ${values.startat} ${startTime} al ${values.endat} | Duracion: ${durationDays} dia(s) | Sede: ${values.branchname}`,
+      `Monto de reserva: ${amount}`,
     ].map(pdfSafe);
 
     for (let i = 0; i < totalPages; i++) {
       const page = pages[i];
       const { width, height } = page.getSize();
-      page.drawText(`Reserva: ${reservationCode}`, { x: 36, y: height - 24, size: 9, font: fontBold, color: rgb(0.15, 0.15, 0.15) });
+      // Franja libre del borde superior: el membrete de la plantilla (logo y direccion) empieza unos 18 pt mas abajo.
+      page.drawText(`Reserva: ${reservationCode}`, { x: 36, y: height - HEADER_STAMP_OFFSET, size: 8, font: fontBold, color: rgb(0.15, 0.15, 0.15) });
       const dateLabel = `Fecha impresion: ${printDate}`;
-      const dateWidth = fontRegular.widthOfTextAtSize(dateLabel, 8);
-      page.drawText(dateLabel, { x: Math.max(36, width - dateWidth - 36), y: height - 24, size: 8, font: fontRegular, color: rgb(0.3, 0.3, 0.3) });
+      const dateWidth = fontRegular.widthOfTextAtSize(dateLabel, 7);
+      page.drawText(dateLabel, { x: Math.max(36, width - dateWidth - 36), y: height - HEADER_STAMP_OFFSET, size: 7, font: fontRegular, color: rgb(0.3, 0.3, 0.3) });
       if (i === 0) {
         page.drawText('Datos de la reserva', { x: 36, y: 62, size: 8, font: fontBold, color: rgb(0.2, 0.2, 0.2) });
         dataLines.forEach((line, idx) => {
