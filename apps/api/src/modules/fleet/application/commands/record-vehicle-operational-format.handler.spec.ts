@@ -607,6 +607,52 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       expect(rio[0].observations).toBe('Luz de freno trasera izquierda no enciende');
     });
 
+    it('FIVI con «fallasLista» crea un RIO pendiente por cada falla, una por una', async () => {
+      const { handler, createdRecords } = build();
+      await handler.execute({
+        ...base,
+        formatType: 'FORMATO_01_FIVI',
+        data: {
+          motorEnciende: 'SI',
+          fallasLista: ['Luz de freno trasera izquierda no enciende', 'Ruido en la suspensión', 'Kit incompleto: soga'],
+          fallasReportar: 'texto unido que no debe duplicar los RIO',
+          odometerPhotoUrl: 'https://storage.test/odo.jpg',
+          fuelPhotoUrl: 'https://storage.test/fuel.jpg',
+        },
+      });
+      const rio = createdRecords.filter((r) => r.formatType === 'FORMATO_05_RIO');
+      expect(rio.map((r) => r.observations)).toEqual([
+        'Luz de freno trasera izquierda no enciende',
+        'Ruido en la suspensión',
+        'Kit incompleto: soga',
+      ]);
+      expect(rio.map((r) => r.sourceZone)).toEqual(['FALLAS_REPORTADAS_1', 'FALLAS_REPORTADAS_2', 'FALLAS_REPORTADAS_3']);
+      expect(rio.every((r) => r.observationStatus === 'PENDIENTE')).toBe(true);
+    });
+
+    it('FIVI con una falla de «fallasLista» demasiado corta responde 422', async () => {
+      const { handler } = build();
+      await expect(
+        handler.execute({
+          ...base,
+          formatType: 'FORMATO_01_FIVI',
+          data: { fallasLista: ['Ruido en la suspensión', 'Mal'], odometerPhotoUrl: 'https://storage.test/odo.jpg', fuelPhotoUrl: 'https://storage.test/fuel.jpg' },
+        }),
+      ).rejects.toMatchObject({ response: { code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED', items: ['fallasLista'] } });
+    });
+
+    it('FIVI con más de 20 fallas responde 422 FIVI_FAULTS_LIMIT_EXCEEDED', async () => {
+      const { handler } = build();
+      const fallasLista = Array.from({ length: 21 }, (_, i) => `Falla número ${i + 1}`);
+      await expect(
+        handler.execute({
+          ...base,
+          formatType: 'FORMATO_01_FIVI',
+          data: { fallasLista, odometerPhotoUrl: 'https://storage.test/odo.jpg', fuelPhotoUrl: 'https://storage.test/fuel.jpg' },
+        }),
+      ).rejects.toMatchObject({ response: { code: 'FIVI_FAULTS_LIMIT_EXCEEDED' } });
+    });
+
     it('FIVI sin foto de odómetro ni de combustible responde 400 FIVI_PHOTOS_REQUIRED', async () => {
       const { handler } = build();
       await expect(
