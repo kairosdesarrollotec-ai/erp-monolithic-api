@@ -53,7 +53,7 @@ import { ClassifyOperationalObservationDto } from './dto/classify-operational-ob
 import { ClassifyOperationalObservationCommand } from '../../application/commands/classify-operational-observation.command';
 import { ClassifyOperationalObservationHandler } from '../../application/commands/classify-operational-observation.handler';
 import { SubsanateOperationalObservationDto } from './dto/subsanate-operational-observation.dto';
-import { resolveOperationalPerformedBy } from './operational-performed-by';
+import { resolveOperationalPerformedBy, withTypedResponsable } from './operational-performed-by';
 import { SubsanateOperationalObservationCommand } from '../../application/commands/subsanate-operational-observation.command';
 import { SubsanateOperationalObservationHandler } from '../../application/commands/subsanate-operational-observation.handler';
 import { RegisteredByAuditService } from '../../../audit/application/services/registered-by-audit.service';
@@ -405,7 +405,7 @@ export class FleetController {
       processId: dto.processId,
       odometerKm: dto.odometerKm,
       fuelLevelLines: dto.fuelLevelLines,
-      data: dto.data,
+      data: withTypedResponsable(dto.data, dto.performedBy),
       observations: dto.observations,
       performedBy: resolveOperationalPerformedBy(dto.performedBy, dto.processType, req.firebaseUid!),
       performedAt: dto.performedAt ? new Date(dto.performedAt) : undefined,

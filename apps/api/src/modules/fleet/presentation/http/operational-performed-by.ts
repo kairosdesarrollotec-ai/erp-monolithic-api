@@ -1,19 +1,28 @@
 /**
- * Responsable de un formato operativo (Flota).
- * Los checklists de entrega y devolución (processType RENTAL/ENTREGA/RETURN/DEVOLUCION) envían un nombre de pantalla
- * que no se puede resolver a un usuario; se guarda el uid autenticado para que la lista muestre correo y nombre.
- * El modal de Flota (sin processType) conserva el nombre que escribe la persona.
+ * El responsable de un registro operativo es SIEMPRE el usuario autenticado (uid).
+ * El nombre escrito en el formulario se conserva aparte en `data.responsable`
+ * (ver `withTypedResponsable`), de modo que el listado muestre el usuario real
+ * y el detalle no pierda lo digitado.
+ * Sin uid (caso defensivo) se conserva el valor recibido.
  */
-const CHECKLIST_PROCESS_TYPES = new Set(['RENTAL', 'ENTREGA', 'RETURN', 'DEVOLUCION']);
-
 export function resolveOperationalPerformedBy(
   performedBy: string,
-  processType: string | undefined,
+  _processType: string | undefined,
   firebaseUid: string,
 ): string {
-  const normalized = processType?.trim().toUpperCase();
-  if (normalized && CHECKLIST_PROCESS_TYPES.has(normalized) && firebaseUid) {
-    return firebaseUid;
+  return firebaseUid ? firebaseUid : performedBy;
+}
+
+/** Conserva el nombre escrito como `data.responsable` sin pisar uno ya enviado. */
+export function withTypedResponsable(
+  data: Record<string, unknown> | undefined,
+  typedName: string | undefined,
+): Record<string, unknown> {
+  const base = { ...(data ?? {}) };
+  const typed = typedName?.trim();
+  const current = base.responsable;
+  if (typed && (typeof current !== 'string' || !current.trim())) {
+    base.responsable = typed;
   }
-  return performedBy;
+  return base;
 }
