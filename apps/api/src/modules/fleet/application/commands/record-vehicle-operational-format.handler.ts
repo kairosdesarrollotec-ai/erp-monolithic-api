@@ -108,6 +108,7 @@ const FIV_ITEM_ZONE_MAP: Record<string, string> = {
 
 export const MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH = 5;
 const FIVI_REPORTED_FAULTS_ZONE = 'FALLAS_REPORTADAS';
+const MAX_FIVI_REPORTED_FAULTS = 20;
 const TECHNICAL_GRID_ZONE = 'INSPECCION_TECNICA';
 /** Formatos donde una observación escrita genera RIO (ítem 69) y la zona con que se registra. */
 const OBSERVATION_RIO_ZONE_BY_FORMAT: Record<string, string> = {
@@ -280,17 +281,45 @@ function validateAndNormalizeBadConditionItems(
       });
     }
     // Ítem 70: «Fallas o detalles a reportar» del FIVI va directo a la descripción de la observación del RIO.
-    const reported = typeof rawData.fallasReportar === 'string' ? rawData.fallasReportar.trim() : '';
-    if (reported.length > 0 && reported.length < MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+    // 23-dic: las fallas se reportan una por una (`fallasLista`): cada una genera su propio RIO. `fallasReportar`
+    // (texto único) sigue aceptándose para clientes anteriores y solo se usa si no llega la lista.
+    const faultList = Array.isArray(rawData.fallasLista)
+      ? rawData.fallasLista.filter((f): f is string => typeof f === 'string').map((f) => f.trim()).filter((f) => f.length > 0)
+      : [];
+    if (faultList.length > MAX_FIVI_REPORTED_FAULTS) {
       throw new UnprocessableEntityException({
-        code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED',
-        detail: `La falla o detalle a reportar requiere al menos ${MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH} caracteres.`,
-        items: ['fallasReportar'],
+        code: 'FIVI_FAULTS_LIMIT_EXCEEDED',
+        detail: `El FIVI admite como máximo ${MAX_FIVI_REPORTED_FAULTS} fallas por inspección.`,
+        items: ['fallasLista'],
         retryable: false,
       });
     }
-    if (reported.length >= MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
-      findings.push({ zone: FIVI_REPORTED_FAULTS_ZONE, itemKey: 'fallasReportar', observation: reported });
+    if (faultList.length > 0) {
+      if (faultList.some((f) => f.length < MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH)) {
+        throw new UnprocessableEntityException({
+          code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED',
+          detail: `Cada falla a reportar requiere al menos ${MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH} caracteres.`,
+          items: ['fallasLista'],
+          retryable: false,
+        });
+      }
+      faultList.forEach((observation, index) => {
+        // Zona distinta por falla: el RIO automático se deduplica por registro de origen y zona.
+        findings.push({ zone: `${FIVI_REPORTED_FAULTS_ZONE}_${index + 1}`, itemKey: `falla_${index + 1}`, observation });
+      });
+    } else {
+      const reported = typeof rawData.fallasReportar === 'string' ? rawData.fallasReportar.trim() : '';
+      if (reported.length > 0 && reported.length < MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+        throw new UnprocessableEntityException({
+          code: 'CHECKLIST_ITEM_OBSERVATION_REQUIRED',
+          detail: `La falla o detalle a reportar requiere al menos ${MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH} caracteres.`,
+          items: ['fallasReportar'],
+          retryable: false,
+        });
+      }
+      if (reported.length >= MIN_CHECKLIST_ITEM_OBSERVATION_LENGTH) {
+        findings.push({ zone: FIVI_REPORTED_FAULTS_ZONE, itemKey: 'fallasReportar', observation: reported });
+      }
     }
   }
   if (isFiv) {
