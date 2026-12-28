@@ -24,6 +24,7 @@ import {
 } from '../../domain/fleet-errors';
 import { computeReminderDueDateLima } from '../../../../common/time/lima-time';
 import { computeNextFiviDueDate } from '../../domain/fivi-schedule';
+import { findFiviStructureErrors, isFiviNewFormat } from '../../domain/fivi-structure';
 import { VehicleObservationRioService } from '../services/vehicle-observation-rio.service';
 import { deriveOperationalRecordDetail } from '../../domain/vehicle-operational-record-detail';
 import { RecordVehicleOperationalFormatCommand } from './record-vehicle-operational-format.command';
@@ -279,6 +280,18 @@ function validateAndNormalizeBadConditionItems(
         missingZones,
         retryable: false,
       });
+    }
+    // Formato nuevo (VS.07): con `horaInicioInspeccion` se exige la estructura completa, igual que la web.
+    if (isFiviNewFormat(rawData)) {
+      const invalidFields = findFiviStructureErrors(rawData);
+      if (invalidFields.length > 0) {
+        throw new BadRequestException({
+          code: 'FIVI_INVALID_STRUCTURE',
+          detail: `El FIVI tiene campos faltantes o inválidos: ${invalidFields.join(', ')}.`,
+          fields: invalidFields,
+          retryable: false,
+        });
+      }
     }
     // Ítem 70: «Fallas o detalles a reportar» del FIVI va directo a la descripción de la observación del RIO.
     // 23-dic: las fallas se reportan una por una (`fallasLista`): cada una genera su propio RIO. `fallasReportar`

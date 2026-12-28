@@ -1,3 +1,4 @@
+import { FIVI_KIT_KEYS, FIVI_NUMERIC_FIELDS, FIVI_YES_NO_QUESTION_KEYS } from '../../domain/fivi-structure';
 import { RecordVehicleOperationalFormatHandler } from './record-vehicle-operational-format.handler';
 import { RecordVehicleOperationalFormatCommand } from './record-vehicle-operational-format.command';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
@@ -658,6 +659,40 @@ describe('RecordVehicleOperationalFormatHandler (R5)', () => {
       await expect(
         handler.execute({ ...base, formatType: 'FORMATO_01_FIVI', data: { motorEnciende: 'SI' } }),
       ).rejects.toMatchObject({ response: { code: 'FIVI_PHOTOS_REQUIRED', missingZones: ['FUEL_LEVEL', 'ODOMETER'] } });
+    });
+
+    describe('FIVI estructura (formato nuevo con horaInicioInspeccion)', () => {
+      const photos = { odometerPhotoUrl: 'https://storage.test/odo.jpg', fuelPhotoUrl: 'https://storage.test/fuel.jpg' };
+      const newData = (): Record<string, unknown> => ({
+        horaInicioInspeccion: '09:00',
+        ...Object.fromEntries(FIVI_KIT_KEYS.map((k) => [k, 'SI'])),
+        ...Object.fromEntries(FIVI_YES_NO_QUESTION_KEYS.map((k) => [k, 'NO'])),
+        ...Object.fromEntries(FIVI_NUMERIC_FIELDS.map((f) => [f.key, 30])),
+        nivelCombustible: 'Medio',
+        fraccionTanque: '1/2',
+        llavesBasicasNumeros: '1',
+        observacionesComponentes: {},
+        ...photos,
+      });
+
+      it('payload nuevo válido se registra', async () => {
+        const { handler } = build();
+        await expect(handler.execute({ ...base, formatType: 'FORMATO_01_FIVI', data: newData() })).resolves.toBeDefined();
+      });
+
+      it('payload nuevo con kilometraje inválido responde 400 FIVI_INVALID_STRUCTURE con la lista de campos', async () => {
+        const { handler } = build();
+        await expect(
+          handler.execute({ ...base, formatType: 'FORMATO_01_FIVI', data: { ...newData(), kilometrajeActual: 'abc' } }),
+        ).rejects.toMatchObject({ response: { code: 'FIVI_INVALID_STRUCTURE', fields: ['kilometrajeActual'] } });
+      });
+
+      it('payload antiguo sin horaInicioInspeccion sigue aceptándose', async () => {
+        const { handler } = build();
+        await expect(
+          handler.execute({ ...base, formatType: 'FORMATO_01_FIVI', data: { motorEnciende: 'SI', ...photos } }),
+        ).resolves.toBeDefined();
+      });
     });
 
     it('FIVI con solo la foto del odómetro indica que falta la del combustible', async () => {
