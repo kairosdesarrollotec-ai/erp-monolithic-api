@@ -1,6 +1,7 @@
+import { inflateSync } from 'zlib';
 import { NotFoundException, UnsupportedMediaTypeException } from '@nestjs/common';
-import { PDFDocument } from 'pdf-lib';
-import { GetReservationContractDocumentHandler } from './get-reservation-contract-document.handler';
+import { PDFDocument, StandardFonts, TextAlignment } from 'pdf-lib';
+import { GetReservationContractDocumentHandler, fitPhoneFieldToCell } from './get-reservation-contract-document.handler';
 import { GetReservationQuery } from './get-reservation.query';
 
 async function blankPdf(withField: boolean): Promise<Buffer> {
@@ -82,6 +83,90 @@ describe('GetReservationContractDocumentHandler', () => {
     prisma.reservation.findFirst.mockResolvedValue({ ...base, inquiry: null });
     const result = await handler.execute(query);
     expect(result.pageCount).toBe(1);
+  });
+
+  it('el pie dice «Página X de Y» con tilde', async () => {
+    const { handler } = build({ pdf: await blankPdf(false) });
+    const result = await handler.execute(query);
+    const raw = Buffer.from(result.buffer);
+    const streams = [...raw.toString('latin1').matchAll(/stream\r?\n/g)];
+    const decoded = streams
+      .map((m) => {
+        const start = (m.index ?? 0) + m[0].length;
+        const end = raw.indexOf('endstream', start);
+        const chunk = raw.subarray(start, end);
+        try {
+          return inflateSync(chunk).toString('latin1');
+        } catch {
+          return chunk.toString('latin1');
+        }
+      })
+      .join('\n');
+    // pdf-lib escribe el texto en hexadecimal; Helvetica/WinAnsi codifica «á» como 0xE1.
+    const hex = (text: string) => Buffer.from(text, 'latin1').toString('hex');
+    const upper = decoded.toUpperCase();
+    expect(upper).toContain(hex('P\u00e1gina 1 de 1').toUpperCase());
+    expect(upper).not.toContain(hex('Pagina 1 de 1').toUpperCase());
+  });
+
+  it('el teléfono 1 se alinea como el DNI del contratante y no desborda su celda aunque sea largo', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([595, 842]);
+    const form = doc.getForm();
+    const dni = form.createTextField('dnicontratante');
+    dni.setAlignment(TextAlignment.Center);
+    dni.addToPage(page, { x: 50, y: 700, width: 100, height: 18 });
+    const phone = form.createTextField('telefono1');
+    phone.addToPage(page, { x: 200, y: 700, width: 60, height: 18 });
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const text = '9000000019000000019000'; // PRUEBA: número exageradamente largo
+    fitPhoneFieldToCell(phone, text, font, dni);
+    expect(phone.getAlignment()).toBe(TextAlignment.Center);
+    const size = phone.acroField.getDefaultAppearance()?.match(/([\d.]+)\s+Tf/)?.[1];
+    expect(Number(size)).toBeGreaterThanOrEqual(6);
+    expect(Number(size)).toBeLessThanOrEqual(7.5);
+    if (Number(size) > 6) expect(font.widthOfTextAtSize(text, Number(size))).toBeLessThanOrEqual(60);
+  });
+
+  it('si la plantilla deja el teléfono 1 fuera de la tabla de firmas, lo reubica dentro de su celda', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([596, 842]);
+    const form = doc.getForm();
+    const phone = form.createTextField('telefono1');
+    phone.addToPage(page, { x: 511, y: 238, width: 74, height: 14 }); // PRUEBA: como en la plantilla real (x≥508)
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const before = phone.acroField.getWidgets()[0].getRectangle();
+    expect(before.x).toBeGreaterThanOrEqual(508);
+    fitPhoneFieldToCell(phone, '900000001', font);
+    const rect = phone.acroField.getWidgets()[0].getRectangle();
+    expect(rect.x).toBe(416);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(508);
+    expect(rect.y).toBeCloseTo(before.y - 10, 5);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(before.y);
+  });
+
+  it('si el teléfono 1 ya está dentro de la tabla (plantilla corregida), no lo mueve', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([596, 842]);
+    const form = doc.getForm();
+    const phone = form.createTextField('telefono1');
+    phone.addToPage(page, { x: 450, y: 238, width: 50, height: 14 });
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const before = { ...phone.acroField.getWidgets()[0].getRectangle() };
+    fitPhoneFieldToCell(phone, '900000001', font);
+    const rect = phone.acroField.getWidgets()[0].getRectangle();
+    expect(rect).toEqual(before);
+  });
+
+  it('rellena telefono1 junto al DNI sin romper el llenado (teléfono ajustado a su celda)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([595, 842]);
+    const form = doc.getForm();
+    form.createTextField('dnicontratante').addToPage(page, { x: 50, y: 700, width: 100, height: 18 });
+    form.createTextField('telefono1').addToPage(page, { x: 200, y: 700, width: 80, height: 18 });
+    const { handler } = build({ pdf: Buffer.from(await doc.save()) });
+    const result = await handler.execute(query);
+    expect([...result.acroFormFieldsFilled].sort()).toEqual(['dnicontratante', 'telefono1']);
   });
 
   it('404 si la reserva no existe en el alcance de la sede', async () => {

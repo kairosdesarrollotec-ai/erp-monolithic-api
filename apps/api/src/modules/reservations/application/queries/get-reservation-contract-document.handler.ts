@@ -1,5 +1,5 @@
 import { BadGatewayException, Injectable, Logger, NotFoundException, UnsupportedMediaTypeException } from '@nestjs/common';
-import { PDFDocument, PDFTextField, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFFont, PDFTextField, StandardFonts, TextAlignment, rgb } from 'pdf-lib';
 import { PrismaService } from '../../../../common/persistence/prisma.service';
 import { formatLimaDMY, formatLimaDateTime } from '../../../../common/time/lima-time';
 import { WorkContextAuthorizationService } from '../../../users/application/services/work-context-authorization.service';
@@ -28,6 +28,54 @@ function normalizeAcroFieldName(name: string): string {
 /** pdf-lib StandardFonts (WinAnsi) no admite todos los caracteres; se reemplazan los problemáticos. */
 function pdfSafe(text: string): string {
   return text.replace(/[\u2212\u2013\u2014]/g, '-').replace(/[^\x20-\x7E\u00A0-\u00FF]/g, '?');
+}
+
+/** Campos de teléfono de la tabla de firmas: se alinean con el DNI del contratante y quedan dentro de su celda. */
+const PHONE_FIELD_KEYS = new Set(['telefono1', 'telefono', 'customerphone']);
+const PHONE_ALIGNMENT_REFERENCE_KEYS = ['dnicontratante', 'dni'];
+const PHONE_MAX_FONT_SIZE = 7.5;
+const PHONE_MIN_FONT_SIZE = 6;
+const PHONE_CELL_PADDING = 2;
+/**
+ * Geometría de la plantilla VR-GA-CR-PN-V3-VS.03 (pt, origen abajo-izquierda): el borde derecho de la tabla de firmas
+ * está en x=508 y la celda «TELÉFONO1:» casi no deja espacio al lado de su etiqueta, así que el campo de la plantilla
+ * quedó fuera de la tabla (x≥511). Si el campo está fuera, se reubica dentro de la celda, en el espacio entre
+ * «TELÉFONO1:» y «TELÉFONO2:». Si la plantilla se corrige y el campo ya está dentro, no se mueve.
+ */
+const SIGNATURE_TABLE_RIGHT_EDGE = 508;
+const PHONE_CELL_VALUE_X = 416;
+const PHONE_CELL_VALUE_WIDTH = 90;
+const PHONE_CELL_VALUE_HEIGHT = 9.5;
+const PHONE_CELL_VALUE_SHIFT_DOWN = 10;
+
+/**
+ * Deja el valor de un teléfono dentro de su celda: toma la alineación del campo de referencia (DNI), reubica el campo
+ * si la plantilla lo dejó fuera de la tabla y reduce el tamaño de letra hasta que el texto quepa en su ancho.
+ */
+export function fitPhoneFieldToCell(field: PDFTextField, text: string, font: PDFFont, reference?: PDFTextField): void {
+  if (reference) {
+    try {
+      field.setAlignment(reference.getAlignment());
+    } catch {
+      field.setAlignment(TextAlignment.Left);
+    }
+  }
+  const widget = field.acroField.getWidgets()[0];
+  if (!widget) return;
+  const rect = widget.getRectangle();
+  if (rect.x >= SIGNATURE_TABLE_RIGHT_EDGE) {
+    widget.setRectangle({
+      x: PHONE_CELL_VALUE_X,
+      y: rect.y - PHONE_CELL_VALUE_SHIFT_DOWN,
+      width: PHONE_CELL_VALUE_WIDTH,
+      height: PHONE_CELL_VALUE_HEIGHT,
+    });
+  }
+  const cellWidth = widget.getRectangle().width - PHONE_CELL_PADDING;
+  if (cellWidth <= 0 || text.length === 0) return;
+  const widthAtOnePoint = font.widthOfTextAtSize(text, 1);
+  const fitted = Math.floor((cellWidth / widthAtOnePoint) * 10) / 10;
+  field.setFontSize(Math.max(PHONE_MIN_FONT_SIZE, Math.min(PHONE_MAX_FONT_SIZE, fitted)));
 }
 
 /** Distancia (pt) del borde superior a la linea base de los sellos del encabezado; evita el membrete de la plantilla. */
@@ -204,14 +252,24 @@ export class GetReservationContractDocumentHandler {
       monto: amount,
     };
 
+    const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const acroFormFieldsFilled: string[] = [];
     try {
       const form = pdfDoc.getForm();
       const fields = form.getFields();
+      const textFieldsByKey = new Map<string, PDFTextField>();
+      for (const field of fields) {
+        if (field instanceof PDFTextField) textFieldsByKey.set(normalizeAcroFieldName(field.getName()), field);
+      }
+      const phoneReference = PHONE_ALIGNMENT_REFERENCE_KEYS.map((key) => textFieldsByKey.get(key)).find((f) => f !== undefined);
       for (const field of fields) {
         const normalized = normalizeAcroFieldName(field.getName());
         if (normalized in values && field instanceof PDFTextField) {
-          field.setText(pdfSafe(values[normalized]));
+          const safeText = pdfSafe(values[normalized]);
+          if (PHONE_FIELD_KEYS.has(normalized)) {
+            fitPhoneFieldToCell(field, safeText, fontRegular, phoneReference === field ? undefined : phoneReference);
+          }
+          field.setText(safeText);
           acroFormFieldsFilled.push(field.getName());
         }
       }
@@ -222,7 +280,6 @@ export class GetReservationContractDocumentHandler {
       // Plantilla sin AcroForm válido: se continúa con el bloque de datos estampado.
     }
 
-    const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const pages = pdfDoc.getPages();
     const totalPages = pages.length;
@@ -247,7 +304,7 @@ export class GetReservationContractDocumentHandler {
           page.drawText(line, { x: 36, y: 50 - idx * 10, size: 7.5, font: fontRegular, color: rgb(0.2, 0.2, 0.2) });
         });
       }
-      const pageLabel = `Pagina ${i + 1} de ${totalPages}`;
+      const pageLabel = `Página ${i + 1} de ${totalPages}`;
       const labelWidth = fontRegular.widthOfTextAtSize(pageLabel, 8.5);
       page.drawText(pageLabel, { x: Math.max(36, (width - labelWidth) / 2), y: 14, size: 8.5, font: fontRegular, color: rgb(0.25, 0.25, 0.25) });
     }
