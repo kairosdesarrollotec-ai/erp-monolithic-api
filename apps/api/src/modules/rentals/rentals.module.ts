@@ -125,6 +125,6 @@ import { PrismaAirportServiceRepository } from '../reservations/infrastructure/p
     { provide: RentalDocumentStoragePort, useClass: GcsRentalDocumentService },
     { provide: AirportServiceRepositoryPort, useClass: PrismaAirportServiceRepository },
   ],
-  exports: [RentalRepositoryPort, RentalCreationGuard, RentalEvidenceRemovalService],
+  exports: [RentalRepositoryPort, RentalDocumentRepositoryPort, RentalCreationGuard, RentalEvidenceRemovalService],
 })
 export class RentalsModule {}

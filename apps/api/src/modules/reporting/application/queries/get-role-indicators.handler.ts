@@ -364,6 +364,8 @@ export class GetRoleIndicatorsHandler {
                   paymentAmount: toNumberOrNull(deposit.paymentAmount),
                   voucherPresent: Boolean(rawDepositVoucherUrl),
                   settled: depositSettled,
+                  returnActPresent: urlByDocumentType.has('DEPOSIT_RETURN_ACT'),
+                  returnVoucherPresent: urlByDocumentType.has('DEPOSIT_RETURN_VOUCHER'),
                 }
               : null,
             delivery: deliveryCounts,

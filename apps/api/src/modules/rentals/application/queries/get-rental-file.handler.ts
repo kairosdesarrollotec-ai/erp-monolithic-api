@@ -820,6 +820,9 @@ export class GetRentalFileHandler {
     const signedReservationVoucherUrl = await signUrl(rawReservationVoucherUrl);
     const signedRentVoucherUrl = await signUrl(rawRentVoucherUrl);
     const signedDepositVoucherUrl = await signUrl(rawDepositVoucherUrl);
+    const signedReturnActUrl = await signUrl(urlByDocumentType.get('DEPOSIT_RETURN_ACT') ?? null);
+    const signedReturnVoucherUrl = await signUrl(urlByDocumentType.get('DEPOSIT_RETURN_VOUCHER') ?? null);
+    const signedDisclaimerActUrl = await signUrl(urlByDocumentType.get('DISCLAIMER_ACT') ?? null);
     const signedDeliveryOtherEvidence = await signOtherEvidence(otherDeliveryEvidence);
     const signedReturnOtherEvidence = await signOtherEvidence(otherReturnEvidence);
     const signedDeliveryEvidenceUrls = await signUrls(rawDeliveryEvidenceUrls);
@@ -859,6 +862,8 @@ export class GetRentalFileHandler {
               paymentAmount: toNumberOrNull(deposit.paymentAmount),
               voucherPresent: !!rawDepositVoucherUrl,
               settled: depositSettled,
+              returnActPresent: urlByDocumentType.has('DEPOSIT_RETURN_ACT'),
+              returnVoucherPresent: urlByDocumentType.has('DEPOSIT_RETURN_VOUCHER'),
             }
           : null,
         delivery: deliveryCounts,
@@ -1255,6 +1260,9 @@ export class GetRentalFileHandler {
           paymentMethod: deposit?.paymentMethod ?? null,
           operationNumber: deposit?.paymentOperationNumber ?? null,
           voucherUrl: signedDepositVoucherUrl,
+          returnActUrl: signedReturnActUrl,
+          returnVoucherUrl: signedReturnVoucherUrl,
+          disclaimerActUrl: signedDisclaimerActUrl,
           returnedAmount,
           refundedAmount: settledRefundedAmount,
           retainedAmount,
