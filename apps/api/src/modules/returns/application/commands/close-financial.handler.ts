@@ -4,17 +4,20 @@ import { TransactionManagerPort } from '../../../../common/application/ports/tra
 import { AuditEventRepositoryPort } from '../../../audit/application/ports/audit-event-repository.port';
 import { OutboxEventRepositoryPort } from '../../../outbox/application/ports/outbox-event-repository.port';
 import { ReturnPendingChargeRecord, ReturnRecord, ReturnRepositoryPort, UpsertReturnPendingChargeInput } from '../ports/return-repository.port';
+import { RentalDocumentRepositoryPort } from '../../../rentals/application/ports/rental-document-repository.port';
 import { ReturnDepositSettlementPort } from '../ports/return-deposit-settlement.port';
 import { ReturnOpenIncidentsPort } from '../ports/return-open-incidents.port';
 import { ReturnAccessService } from '../services/return-access.service';
 import {
   ActiveIncidentsBlockCloseError,
+  DepositReturnVoucherRequiredError,
   DepositReviewRequiredError,
   ReturnDepositAlreadySettledError,
   ReturnNoDepositToSettleError,
   ReturnNotFoundError,
   ReturnStateConflictError,
 } from '../../domain/return-errors';
+import { hasDepositReturnVoucher, isDepositReturnVoucherRequired } from '../../domain/deposit-return-documents';
 import { appendNotes, findOpenIncidents, openIncidentLabel, roundMoney } from '../../domain/return-rules';
 import { buildDepositSettlementPlan } from '../../domain/return-settlement';
 import { resolveDepositedAmount } from '../../../rentals/domain/rental-file-rules';
@@ -42,6 +45,7 @@ export class CloseFinancialHandler {
     private readonly openIncidentsPort: ReturnOpenIncidentsPort,
     @Optional() private readonly fuelReadings?: ReturnFuelReadingsPort,
     @Optional() private readonly depositReview?: DepositReviewService,
+    @Optional() private readonly rentalDocuments?: RentalDocumentRepositoryPort,
   ) {}
 
   async execute(command: CloseFinancialCommand): Promise<ReturnRecord> {
@@ -148,6 +152,13 @@ export class CloseFinancialHandler {
           throw new DepositReviewRequiredError();
         }
         manualDeductionsTotal = roundMoney(review.deductions.reduce((acc, d) => acc + d.amount, 0));
+      }
+      // Devolucion de la garantia: el voucher firmado es siempre obligatorio al liquidar (tras bandera, apagada por defecto).
+      if (this.rentalDocuments && isDepositReturnVoucherRequired() && deposit && !depositAlreadySettled && depositApplicable) {
+        const documents = await this.rentalDocuments.list(current.rentalId, scope);
+        if (!hasDepositReturnVoucher(documents)) {
+          throw new DepositReturnVoucherRequiredError();
+        }
       }
       const plan = deposit && !depositAlreadySettled
         ? buildDepositSettlementPlan({

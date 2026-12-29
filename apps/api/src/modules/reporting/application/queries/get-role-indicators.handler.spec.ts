@@ -254,6 +254,8 @@ describe('GetRoleIndicatorsHandler (Fase 2 Ítem D)', () => {
           { id: 'doc-lic', documentType: 'LICENSE', objectUrl: 'url-license' },
           { id: 'doc-addr', documentType: 'PROOF_OF_ADDRESS', objectUrl: 'url-addr' },
           { id: 'doc-voucher', documentType: 'VOUCHER', objectUrl: 'url-voucher' },
+          { id: 'doc-ret-act', documentType: 'DEPOSIT_RETURN_ACT', objectUrl: 'url-ret-act' },
+          { id: 'doc-ret-voucher', documentType: 'DEPOSIT_RETURN_VOUCHER', objectUrl: 'url-ret-voucher' },
         ],
         evidence: [...deliveryPhotos, ...deliveryVideos],
         rentalReturn: {

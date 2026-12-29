@@ -256,6 +256,10 @@ export interface RentalFileResponse {
       paymentMethod: string | null;
       operationNumber: string | null;
       voucherUrl: string | null;
+      /** Devolucion de la garantia (28-dic-2026): acta escaneada, voucher firmado y acta de deslinde (opcional). */
+      returnActUrl?: string | null;
+      returnVoucherUrl?: string | null;
+      disclaimerActUrl?: string | null;
       returnedAmount: number | null;
       refundedAmount?: number | null;
       retainedAmount: number | null;

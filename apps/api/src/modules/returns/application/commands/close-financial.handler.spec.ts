@@ -2,6 +2,7 @@ import { CloseFinancialHandler } from './close-financial.handler';
 import { CloseFinancialCommand } from './close-financial.command';
 import {
   ActiveIncidentsBlockCloseError,
+  DepositReturnVoucherRequiredError,
   InvalidFinancialSettlementError,
   ReturnStateConflictError,
 } from '../../domain/return-errors';
@@ -771,6 +772,72 @@ describe('CloseFinancialHandler (DEV-08 / BR-DEV-001 / DR-DEV-001)', () => {
         expect.objectContaining({ status: 'PARTIALLY_RETAINED' }),
         expect.anything(),
       );
+    });
+  });
+
+  describe('voucher de devolución de la garantía (bandera DEPOSIT_RETURN_VOUCHER_REQUIRED)', () => {
+    const original = process.env.DEPOSIT_RETURN_VOUCHER_REQUIRED;
+    afterEach(() => {
+      if (original === undefined) delete process.env.DEPOSIT_RETURN_VOUCHER_REQUIRED;
+      else process.env.DEPOSIT_RETURN_VOUCHER_REQUIRED = original;
+    });
+
+    function buildWithDocuments(documentTypes: string[], rentalDeposit = true) {
+      const built = build({}, rentalDeposit);
+      const list = jest.fn().mockResolvedValue(documentTypes.map((documentType, i) => ({ id: `doc-${i}`, documentType })));
+      const handler = new CloseFinancialHandler(
+        built.deps.access,
+        built.deps.returns,
+        built.deps.rentals,
+        built.deps.settlement,
+        built.deps.transactionManager,
+        built.deps.auditRepository,
+        built.deps.outboxRepository,
+        built.deps.openIncidents,
+        { findLines: jest.fn().mockResolvedValue({ deliveryLines: null, returnLines: null }) } as never,
+        undefined,
+        { list } as never,
+      );
+      return { deps: built.deps, handler, list };
+    }
+
+    it('con la bandera apagada liquida sin voucher de devolución (comportamiento anterior)', async () => {
+      delete process.env.DEPOSIT_RETURN_VOUCHER_REQUIRED;
+      const { deps, handler, list } = buildWithDocuments([]);
+
+      const result = await handler.execute(cmd(500, 0));
+
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(list).not.toHaveBeenCalled();
+      expect(deps.settlement.settleDeposit).toHaveBeenCalled();
+    });
+
+    it('con la bandera encendida y sin voucher firmado responde 422 y no mueve la garantía', async () => {
+      process.env.DEPOSIT_RETURN_VOUCHER_REQUIRED = 'true';
+      const { deps, handler } = buildWithDocuments(['PAYMENT_VOUCHER', 'DEPOSIT_RETURN_ACT']);
+
+      await expect(handler.execute(cmd(500, 0))).rejects.toBeInstanceOf(DepositReturnVoucherRequiredError);
+      expect(deps.settlement.settleDeposit).not.toHaveBeenCalled();
+    });
+
+    it('con la bandera encendida y el voucher cargado liquida con normalidad', async () => {
+      process.env.DEPOSIT_RETURN_VOUCHER_REQUIRED = 'true';
+      const { deps, handler } = buildWithDocuments(['DEPOSIT_RETURN_VOUCHER']);
+
+      const result = await handler.execute(cmd(500, 0));
+
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(deps.settlement.settleDeposit).toHaveBeenCalled();
+    });
+
+    it('con la bandera encendida pero sin garantía en el alquiler no exige el voucher', async () => {
+      process.env.DEPOSIT_RETURN_VOUCHER_REQUIRED = 'true';
+      const { handler, list } = buildWithDocuments([], false);
+
+      const result = await handler.execute(cmd(0, 0));
+
+      expect(result.status).toBe('CIERRE_FINANCIERO');
+      expect(list).not.toHaveBeenCalled();
     });
   });
 });

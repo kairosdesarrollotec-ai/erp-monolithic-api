@@ -247,6 +247,16 @@ export class InvalidFinancialSettlementError extends DomainUnprocessableError {
   }
 }
 
+export class DepositReturnVoucherRequiredError extends DomainUnprocessableError {
+  readonly code = 'DEPOSIT_RETURN_VOUCHER_REQUIRED';
+
+  constructor() {
+    super(
+      'No se puede liquidar la garantía: falta adjuntar el voucher de devolución firmado en el expediente del alquiler.',
+    );
+  }
+}
+
 export class ReturnDepositAlreadySettledError extends DomainConflictError {
   readonly code = 'DEPOSIT_ALREADY_SETTLED';
 

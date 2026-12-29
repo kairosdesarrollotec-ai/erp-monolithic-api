@@ -276,4 +276,49 @@ describe('rental-file-rules (BR-DEV-GAR-001, BR-DEV-GAR-002, BR-EXP-001)', () =>
       expect(summary.items).toHaveLength(4);
     });
   });
+
+  describe('acta y voucher de devolución de la garantía', () => {
+    const baseInput = (deposit: { settled: boolean; returnActPresent?: boolean; returnVoucherPresent?: boolean }) => ({
+      rentalStatus: 'COMPLETED',
+      requirements: [],
+      alcoholTestResult: null,
+      notaryResult: null,
+      biometricVerified: false,
+      contractSigned: true,
+      fromReservation: false,
+      reservationVoucherPresent: false,
+      depositRequired: true,
+      deposit: { exists: true, paymentAmount: 500, voucherPresent: true, ...deposit },
+      delivery: { photos: 0, videos: 0 },
+      deliveryRequired: { photos: 0, videos: 0 },
+      returnInfo: null,
+      returnRequired: { photos: 0, videos: 0 },
+      openIncidentsCount: 0,
+    });
+    const statusOf = (items: ReturnType<typeof buildCompletenessItems>, key: string) =>
+      items.find((i) => i.key === key)?.status;
+
+    it('antes de liquidar la garantía no se exigen (No aplica)', () => {
+      const items = buildCompletenessItems(baseInput({ settled: false }));
+      expect(statusOf(items, 'DEPOSIT_RETURN_ACT')).toBe('NOT_APPLICABLE');
+      expect(statusOf(items, 'DEPOSIT_RETURN_VOUCHER')).toBe('NOT_APPLICABLE');
+    });
+
+    it('con la garantía liquidada y sin documentos quedan Faltantes', () => {
+      const items = buildCompletenessItems(baseInput({ settled: true }));
+      expect(statusOf(items, 'DEPOSIT_RETURN_ACT')).toBe('MISSING');
+      expect(statusOf(items, 'DEPOSIT_RETURN_VOUCHER')).toBe('MISSING');
+    });
+
+    it('con la garantía liquidada y los documentos cargados quedan Presentes', () => {
+      const items = buildCompletenessItems(baseInput({ settled: true, returnActPresent: true, returnVoucherPresent: true }));
+      expect(statusOf(items, 'DEPOSIT_RETURN_ACT')).toBe('PRESENT');
+      expect(statusOf(items, 'DEPOSIT_RETURN_VOUCHER')).toBe('PRESENT');
+    });
+
+    it('sin garantía (conductor de la empresa) no aparecen', () => {
+      const items = buildCompletenessItems({ ...baseInput({ settled: true }), depositRequired: false, deposit: null });
+      expect(items.find((i) => i.key === 'DEPOSIT_RETURN_VOUCHER')).toBeUndefined();
+    });
+  });
 });

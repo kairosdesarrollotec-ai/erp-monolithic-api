@@ -393,6 +393,9 @@ export interface CompletenessInput {
     voucherPresent: boolean;
     /** Estado distinto de HELD: ya se devolvio o retuvo. */
     settled: boolean;
+    /** Devolucion de la garantia: acta escaneada y voucher firmado cargados (28-dic-2026). */
+    returnActPresent?: boolean;
+    returnVoucherPresent?: boolean;
   } | null;
   delivery: EvidenceCounts;
   deliveryRequired: { photos: number; videos: number };
@@ -474,6 +477,20 @@ export function buildCompletenessItems(input: CompletenessInput): FileCompletene
         );
       }
       push('DEPOSIT_SETTLEMENT', 'Devolución o retención de la garantía', dep.settled ? 'PRESENT' : 'MISSING');
+      // Acta y voucher de devolucion: el voucher es siempre obligatorio, pero solo se exige cuando la garantia ya se liquido.
+      const returnDocsDetail = 'Se exige al liquidar la garantía';
+      push(
+        'DEPOSIT_RETURN_ACT',
+        'Acta de devolución de la garantía',
+        dep.settled ? (dep.returnActPresent ? 'PRESENT' : 'MISSING') : 'NOT_APPLICABLE',
+        dep.settled ? null : returnDocsDetail,
+      );
+      push(
+        'DEPOSIT_RETURN_VOUCHER',
+        'Voucher de devolución de la garantía firmado',
+        dep.settled ? (dep.returnVoucherPresent ? 'PRESENT' : 'MISSING') : 'NOT_APPLICABLE',
+        dep.settled ? null : returnDocsDetail,
+      );
     }
   }
 

@@ -79,6 +79,8 @@ describe('GetRentalFileHandler (Bloque E - Expediente consolidado)', () => {
       { id: 'doc-2', documentType: 'LICENSE', objectUrl: 'https://storage.googleapis.com/lic.pdf', createdAt: new Date() },
       { id: 'doc-3', documentType: 'PROOF_OF_ADDRESS', objectUrl: 'https://storage.googleapis.com/recibo.pdf', createdAt: new Date() },
       { id: 'doc-dep-voucher', documentType: 'PAYMENT_VOUCHER', objectUrl: 'https://storage.googleapis.com/dep-voucher.pdf', createdAt: new Date() },
+      { id: 'doc-ret-act', documentType: 'DEPOSIT_RETURN_ACT', objectUrl: 'https://storage.googleapis.com/acta-devolucion.pdf', createdAt: new Date() },
+      { id: 'doc-ret-voucher', documentType: 'DEPOSIT_RETURN_VOUCHER', objectUrl: 'https://storage.googleapis.com/voucher-devolucion.pdf', createdAt: new Date() },
     ],
     evidence: [
       ...Array.from({ length: 35 }, (_, i) => ({ id: `p-${i}`, type: 'PHOTO', zone: 'LATERAL', objectUrl: `https://photo-${i}.jpg`, uploadedAt: new Date() })),
