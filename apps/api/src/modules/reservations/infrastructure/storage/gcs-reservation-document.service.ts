@@ -1,4 +1,4 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Storage } from '@google-cloud/storage';
 import {
   ReservationDocumentContentType,
@@ -6,6 +6,7 @@ import {
   ReservationDocumentType,
 } from '../../application/ports/reservation-document-storage.port';
 import { isLocalDevStorageEnabled, localDevUploadTarget } from '../../../../common/storage/local-dev-storage';
+import { extractGcsObjectKey } from '../../../../common/storage/gcs-url.helper';
 
 const EXTENSION_BY_CONTENT_TYPE: Record<ReservationDocumentContentType, string> = {
   'image/jpeg': 'jpg',
@@ -18,6 +19,7 @@ const EXTENSION_BY_CONTENT_TYPE: Record<ReservationDocumentContentType, string> 
 
 @Injectable()
 export class GcsReservationDocumentService implements ReservationDocumentStoragePort {
+  private readonly logger = new Logger(GcsReservationDocumentService.name);
   private readonly storage: Storage | null;
   private readonly bucketName: string | null;
 
@@ -79,5 +81,25 @@ export class GcsReservationDocumentService implements ReservationDocumentStorage
 
     const objectUrl = `https://storage.googleapis.com/${this.bucketName}/${objectKey}`;
     return { uploadUrl, objectUrl };
+  }
+
+  async signReadUrl(objectUrl: string): Promise<string> {
+    if (isLocalDevStorageEnabled() || !this.storage || !this.bucketName) {
+      return objectUrl;
+    }
+    const objectKey = extractGcsObjectKey(objectUrl, this.bucketName);
+    if (!objectKey) {
+      return objectUrl;
+    }
+    try {
+      const [signedUrl] = await this.storage
+        .bucket(this.bucketName)
+        .file(objectKey)
+        .getSignedUrl({ version: 'v4', action: 'read', expires: Date.now() + 15 * 60 * 1000 });
+      return signedUrl;
+    } catch (error) {
+      this.logger.error(`Error al firmar URL de lectura para objectKey="${objectKey}": ${(error as Error).message}`);
+      return objectUrl;
+    }
   }
 }
