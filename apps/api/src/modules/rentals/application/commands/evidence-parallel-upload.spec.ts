@@ -292,10 +292,10 @@ describe('R6: Subidas en paralelo cerca del tope (34 + 3 simultáneas), idempote
     expect(rows).toHaveLength(35);
   });
 
-  it('Videos: persiste durationSeconds, rechaza checklist < 300 s con EVIDENCE_VIDEO_TOO_SHORT y exime ALCOHOL_TEST', async () => {
+  it('Videos: persiste durationSeconds, rechaza checklist < 180 s con EVIDENCE_VIDEO_TOO_SHORT y exime ALCOHOL_TEST', async () => {
     const { rows, recordHandler, rentalsPort } = buildRentalParallelHarness(0);
 
-    // Checklist < 300 s -> 422 EVIDENCE_VIDEO_TOO_SHORT
+    // Checklist < 180 s -> 422 EVIDENCE_VIDEO_TOO_SHORT
     await expect(
       recordHandler.execute(
         new RecordEvidenceCommand(
@@ -307,12 +307,12 @@ describe('R6: Subidas en paralelo cerca del tope (34 + 3 simultáneas), idempote
           'INTERIOR',
           `https://storage.googleapis.com/bucket/rental-evidence/${COMP}/${RENTAL_ID}/video/interior/short.mp4`,
           undefined,
-          299,
+          179,
         ),
       ),
     ).rejects.toMatchObject({ httpStatus: 422, code: 'EVIDENCE_VIDEO_TOO_SHORT' });
 
-    // Checklist >= 300 s -> persiste durationSeconds = 315
+    // Checklist >= 180 s -> persiste durationSeconds = 315
     const savedChecklistVideo = await recordHandler.execute(
       new RecordEvidenceCommand(
         RENTAL_ID,

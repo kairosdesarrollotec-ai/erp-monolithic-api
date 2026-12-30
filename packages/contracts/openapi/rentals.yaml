@@ -14,7 +14,7 @@ info:
     T1: Expone contractNumber, contractStatus (DRAFT | ISSUED | VOIDED), contractVoidedAt, contractVoidReason,
     contractPrintCount y contractLastPrintedAt en GET /rentals, GET /rentals/{id} y GET /rentals/{id}/file; formato
     provisional del correlativo configurable por entorno.
-    T3: Campo opcional durationSeconds en registro de evidencia y error 422 EVIDENCE_VIDEO_TOO_SHORT (< 300 s, exento ALCOHOL_TEST).
+    T3: Campo opcional durationSeconds en registro de evidencia y error 422 EVIDENCE_VIDEO_TOO_SHORT (< 180 s, exento ALCOHOL_TEST).
     T7: signatureData marcado como obsoleto (deprecated) en formalize-contract.
     1.18.0 - Ola 2 adjuntos obligatorios del paso 3 (1-dic-2026):
     Nuevas zonas de evidencia BIOMETRIC_SHEET (hoja del biométrico de notaría) y RENIEC_RECORD (constancia de verificación
@@ -1152,7 +1152,7 @@ paths:
             Regla de negocio incumplida: CHECKLIST_PHOTO_LIMIT_EXCEEDED (el detail informa la cantidad actual de fotos
             de checklist, el máximo 35 y que las zonas de documentos/controles no cuentan),
             CHECKLIST_VIDEO_LIMIT_EXCEEDED (máximo 3 videos de checklist) o EVIDENCE_VIDEO_TOO_SHORT (video del
-            checklist con durationSeconds < 300; la zona ALCOHOL_TEST queda exenta). Zonas excluidas del tope de fotos
+            checklist con durationSeconds < 180; la zona ALCOHOL_TEST queda exenta). Zonas excluidas del tope de fotos
             y videos: `ALCOHOL_TEST`, `MTC`, `BIOMETRIC_SHEET` (pendiente de confirmación por Fiorella),
             `RENIEC_RECORD`, `FUEL_LEVEL` y `ODOMETER`.
           content:
@@ -1850,7 +1850,7 @@ components:
           minimum: 0
           description: >
             Duración del video en segundos declarada por el cliente (opcional por compatibilidad transitoria).
-            Si type=VIDEO y zone != ALCOHOL_TEST y se envía un valor menor a 300 s (5 minutos, configurable via MIN_CHECKLIST_VIDEO_SECONDS),
+            Si type=VIDEO y zone != ALCOHOL_TEST y se envía un valor menor a 180 s (3 minutos, configurable via MIN_CHECKLIST_VIDEO_SECONDS),
             el servidor rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT. Nota: es un valor declarado por el cliente, no inspeccionado del archivo binario en servidor.
         capture: { $ref: '#/components/schemas/EvidenceCapture' }
 

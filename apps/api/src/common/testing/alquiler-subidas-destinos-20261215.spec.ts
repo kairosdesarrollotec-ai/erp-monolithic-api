@@ -242,14 +242,14 @@ describe('Fixes 2026-12-15 (API): A1, A2, A3, A4, B, C y D', () => {
       expect(rules.RENTAL_EVIDENCE_PHOTO.mimeTypes).toContain('image/png');
       expect(rules.RETURN_EVIDENCE_PHOTO.mimeTypes).toContain('image/png');
       expect(rules.RENTAL_EVIDENCE_PHOTO.hint).toBe('(JPG, PNG o WebP · máx. 12 MB)');
-      expect(rules.RENTAL_EVIDENCE_VIDEO.hint).toBe('(MP4 o WebM · máx. 200 MB · mínimo 5 min)');
+      expect(rules.RENTAL_EVIDENCE_VIDEO.hint).toBe('(MP4 o WebM · máx. 200 MB · mínimo 3 min)');
       expect(rules.STEP3_ATTACHMENT.hint).toBe('(PDF, JPG, PNG o WebP · máx. 12 MB)');
       expect(getUploadRulesCatalog().RETURN_EVIDENCE_VIDEO.maxMb).toBe(200);
     });
 
     it('formatea errores con el valor real y el límite', () => {
       expect(formatFileTooLargeMessage(18 * 1024 * 1024, 12 * 1024 * 1024)).toBe('Pesa 18 MB; el máximo es 12 MB.');
-      expect(formatVideoTooShortMessage(6, 300)).toBe('El video duró 0:06; el mínimo es 5:00 (300 s).');
+      expect(formatVideoTooShortMessage(6, 180)).toBe('El video duró 0:06; el mínimo es 3:00 (180 s).');
     });
   });
 
