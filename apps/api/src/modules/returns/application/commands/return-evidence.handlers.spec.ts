@@ -188,7 +188,7 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
       await expect(handler.execute(record(goodUrl))).rejects.toThrow(ReturnStateConflictError);
     });
 
-    it('T3: rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT un video de checklist con durationSeconds < 300', async () => {
+    it('T3: rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT un video de checklist con durationSeconds < 180', async () => {
       const { deps, handler } = buildRecord();
       const videoUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/video_short.mp4';
       await expect(
@@ -199,7 +199,7 @@ describe('Evidencia de devolución (TR-08 / BR-DEV-009)', () => {
       expect(deps.returns.addEvidence).not.toHaveBeenCalled();
     });
 
-    it('T3: acepta un video de checklist con durationSeconds >= 300 y lo persiste', async () => {
+    it('T3: acepta un video de checklist con durationSeconds >= 180 y lo persiste', async () => {
       const { deps, handler } = buildRecord();
       const videoUrl = 'https://storage.googleapis.com/bucket/companies/comp-1/returns/ret-1/video_ok.mp4';
       await handler.execute(

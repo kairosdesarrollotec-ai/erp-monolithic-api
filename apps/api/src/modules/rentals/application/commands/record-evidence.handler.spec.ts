@@ -314,8 +314,8 @@ describe('RecordEvidenceHandler', () => {
     });
   });
 
-  describe('T3 (1-dic-2026): duración mínima de videos del checklist (>= 300 s)', () => {
-    it('rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT un video del checklist con durationSeconds < 300', async () => {
+  describe('T3 (1-dic-2026): duración mínima de videos del checklist (>= 180 s)', () => {
+    it('rechaza con 422 EVIDENCE_VIDEO_TOO_SHORT un video del checklist con durationSeconds < 180', async () => {
       const evidence = buildEvidencePort();
       const handler = new RecordEvidenceHandler(
         evidence as any,
@@ -335,14 +335,14 @@ describe('RecordEvidenceHandler', () => {
             'INTERIOR',
             'https://storage.googleapis.com/bucket/short.mp4',
             'INTERNO',
-            299,
+            179,
           ),
         ),
       ).rejects.toThrow(EvidenceVideoTooShortError);
       expect(evidence.record).not.toHaveBeenCalled();
     });
 
-    it('acepta un video del checklist con durationSeconds >= 300 y persiste la duración', async () => {
+    it('acepta un video del checklist con durationSeconds >= 180 y persiste la duración', async () => {
       const evidence = buildEvidencePort();
       const handler = new RecordEvidenceHandler(
         evidence as any,
@@ -361,10 +361,10 @@ describe('RecordEvidenceHandler', () => {
           'INTERIOR',
           'https://storage.googleapis.com/bucket/ok.mp4',
           'INTERNO',
-          300,
+          180,
         ),
       );
-      expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ durationSeconds: 300 }));
+      expect(evidence.record).toHaveBeenCalledWith(expect.objectContaining({ durationSeconds: 180 }));
     });
 
     it('exime el video del alcoholímetro (zone=ALCOHOL_TEST) incluso con 30 s', async () => {

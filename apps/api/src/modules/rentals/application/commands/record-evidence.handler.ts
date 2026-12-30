@@ -113,7 +113,7 @@ export class RecordEvidenceHandler {
       throw new RentalStateConflictError('registrar evidencia de entrega en', rental.status);
     }
 
-    // Cierre Ola 2 (T3): los videos del checklist deben durar >= MIN_CHECKLIST_VIDEO_SECONDS (300 s); zonas excluidas quedan exentas.
+    // Cierre Ola 2 (T3): los videos del checklist deben durar >= MIN_CHECKLIST_VIDEO_SECONDS (180 s); zonas excluidas quedan exentas.
     const isChecklistZone = !isNonChecklistEvidenceZone(command.zone);
     if (command.type === 'VIDEO' && isChecklistZone && command.durationSeconds !== undefined) {
       const minSeconds = getMinChecklistVideoSeconds();
