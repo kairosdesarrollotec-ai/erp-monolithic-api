@@ -67,7 +67,7 @@ import { IdempotencyInterceptor } from '../../../../common/http/idempotency.inte
 import { RESERVATION_LIST_MAX_LIMIT } from '../../domain/reservation-pagination';
 import { RequestReservationDocumentUploadSessionHandler } from '../../application/commands/request-reservation-document-upload-session.handler';
 import { RecordReservationDocumentHandler } from '../../application/commands/record-reservation-document.handler';
-import { ListReservationDocumentsHandler } from '../../application/queries/list-reservation-documents.handler';
+import { ListReservationDocumentsHandler, ReservationDocumentWithSignedUrl } from '../../application/queries/list-reservation-documents.handler';
 import { RequestReservationDocumentUploadSessionDto } from './dto/request-reservation-document-upload-session.dto';
 import { RecordReservationDocumentDto } from './dto/record-reservation-document.dto';
 import { ReservationDocumentRecord } from '../../application/ports/reservation-document-repository.port';
@@ -496,7 +496,7 @@ export class ReservationsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query('companyId') companyId: string,
     @Query('branchId') branchId: string,
-  ): Promise<ReservationDocumentRecord[]> {
+  ): Promise<ReservationDocumentWithSignedUrl[]> {
     return this.listDocuments.execute({
       firebaseUid: req.firebaseUid!,
       companyId,

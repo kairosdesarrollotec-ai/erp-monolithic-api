@@ -1007,6 +1007,10 @@ components:
         reservationId: { type: string, format: uuid }
         documentType: { $ref: '#/components/schemas/ReservationDocumentType' }
         objectUrl: { type: string, format: uri }
+        signedUrl:
+          type: string
+          format: uri
+          description: Enlace firmado temporal (15 min) para abrir el documento. Solo en GET /reservations/{id}/documents (exige RESERVATION.READ_DETAIL).
         createdAt: { type: string, format: date-time }
 
     ConfirmSaleRefundTransferRequest:

@@ -39,4 +39,7 @@ export abstract class ReservationDocumentStoragePort {
     documentType: ReservationDocumentType;
     contentType: ReservationDocumentContentType;
   }): Promise<{ uploadUrl: string; objectUrl: string }>;
+
+  /** Enlace firmado temporal (lectura) para abrir un documento ya subido. */
+  abstract signReadUrl(objectUrl: string): Promise<string>;
 }
